@@ -1,8 +1,220 @@
 @import "tailwindcss";
+@import "@fontsource-variable/outfit";
+
+/*
+ * Tokens com valores literais: um token que aponta para outro com var() congela no :root
+ * e não acompanha mudanças.
+ */
+@theme {
+  --font-sans: "Outfit Variable", system-ui, sans-serif;
+  --color-ink-950: #070b1f;
+  --color-ink-900: #0d1433;
+  --color-ink-800: #151d45;
+  --color-ink-700: #212b5c;
+  --color-ink-600: #2e3a75;
+  --color-star: #eef1ff;
+  --color-dim: #9aa3c7;
+  --color-faint: #5f6894;
+  --color-gold: #f5c04a;
+  --color-gold-soft: #fff3c4;
+  --color-violet: #a78bfa;
+  --color-cyan: #67e8f9;
+  --color-danger: #ff5d73;
+  --color-heal: #5eead4;
+  --color-r3: #b8c4d6;
+  --color-r4: #a78bfa;
+  --color-r5: #f5c04a;
+  --color-r6: #ff9de2;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
 
 body {
   margin: 0;
   background: #070b1f;
   color: #eef1ff;
-  font-family: system-ui, sans-serif;
+  font-family: "Outfit Variable", system-ui, sans-serif;
+  overscroll-behavior: none;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+button {
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+/* No celular o app ocupa a tela; no desktop vira um celular centralizado. */
+.app-frame {
+  position: relative;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 18%, #1d2462 0%, #0d1433 45%, #070b1f 85%);
+}
+
+html:not(.is-touch) body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(circle at 20% 20%, rgba(167, 139, 250, 0.12), transparent 40%),
+    radial-gradient(circle at 80% 80%, rgba(245, 192, 74, 0.08), transparent 40%),
+    #04061a;
+}
+
+html:not(.is-touch) .app-frame {
+  width: min(430px, 100vw);
+  height: min(900px, 100dvh);
+  border-radius: 36px;
+  box-shadow:
+    0 0 0 10px #0b0f27,
+    0 0 0 11px rgba(160, 180, 255, 0.18),
+    0 40px 120px rgba(0, 0, 0, 0.6);
+}
+
+@media (max-height: 720px) {
+  html:not(.is-touch) .app-frame {
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+
+.stage {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+
+.ui-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ui-layer .interactive,
+.ui-layer button,
+.ui-layer input,
+.ui-layer textarea,
+.ui-layer [role="dialog"] {
+  pointer-events: auto;
+}
+
+.safe-top {
+  padding-top: max(14px, env(safe-area-inset-top));
+}
+
+.safe-bottom {
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+}
+
+.glass {
+  background: linear-gradient(180deg, rgba(33, 43, 92, 0.72), rgba(13, 20, 51, 0.78));
+  border: 1px solid rgba(160, 180, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 10px 30px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.btn-gold {
+  background: linear-gradient(180deg, #ffe08a 0%, #f5c04a 55%, #d99a22 100%);
+  color: #2a1a00;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    0 6px 20px rgba(245, 192, 74, 0.35);
+}
+
+.btn-violet {
+  background: linear-gradient(180deg, #c4b5fd 0%, #8b5cf6 60%, #6d3fe0 100%);
+  color: #fff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 6px 20px rgba(139, 92, 246, 0.35);
+}
+
+.holo {
+  background: linear-gradient(120deg, #ff9de2, #a78bfa, #67e8f9, #fff3c4, #ff9de2);
+  background-size: 300% 300%;
+  animation: holo-shift 4s linear infinite;
+}
+
+.holo-text {
+  background: linear-gradient(120deg, #ff9de2, #a78bfa, #67e8f9, #fff3c4, #ff9de2);
+  background-size: 300% 300%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: holo-shift 4s linear infinite;
+}
+
+@keyframes holo-shift {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 300% 50%;
+  }
+}
+
+.pulse-ring {
+  animation: pulse-ring 1.6s ease-out infinite;
+}
+
+@keyframes pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgba(245, 192, 74, 0.55);
+  }
+  100% {
+    box-shadow: 0 0 0 14px rgba(245, 192, 74, 0);
+  }
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+}
+
+/* Números de dano e cura sobre as peças. */
+@keyframes float-up {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.6);
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(0) scale(1.18);
+  }
+  30% {
+    transform: translateY(-6px) scale(1);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-34px) scale(0.95);
+  }
 }

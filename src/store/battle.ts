@@ -1,0 +1,315 @@
+import { create } from "zustand";
+import {
+  advanceEnemyPhase,
+  applyCommand,
+  byId,
+  moveOptions,
+  same,
+  skillLogic,
+  skillTargets,
+  unitAt,
+  key,
+  type BattleEvent,
+  type BattleState,
+  type SkillSlot,
+  type StepResult,
+} from "../game/core/battle";
+import type { BattleOutcome } from "../game/core/run";
+import type { Pos } from "../game/core/types";
+import { haptic, sfx } from "../ui/feedback";
+import { finishBattle, persistBattle } from "./meta";
+
+export interface FxItem {
+  seq: number;
+  /** Quando o efeito começa (performance.now). */
+  at: number;
+  event: BattleEvent;
+}
+
+export type Mode = "idle" | "target" | "confirm";
+
+interface BattleStore {
+  state: BattleState | null;
+  selectedId: string | null;
+  mode: Mode;
+  slot: SkillSlot;
+  picks: Pos[];
+  preview: StepResult | null;
+  undo: BattleState[];
+  busy: boolean;
+  fx: FxItem[];
+  /** Casa sob a peça arrastada. */
+  hovered: Pos | null;
+  dragId: string | null;
+  inspectId: string | null;
+  outcome: BattleOutcome | null;
+  /** Fim de luta já tratado (evita repetir recompensas). */
+  finished: boolean;
+}
+
+export const useBattle = create<BattleStore>(() => ({
+  state: null,
+  selectedId: null,
+  mode: "idle",
+  slot: "skill",
+  picks: [],
+  preview: null,
+  undo: [],
+  busy: false,
+  fx: [],
+  hovered: null,
+  dragId: null,
+  inspectId: null,
+  outcome: null,
+  finished: false,
+}));
+
+const set = useBattle.setState;
+const get = useBattle.getState;
+
+/** Posição da peça arrastada, lida a cada quadro pelo 3D (fora do React para não re-renderizar). */
+export const dragPointer = { x: 0, z: 0 };
+
+let seq = 0;
+let session = 0;
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Ritmo de cada tipo de evento: quanto o próximo espera para começar. */
+function gap(event: BattleEvent): number {
+  switch (event.t) {
+    case "move":
+      return 110 * Math.max(1, event.path.length - 1);
+    case "attack":
+      return 170;
+    case "beam":
+      return 70;
+    case "push":
+    case "bump":
+    case "teleport":
+      return 140;
+    case "rotate":
+      return 320;
+    case "ult":
+      return 520;
+    case "bossPhase":
+    case "spawn":
+      return 260;
+    case "intent":
+    case "phase":
+      return 0;
+    default:
+      return 70;
+  }
+}
+
+/** Agenda os eventos na linha do tempo e devolve quanto tudo dura. */
+function pushFx(events: BattleEvent[]): number {
+  const now = performance.now();
+  let t = 0;
+  const items: FxItem[] = [];
+  for (const event of events) {
+    items.push({ seq: ++seq, at: now + t, event });
+    t += gap(event);
+  }
+  const keep = get().fx.filter((item) => item.at > now - 2500);
+  set({ fx: [...keep, ...items] });
+  playSounds(events);
+  return t;
+}
+
+function playSounds(events: BattleEvent[]): void {
+  const first = (t: BattleEvent["t"]) => events.find((e) => e.t === t);
+  const attack = first("attack");
+  if (first("ult")) {
+    sfx("confirm");
+    haptic("heavy");
+  }
+  if (attack && attack.t === "attack") sfx(attack.style === "shot" || attack.style === "gold" ? "shot" : attack.style === "magic" ? "heal" : "hit");
+  if (first("damage")) haptic("hit");
+  if (first("heal")) sfx("heal");
+  if (first("move")) sfx("move");
+}
+
+// ------------------------------------------------------------------ ciclo de vida
+
+export function loadBattle(state: BattleState): void {
+  session++;
+  set({
+    state,
+    selectedId: null,
+    mode: "idle",
+    picks: [],
+    preview: null,
+    undo: [],
+    busy: false,
+    fx: [],
+    hovered: null,
+    dragId: null,
+    inspectId: null,
+    outcome: null,
+    finished: false,
+  });
+  if (state.phase === "enemy") void runEnemyPhase(session);
+}
+
+function commit(result: StepResult, opts: { keepUndo?: boolean } = {}): number {
+  const duration = pushFx(result.events);
+  set((s) => ({ state: result.state, undo: opts.keepUndo ? s.undo : [] }));
+  if (result.state.phase === "player") persistBattle(result.state);
+  checkEnd(duration);
+  return duration;
+}
+
+function checkEnd(delay: number): void {
+  const { state, finished } = get();
+  if (!state || finished || (state.phase !== "won" && state.phase !== "lost")) return;
+  set({ finished: true, busy: true, selectedId: null, mode: "idle", preview: null });
+  const current = session;
+  void wait(delay + 700).then(() => {
+    if (current !== session) return;
+    const outcome = finishBattle(state);
+    sfx(outcome.won ? "victory" : "defeat");
+    haptic(outcome.won ? 5 : "heavy");
+    set({ outcome, busy: false });
+  });
+}
+
+// ------------------------------------------------------------------ ações do jogador
+
+export function select(id: string | null): void {
+  const { state } = get();
+  if (id && state && !byId(state, id)) return;
+  set({ selectedId: id, mode: "idle", picks: [], preview: null, inspectId: null });
+  if (id) {
+    sfx("select");
+    haptic("select");
+  }
+}
+
+export function moveSelected(to: Pos): boolean {
+  const { state, selectedId, busy } = get();
+  if (!state || !selectedId || busy) return false;
+  if (!moveOptions(state, selectedId).has(key(to))) return false;
+  const before = state;
+  commit(applyCommand(state, { type: "move", unitId: selectedId, to }), { keepUndo: true });
+  set((s) => ({ undo: [...s.undo, before] }));
+  return true;
+}
+
+export function beginSkill(slot: SkillSlot): void {
+  const { state, selectedId, busy } = get();
+  if (!state || !selectedId || busy) return;
+  const targets = skillTargets(state, selectedId, slot);
+  if (targets.length === 0) return;
+  set({ mode: "target", slot, picks: [], preview: null });
+  sfx("select");
+  // Um único alvo possível numa habilidade de um passo (as Asas do Cisne): já mostra a prévia.
+  const unit = byId(state, selectedId)!;
+  if (targets.length === 1 && skillLogic(unit, slot)?.steps === 1) pick(targets[0]!);
+}
+
+function pick(p: Pos): void {
+  const { state, selectedId, slot, mode, picks } = get();
+  if (!state || !selectedId) return;
+  const unit = byId(state, selectedId)!;
+  const steps = skillLogic(unit, slot)?.steps ?? 1;
+  const base = mode === "confirm" ? picks.slice(0, -1) : picks;
+  const options = skillTargets(state, selectedId, slot, base);
+  if (!options.some((o) => same(o, p))) {
+    sfx("error");
+    return;
+  }
+  const next = [...base, p];
+  haptic("select");
+  if (next.length < steps) {
+    set({ picks: next, mode: "target", preview: null });
+    sfx("select");
+    return;
+  }
+  set({ picks: next, mode: "confirm", preview: applyCommand(state, { type: "skill", unitId: selectedId, slot, picks: next }) });
+}
+
+export function confirmSkill(): void {
+  const { state, selectedId, slot, picks, mode, busy } = get();
+  if (!state || !selectedId || mode !== "confirm" || busy) return;
+  const result = applyCommand(state, { type: "skill", unitId: selectedId, slot, picks });
+  set({ mode: "idle", picks: [], preview: null, busy: true });
+  const duration = commit(result);
+  void wait(duration).then(() => {
+    if (!get().finished) set({ busy: false });
+  });
+  // O Órion pode ter recuperado a ação; senão, libera a seleção para o próximo herói.
+  const after = byId(result.state, selectedId);
+  if (!after || after.acted) set({ selectedId: null });
+}
+
+export function cancelSkill(): void {
+  set({ mode: "idle", picks: [], preview: null });
+}
+
+export function undoMove(): void {
+  const { undo, busy } = get();
+  const previous = undo[undo.length - 1];
+  if (!previous || busy) return;
+  set({ state: previous, undo: undo.slice(0, -1), mode: "idle", picks: [], preview: null, fx: [] });
+  persistBattle(previous);
+  sfx("tap");
+}
+
+export function endTurn(): void {
+  const { state, busy } = get();
+  if (!state || state.phase !== "player" || busy) return;
+  set({ selectedId: null, mode: "idle", picks: [], preview: null, undo: [] });
+  commit(applyCommand(state, { type: "endTurn" }));
+  void runEnemyPhase(session);
+}
+
+/** A fase inimiga anda um ataque por vez, com pausa para cada um ser lido. */
+async function runEnemyPhase(current: number): Promise<void> {
+  set({ busy: true });
+  let state = get().state;
+  await wait(420);
+  while (state && state.phase === "enemy") {
+    if (current !== session) return;
+    const result = advanceEnemyPhase(state);
+    const duration = commit(result);
+    state = result.state;
+    await wait(duration + 260);
+  }
+  if (current === session && !get().finished) set({ busy: false });
+}
+
+/** Toque numa casa: seleciona, move, mira ou confirma, conforme o modo. */
+export function tapCell(p: Pos): void {
+  const { state, mode, selectedId, picks, busy } = get();
+  if (!state) return;
+  const unit = unitAt(state, p);
+  if (busy || state.phase !== "player") {
+    if (unit) set({ inspectId: unit.id });
+    return;
+  }
+  if (mode === "target" || mode === "confirm") {
+    const last = picks[picks.length - 1];
+    if (mode === "confirm" && last && same(last, p)) return confirmSkill();
+    return pick(p);
+  }
+  if (unit && unit.side === "hero") return select(unit.id);
+  if (selectedId && moveSelected(p)) return;
+  if (unit) return select(unit.id);
+  select(null);
+}
+
+export function inspect(id: string | null): void {
+  set({ inspectId: id });
+}
+
+export function setDrag(id: string | null, hovered: Pos | null = null): void {
+  const current = get();
+  if (current.dragId === id && ((hovered === null && current.hovered === null) || (hovered && current.hovered && same(hovered, current.hovered)))) return;
+  set({ dragId: id, hovered });
+}
+
+export function leaveBattle(): void {
+  session++;
+  set({ state: null, outcome: null, finished: false, busy: false, fx: [] });
+}

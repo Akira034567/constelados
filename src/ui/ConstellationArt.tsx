@@ -1,0 +1,63 @@
+import { useId } from "react";
+import { CONSTELLATIONS } from "../game/data/constellations";
+import { HEROES, type HeroId } from "../game/data/heroes";
+import { RARITY_COLOR } from "./bits";
+
+interface Props {
+  heroId: HeroId;
+  /** Não despertado: só o contorno apagado. */
+  dim?: boolean;
+  /** Quantas estrelas acesas em ouro (Despertares), da mais brilhante para a mais fraca. */
+  lit?: number;
+  className?: string;
+}
+
+/** A constelação do herói em SVG: arte das cartas da coleção e do resumo do gacha. */
+export function ConstellationArt({ heroId, dim = false, lit = 0, className = "" }: Props) {
+  const id = useId();
+  const def = HEROES[heroId];
+  const { stars, lines } = CONSTELLATIONS[heroId]!;
+  const color = dim ? "#3b4370" : RARITY_COLOR[def.rarity];
+  const litOrder = stars
+    .map((star, i) => ({ i, m: star.m }))
+    .sort((a, b) => a.m - b.m)
+    .slice(0, lit)
+    .map((entry) => entry.i);
+  const pad = 14;
+  const px = (v: number) => pad + v * (100 - pad * 2);
+
+  return (
+    <svg viewBox="0 0 100 100" className={className} aria-hidden="true">
+      <defs>
+        <radialGradient id={`${id}-bg`} cx="50%" cy="45%" r="70%">
+          <stop offset="0" stopColor={dim ? "#141a3d" : def.palette.body} stopOpacity={dim ? 1 : 0.55} />
+          <stop offset="1" stopColor="#070b1f" stopOpacity="1" />
+        </radialGradient>
+        <filter id={`${id}-glow`} x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="1.6" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+      </defs>
+      <rect width="100" height="100" fill={`url(#${id}-bg)`} />
+      <g stroke={color} strokeOpacity={dim ? 0.5 : 0.7} strokeWidth="1.1" strokeLinecap="round" filter={dim ? undefined : `url(#${id}-glow)`}>
+        {lines.map(([a, b], i) => (
+          <line key={i} x1={px(stars[a]!.x)} y1={px(stars[a]!.y)} x2={px(stars[b]!.x)} y2={px(stars[b]!.y)} />
+        ))}
+      </g>
+      <g filter={dim ? undefined : `url(#${id}-glow)`}>
+        {stars.map((star, i) => (
+          <circle
+            key={i}
+            cx={px(star.x)}
+            cy={px(star.y)}
+            r={{ 1: 3, 2: 2.2, 3: 1.6 }[star.m]}
+            fill={litOrder.includes(i) ? "#fff3c4" : dim ? "#4a5385" : "#eef1ff"}
+          />
+        ))}
+      </g>
+    </svg>
+  );
+}

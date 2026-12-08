@@ -105,6 +105,10 @@ function score(s: BattleState, u: Unit, kind: IntentKind, dir: Intent["dir"]): n
   // Sem alvo, avança: fica mais perto do herói mais próximo.
   const nearest = Math.min(...heroes(s).map((h) => manhattan(h, u)), 99);
   total -= nearest * 0.6;
+  // E mira para o lado dele: a ameaça telegrafada fica onde o jogador quer passar. Mirar para
+  // fora do tabuleiro é desperdiçar o turno.
+  const aimed = area[0];
+  if (kind !== "pull") total -= aimed ? Math.min(...heroes(s).map((h) => manhattan(h, aimed)), 99) * 0.15 : 5;
   // A Lente prefere atirar de longe.
   if (kind === "beam" && nearest <= 1) total -= 2;
   return total;

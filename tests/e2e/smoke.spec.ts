@@ -1,0 +1,138 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/** Arrasta com o mouse em passos (o Playwright emula o toque como ponteiro). */
+async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(from.x + ((to.x - from.x) * i) / 10, from.y + ((to.y - from.y) * i) / 10);
+  await page.mouse.up();
+}
+
+async function summonTen(page: Page) {
+  await page.getByRole("button", { name: /Observatório/ }).first().click();
+  await page.getByRole("button", { name: /Invocar 10/ }).click();
+  await expect(page.getByText("Arraste para cima")).toBeVisible();
+  const vp = page.viewportSize()!;
+  await drag(page, { x: vp.width / 2, y: vp.height * 0.78 }, { x: vp.width / 2, y: vp.height * 0.3 });
+  await expect(page.getByRole("button", { name: "Pular" })).toBeVisible();
+  await page.getByRole("button", { name: "Pular" }).click();
+  await expect(page.getByText("Resultado")).toBeVisible();
+  // A garantia de ★5+ a cada 10 aparece no resumo.
+  await expect(page.getByLabel(/5 estrelas|6 estrelas/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Concluir" }).click();
+}
+
+test("conta nova: invocar, montar esquadrão e lutar com toque", async ({ page }, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("./?reset=1&seed=e2e");
+  await expect(page.getByRole("heading", { name: "CONSTELADOS" })).toBeVisible();
+  await expect(page.getByText("2.000")).toBeVisible();
+
+  await summonTen(page);
+  await expect(page.getByText("1.000").first()).toBeVisible();
+
+  await page.getByRole("button", { name: /Coleção/ }).first().click();
+  await expect(page.getByText(/Coleção \d\/8/)).toBeVisible();
+
+  // Expedição: primeira luta.
+  await page.getByRole("button", { name: /Expedição/ }).last().click();
+  await page.getByRole("button", { name: "Partir" }).click();
+  await page.getByRole("button", { name: /Combate \(disponível\)/ }).first().click();
+  await page.getByRole("button", { name: "Lutar" }).click();
+  await expect(page.getByText(/Turno 1/)).toBeVisible();
+  await page.waitForFunction(() => !!window.__constelados?.cellToScreen);
+  await page.screenshot({ path: info.outputPath("batalha.png") });
+
+  // Arrasta um herói até uma casa alcançável. A peça flutua ~1 casa acima do dedo, então o dedo
+  // solta uma casa abaixo do destino.
+  const plan = await page.evaluate(() => {
+    const { battle, core } = window.__constelados!;
+    const state = battle!.useBattle.getState().state!;
+    for (const hero of core!.heroes(state)) {
+      const options = [...core!.moveOptions(state, hero.id).values()].map((p) => p[p.length - 1]!).filter((p) => p.x !== hero.x || p.y !== hero.y);
+      const target = options.find((p) => p.y < hero.y) ?? options[0];
+      if (target) return { id: hero.id, from: { x: hero.x, y: hero.y }, to: target };
+    }
+    return null;
+  });
+  expect(plan).not.toBeNull();
+  const from = await page.evaluate((p) => window.__constelados!.cellToScreen!(p.x, p.y), plan!.from);
+  const to = await page.evaluate((p) => window.__constelados!.cellToScreen!(p.x, p.y + 0.95), plan!.to);
+  await drag(page, from, to);
+  await expect
+    .poll(() => page.evaluate((id) => {
+      const u = window.__constelados!.battle!.useBattle.getState().state!.units.find((unit) => unit.id === id)!;
+      return { x: u.x, y: u.y };
+    }, plan!.id))
+    .toEqual(plan!.to);
+
+  // Desfazer devolve o herói.
+  await page.getByRole("button", { name: "Desfazer movimento" }).click();
+  await expect
+    .poll(() => page.evaluate((id) => {
+      const u = window.__constelados!.battle!.useBattle.getState().state!.units.find((unit) => unit.id === id)!;
+      return { x: u.x, y: u.y };
+    }, plan!.id))
+    .toEqual(plan!.from);
+
+  // Toque: seleciona pelo chip, usa a habilidade se houver alvo e encerra o turno pelo botão.
+  await page.getByRole("button", { name: "Encerrar" }).click();
+  await expect(page.getByText(/Turno 2/)).toBeVisible({ timeout: 30_000 });
+
+  // Daqui em diante um piloto automático guloso termina a luta pelas ações da própria interface.
+  for (let round = 0; round < 30; round++) {
+    const phase = await page.evaluate(async () => {
+      const { battle, core } = window.__constelados!;
+      const store = battle!.useBattle;
+      const wait = () => new Promise<void>((resolve) => {
+        const check = () => (store.getState().busy ? setTimeout(check, 50) : resolve());
+        check();
+      });
+      await wait();
+      let state = store.getState().state!;
+      if (state.phase !== "player") return state.phase;
+      for (const hero of core!.heroes(state)) {
+        state = store.getState().state!;
+        if (state.phase !== "player") break;
+        for (const slot of ["ult", "skill"] as const) {
+          const unit = state.units.find((u) => u.id === hero.id)!;
+          if (unit.acted || !core!.canUse(state, hero.id, slot)) continue;
+          battle!.select(hero.id);
+          battle!.beginSkill(slot);
+          // Escolhe alvos até a prévia aparecer e confirma.
+          for (let i = 0; i < 3 && store.getState().mode === "target"; i++) {
+            const s = store.getState();
+            const targets = core!.skillTargets(s.state!, hero.id, slot, s.picks);
+            if (targets.length === 0) break;
+            battle!.tapCell(targets[0]!);
+          }
+          if (store.getState().mode === "confirm") {
+            battle!.confirmSkill();
+            await wait();
+          } else battle!.cancelSkill();
+          break;
+        }
+      }
+      state = store.getState().state!;
+      if (state.phase === "player") battle!.endTurn();
+      await wait();
+      return store.getState().state?.phase ?? "gone";
+    });
+    if (phase === "won" || phase === "lost") break;
+  }
+
+  await expect(page.getByText(/Vitória!|Derrota/)).toBeVisible({ timeout: 30_000 });
+  await page.screenshot({ path: info.outputPath("resultado.png") });
+  await page.getByRole("button", { name: /Seguir viagem|Continuar/ }).click();
+  await expect(page.getByText(/Ganho na expedição|O céu reacendeu|O Eclipse venceu/)).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test("o save sobrevive ao recarregar", async ({ page }) => {
+  await page.goto("./?reset=1&seed=persist");
+  await summonTen(page);
+  await page.reload();
+  await expect(page.getByText("1.000").first()).toBeVisible();
+});
