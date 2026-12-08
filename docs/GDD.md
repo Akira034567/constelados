@@ -1,0 +1,199 @@
+# Constelados: documento de design
+
+> Tática em grade, em retrato, jogada com uma mão. Constelações viram heróis no Observatório
+> (o gacha), e a raridade muda o que cada uma faz no tabuleiro.
+
+## Premissa
+
+O céu está apagando: o **Eclipse** devora constelações, uma estrela de cada vez. Você é a
+Cartógrafa ou o Cartógrafo Celeste. No **Observatório**, você desperta constelações como heróis
+e os leva em **Expedições** pelo mapa estelar até a estrela apagada.
+
+## Loop
+
+```
+Observatório (invocar) → Esquadrão (montar 4) → Expedição (run) → recompensas → Evolução → …
+```
+
+- **Fragmentos de Céu:** a moeda do Observatório. Vêm só de jogar (vitórias, primeira vitória,
+  metas de turno). Não existe dinheiro real.
+- **Poeira Estelar:** vem das duplicatas de heróis já no máximo. A loja que a usa fica para depois.
+
+## Expedição (roguelite)
+
+O mapa é ramificado, no estilo Slay the Spire. O progresso é salvo a cada nó, então dá para
+fechar o app e voltar.
+
+| Nó | Função |
+|---|---|
+| Combate | luta comum |
+| Elite | luta difícil, mais recompensa (próximas versões) |
+| Evento | escolha narrativa (próximas versões) |
+| Santuário | cura e revive o esquadrão |
+| Loja de Astrolábios | relíquias que mudam regras (próximas versões) |
+| Chefe | Eclipse |
+
+**Na fatia vertical:** 5 camadas (Combate → 2 opções de Combate → 2 opções de Combate →
+Santuário → Chefe). O HP dos heróis persiste entre os nós. Heróis derrubados ficam fora até o
+Santuário.
+
+## Combate
+
+- **Grade:** 5×6, em retrato. Seus heróis entram nas duas linhas de baixo e os inimigos nas de cima.
+- **Ritmo da rodada:** os inimigos se posicionam e **telegrafam** o ataque → você joga → os ataques
+  telegrafados acontecem → repete.
+- **Intenções relativas:** a intenção do inimigo é presa à posição e à direção dele. Empurrar,
+  puxar, trocar ou girar um inimigo muda onde o ataque cai, inclusive em cima de outro inimigo.
+- **Seu turno:**
+  - cada herói tem **pontos de movimento** e **uma ação**;
+  - pode mover em partes, mas agir encerra o movimento;
+  - o movimento pode ser desfeito até o herói agir.
+- **Sem sorte no combate:** a resolução não tem aleatoriedade, então a prévia de cada ação é exata.
+- **Colisão:** unidade empurrada contra outra unidade ou contra a borda leva 1 de dano. A unidade
+  atingida também leva 1.
+- **Vitória:** derrotar todos os inimigos. Derrota: perder todos os heróis.
+- **Meta de turnos:** vencer dentro da meta rende Fragmentos extras e mantém a partida em 3–5 min.
+
+### Gestos (mobile primeiro)
+
+| Gesto | Efeito |
+|---|---|
+| tocar no herói | seleciona e mostra o alcance |
+| arrastar o herói | move; a peça flutua acima do dedo e o destino é a casa sob a peça |
+| tocar numa casa azul | move o selecionado (alternativa ao arrasto) |
+| Habilidade / Ultimate | acende os alvos válidos |
+| tocar num alvo | mostra a prévia (dano, empurrões, HP final) |
+| tocar de novo ou Confirmar | executa |
+| toque longo | ficha de informação (não existe hover no celular) |
+
+### Classes
+
+| Classe | Papel | Traço |
+|---|---|---|
+| Guardião | tanque | Armadura 1 (reduz cada dano em 1, mínimo 1) |
+| Lâmina | dano corpo a corpo | maior movimento |
+| Arqueiro | dano à distância | alcance em linha |
+| Místico | controle e reposicionamento | mexe em unidades |
+| Curandeiro | suporte | cura |
+
+### Famílias
+
+Duas ou mais da mesma família no esquadrão ativam o bônus:
+
+- **Boreal — Aurora:** os Boreais começam a luta com 2 de escudo.
+- **Austral — Cruzeiro:** os Austrais ganham +1 de ataque.
+- **Zodíaco:** reservada para os próximos banners.
+
+## Raridade: complexidade e quebra de regras
+
+| Raridade | Nome | Kit | Papel |
+|---|---|---|---|
+| ★3 | Estrela Anã | 1 habilidade simples | confiável, fácil de maximizar |
+| ★4 | Gigante | habilidade + passiva condicional | sinergia |
+| ★5 | Supergigante | habilidade + passiva + ultimate que mexe na grade | estrela do time |
+| ★6 | Nova | quebra uma regra do jogo | caça do banner |
+
+- **Magnitude:** brilho em astronomia vira custo de esquadrão (★3=1, ★4=2, ★5=3, ★6=4). Alguns
+  modos (torre, eventos) terão teto de Magnitude, então os ★3 continuam úteis.
+- **Ultimate:** só ★5 e ★6. A carga sobe +1 por ação usada e +1 por dano recebido.
+- **Despertares:** cada duplicata acende uma estrela da constelação do herói (até 6). Cada
+  Despertar dá +1 de HP máximo, e o 3º e o 6º dão +1 de ataque. Duplicata além do 6º vira Poeira
+  Estelar (★3=5, ★4=20, ★5=60, ★6=150).
+
+## Elenco (fatia vertical)
+
+| | Herói | Classe | Família | Kit |
+|---|---|---|---|---|
+| ★3 | **Lince** | Guardião | Boreal | **Investida:** avança até 2 casas em linha; se parar colado num inimigo, causa dano e o empurra. Depois, todo inimigo adjacente passa a mirar o Lince. |
+| ★3 | **Flecha** | Arqueira | Boreal | **Disparo:** acerta o primeiro inimigo em linha reta, até 4 casas. |
+| ★3 | **Corvo** | Lâmina | Austral | **Bicada:** golpe adjacente; +2 de dano se o alvo estiver isolado. |
+| ★4 | **Lira** | Curandeira | Boreal | **Acorde:** cura 4 a até 3 casas. *Ressonância:* o curado ganha +1 de movimento. |
+| ★4 | **Cisne** | Místico | Boreal | **Asas:** empurra todas as unidades adjacentes e causa 1 de dano aos inimigos. *Corrente de ar:* colisões causadas pelo Cisne doem +1. |
+| ★5 | **Escorpião** | Lâmina | Austral | **Ferrão:** dano + veneno e atravessa o alvo. *Peçonha:* inimigos envenenados causam −1 de dano. **Ult — Bote Final:** salta em qualquer envenenado e executa se ele ficar abaixo de 30%. |
+| ★5 | **Cassiopeia** | Mística | Boreal | **Reflexo:** troca duas unidades de lugar. *Espelho:* inimigos deslocados por ela levam 1 de dano. **Ult — Trono:** gira uma área 3×3 em 90°, inclusive a mira dos inimigos. |
+| ★6 | **Órion** | Arqueiro | Austral | **Lança de Luz:** raio perfurante que só fere inimigos. *Caçada:* o 1º abate do turno devolve a ação (quebra a regra de uma ação). **Ult — Três Marias:** três tiros marcados em quaisquer inimigos. |
+
+### Eclipsados (inimigos)
+
+| Inimigo | Comportamento |
+|---|---|
+| Fragmento | corpo a corpo, golpeia uma casa vizinha |
+| Lente | laser em linha até a borda; acerta todos no caminho, aliados dele inclusive |
+| Buraco Negro | puxa em cruz (até 3 casas) e fere quem terminar colado |
+| **Eclipse** (chefe) | 2×2, não pode ser deslocado. Alterna *Umbra* (raio de duas colunas para baixo) e *Corona* (anel ao redor). Com metade do HP entra na fase 2: invoca 2 Fragmentos e ganha +1 de ataque. |
+
+### Próximos banners
+
+- **Cruzeiro do Sul** (★6, Austral): cancela todas as intenções inimigas por 1 turno.
+- **Zodíaco:** Leão, Gêmeos e Sagitário.
+
+## Observatório (gacha)
+
+| Raridade | Taxa base |
+|---|---|
+| ★6 | 1% |
+| ★5 | 6% |
+| ★4 | 23% |
+| ★3 | 70% |
+
+- **Soft pity ★6:** a partir da 50ª puxada sem ★6, +6% por puxada. Hard pity na 70ª.
+- **Garantia ★5+:** em quaisquer 10 puxadas seguidas aparece ao menos um ★5 ou melhor.
+- **Banner:**
+  - ★6 em destaque no 50/50; quem perde tem o próximo garantido;
+  - os ★5 em destaque ficam com metade das saídas ★5.
+- **Faísca (spark):** 150 puxadas no mesmo banner permitem escolher o ★6 em destaque.
+- **Custo:** 100 Fragmentos por puxada, 1000 a 10x.
+- **Conta nova:** Lince, Flecha e Corvo, mais 2000 Fragmentos (20 puxadas).
+- **Transparência:** taxas, contador de pity e faísca sempre à vista.
+- **Determinismo:** o RNG tem semente e mora no save, o que deixa os resultados reproduzíveis nos
+  testes e facilita uma validação no servidor no futuro.
+
+### Sequência de revelação
+
+1. **Telescópio:** o jogador arrasta o dedo para cima para girar o telescópio.
+2. **Estrelas cadentes:** uma por puxada (até 10). A cor denuncia a maior raridade: azul-gelo
+   (★3), violeta (★4), ouro (★5), holográfico (★6).
+3. **Constelação:** desenha-se linha a linha e condensa na miniatura 3D, que pousa no pedestal.
+   Na 10x, só ★5+ e heróis novos ganham a revelação completa.
+4. **Resumo:** grade de cartas que viram, com selos "Novo!" e "Despertar".
+
+Dá para pular a qualquer momento. Vibração e som escalam com a raridade.
+
+## Direção de arte
+
+O conceito é **peças de um tabuleiro astral**.
+
+- **Heróis:** miniaturas 3D low-poly com flat shading e toon shader, sobre pedestais hexagonais.
+  O pedestal muda com a raridade: prata, violeta, ouro ou holográfico.
+- **Constelação real:** um halo de estrelas emissivas atrás de cada miniatura desenha a constelação
+  do herói.
+- **Tabuleiro:** uma carta celeste flutuante num céu de nebulosa. Bloom só nas estrelas e nas
+  habilidades.
+- **Hoje:** as miniaturas são procedurais, em código.
+- **Depois:** trocar por GLB com esqueleto (packs CC0 KayKit ou Quaternius, ou Blender), com
+  pipeline gltfjsx + meshopt + KTX2.
+
+## UX mobile
+
+- **Toque:**
+  - retrato, safe areas e ações principais na zona do polegar;
+  - alvos de toque ≥ 48 px;
+  - sem zoom, sem menu de toque longo, sem pull-to-refresh.
+- **Resposta:** todo botão responde em menos de 100 ms, com mola. Vibração onde existir (o iOS
+  não vibra).
+- **Acessibilidade:**
+  - "reduzir movimento";
+  - raridade por cor e por contagem de estrelas;
+  - intenção inimiga com padrão listrado, não só vermelho.
+- **Qualidade Baixa / Média / Alta:** controla DPR, contorno e bloom.
+- **App instalável (PWA):** funciona offline.
+
+## Roadmap
+
+| Marco | Conteúdo |
+|---|---|
+| 0 — fatia vertical (este repo) | gacha completo, 8 heróis, 3 inimigos + chefe, expedição de 5 camadas, PWA |
+| 1 — profundidade | Elite, Eventos, Loja de Astrolábios, níveis de herói, segundo banner |
+| 2 — conta na nuvem | Supabase: save na nuvem e puxadas validadas no servidor (Edge Function) |
+| 3 — arte | modelos GLB animados, trilha sonora, dublagem curta |
+| 4 — lojas | empacotar com Capacitor para Android/iOS |
