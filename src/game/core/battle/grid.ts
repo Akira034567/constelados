@@ -1,0 +1,121 @@
+import { DIR_VEC, DIRS, type Dir, type Pos } from "../types";
+import type { BattleState, Unit } from "./types";
+
+export const add = (p: Pos, d: Dir, steps = 1): Pos => ({ x: p.x + DIR_VEC[d].x * steps, y: p.y + DIR_VEC[d].y * steps });
+export const same = (a: Pos, b: Pos) => a.x === b.x && a.y === b.y;
+export const manhattan = (a: Pos, b: Pos) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+export const inBounds = (s: BattleState, p: Pos) => p.x >= 0 && p.y >= 0 && p.x < s.w && p.y < s.h;
+export const key = (p: Pos) => `${p.x},${p.y}`;
+export const opposite = (d: Dir): Dir => ((d + 2) % 4) as Dir;
+export const rotateCw = (d: Dir): Dir => ((d + 1) % 4) as Dir;
+
+export const alive = (u: Unit) => u.hp > 0;
+export const living = (s: BattleState) => s.units.filter(alive);
+export const heroes = (s: BattleState) => s.units.filter((u) => alive(u) && u.side === "hero");
+export const enemies = (s: BattleState) => s.units.filter((u) => alive(u) && u.side === "enemy");
+export const byId = (s: BattleState, id: string) => s.units.find((u) => u.id === id);
+
+/** Casas ocupadas pela unidade (o chefe 2×2 ocupa quatro). */
+export function cells(u: Pos & { size: number }): Pos[] {
+  if (u.size === 1) return [{ x: u.x, y: u.y }];
+  const out: Pos[] = [];
+  for (let dy = 0; dy < u.size; dy++) for (let dx = 0; dx < u.size; dx++) out.push({ x: u.x + dx, y: u.y + dy });
+  return out;
+}
+
+export function occupies(u: Unit, p: Pos): boolean {
+  return p.x >= u.x && p.y >= u.y && p.x < u.x + u.size && p.y < u.y + u.size;
+}
+
+export function unitAt(s: BattleState, p: Pos): Unit | undefined {
+  return s.units.find((u) => alive(u) && occupies(u, p));
+}
+
+/** Casas vizinhas (4 direções) da pegada inteira, sem repetir e sem as da própria unidade. */
+export function neighbors(s: BattleState, u: Unit): Pos[] {
+  const own = cells(u);
+  const seen = new Set(own.map(key));
+  const out: Pos[] = [];
+  for (const c of own) {
+    for (const d of DIRS) {
+      const n = add(c, d);
+      if (!inBounds(s, n) || seen.has(key(n))) continue;
+      seen.add(key(n));
+      out.push(n);
+    }
+  }
+  return out;
+}
+
+export function isAdjacent(a: Unit, b: Unit): boolean {
+  return cells(a).some((ca) => cells(b).some((cb) => manhattan(ca, cb) === 1));
+}
+
+/** Direção ortogonal de `from` para `to`, se estiverem na mesma linha ou coluna. */
+export function dirTo(from: Pos, to: Pos): Dir | null {
+  if (from.x === to.x && to.y < from.y) return 0;
+  if (from.y === to.y && to.x > from.x) return 1;
+  if (from.x === to.x && to.y > from.y) return 2;
+  if (from.y === to.y && to.x < from.x) return 3;
+  return null;
+}
+
+/** Direção dominante de `from` para `to` (para quem não está alinhado). */
+export function dirToward(from: Pos, to: Pos): Dir {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 1 : 3;
+  return dy > 0 ? 2 : 0;
+}
+
+/**
+ * Casas alcançáveis andando até `range` passos ortogonais. Atravessa aliados, nunca para em casa
+ * ocupada, e não atravessa inimigos. Devolve o caminho até cada destino.
+ */
+export function reachable(s: BattleState, u: Unit, range: number): Map<string, Pos[]> {
+  const start = { x: u.x, y: u.y };
+  const paths = new Map<string, Pos[]>([[key(start), [start]]]);
+  const frontier: Pos[][] = [[start]];
+  while (frontier.length) {
+    const path = frontier.shift()!;
+    if (path.length - 1 >= range) continue;
+    const tip = path[path.length - 1]!;
+    for (const d of DIRS) {
+      const n = add(tip, d);
+      if (!inBounds(s, n) || paths.has(key(n))) continue;
+      const other = unitAt(s, n);
+      if (other && other !== u && other.side !== u.side) continue;
+      const next = [...path, n];
+      paths.set(key(n), next);
+      frontier.push(next);
+    }
+  }
+  // Atravessar aliado vale; terminar em cima dele, não.
+  for (const [k, path] of paths) {
+    const tip = path[path.length - 1]!;
+    const other = unitAt(s, tip);
+    if (other && other !== u) paths.delete(k);
+  }
+  return paths;
+}
+
+/** Casas em linha reta a partir de `from` (exclusive), até a borda ou `max` casas. */
+export function line(s: BattleState, from: Pos, d: Dir, max = Infinity): Pos[] {
+  const out: Pos[] = [];
+  let p = add(from, d);
+  while (inBounds(s, p) && out.length < max) {
+    out.push(p);
+    p = add(p, d);
+  }
+  return out;
+}
+
+/** Unidades distintas nas casas dadas, na ordem em que aparecem. */
+export function unitsOn(s: BattleState, ps: Pos[]): Unit[] {
+  const out: Unit[] = [];
+  for (const p of ps) {
+    const u = unitAt(s, p);
+    if (u && !out.includes(u)) out.push(u);
+  }
+  return out;
+}
