@@ -1,14 +1,17 @@
-import { Flag, Heart, Moon, Swords, Trophy } from "lucide-react";
+import { ChevronRight, Cloud, Flag, Heart, Lock, Moon, Swords, Trophy } from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
 import { useNav } from "../app/nav";
 import { nextNodes, REWARDS, type RunNode, type RunState } from "../game/core/run";
+import { squadMembers } from "../game/core/save";
 import { ENCOUNTERS } from "../game/data/encounters";
-import { ENEMIES } from "../game/data/enemies";
+import { ENEMIES, enemyStats } from "../game/data/enemies";
 import { HEROES } from "../game/data/heroes";
+import { battleXp } from "../game/data/progression";
+import { SKIES, skyByTier } from "../game/data/skies";
 import { loadBattle } from "../store/battle";
-import { abandonRun, closeRun, enterNode, startRun, useMeta } from "../store/meta";
-import { Bar, Fragments } from "../ui/bits";
+import { abandonRun, closeRun, enterNode, startRun, unlockedSkies, useMeta } from "../store/meta";
+import { Bar, Fragments, LevelPill } from "../ui/bits";
 import { Button } from "../ui/Button";
 import { ConstellationArt } from "../ui/ConstellationArt";
 import { haptic, sfx } from "../ui/feedback";
@@ -23,38 +26,102 @@ export function Expedition() {
 }
 
 function StartView() {
+  const go = useNav((s) => s.go);
   const squad = useMeta((s) => s.save.squad);
-  const bossCleared = useMeta((s) => s.save.stats.bossCleared);
+  const roster = useMeta((s) => s.save.roster);
+  const skyCleared = useMeta((s) => s.save.progress.skyCleared);
+  const open = useMeta((s) => unlockedSkies(s.save));
+  const [tier, setTier] = useState(open);
+  const sky = skyByTier(Math.min(tier, open));
+  const firstClear = sky.tier > skyCleared;
+  const members = squadMembers(squad);
+  const avgLevel = Math.round(members.reduce((sum, m) => sum + (roster[m.heroId]?.level ?? 1), 0) / Math.max(1, members.length));
+  const reward = (n: number) => Math.round((n * sky.reward) / 5) * 5;
   return (
     <>
       <TopBar title="Expedição" />
-      <div className="flex flex-1 flex-col justify-end px-4 pb-28">
-        <div className="glass interactive rounded-3xl p-5">
-          <div className="text-[11px] font-bold tracking-widest text-gold uppercase">Rumo à estrela apagada</div>
-          <h2 className="text-2xl font-extrabold">O Eclipse</h2>
-          <p className="mt-1 text-sm text-dim">
-            Cinco paradas pelo mapa estelar: lutas, um Santuário e o Eclipse no fim. O HP do esquadrão continua de uma luta para a outra.
-          </p>
-          <ul className="mt-3 space-y-1 text-sm">
-            <li className="flex items-center gap-2">
-              <Swords size={15} className="text-dim" /> Vitória: <Fragments value={REWARDS.combat} /> (+{REWARDS.combatGoal} dentro da meta de turnos)
-            </li>
-            <li className="flex items-center gap-2">
-              <Moon size={15} className="text-dim" /> Eclipse: <Fragments value={REWARDS.boss} />
-              {!bossCleared && <span className="text-gold">+{REWARDS.firstBossClear} na primeira vez</span>}
-            </li>
-          </ul>
-          <div className="mt-4 flex gap-2">
-            {squad.map((id) => (
-              <div key={id} className="w-14 overflow-hidden rounded-xl">
-                <ConstellationArt heroId={id} className="block aspect-square w-full" />
-                <div className="truncate bg-ink-950 py-0.5 text-center text-[10px] font-bold">{HEROES[id].name}</div>
-              </div>
-            ))}
+      {/* Rola em tela baixa; quando cabe, fica encostado embaixo, na zona do polegar. */}
+      <div className="interactive no-scrollbar min-h-0 flex-1 overflow-y-auto px-4 pb-28">
+        <div className="flex min-h-full flex-col justify-end gap-2.5">
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.97 }}
+            onClick={() => go("nebulae")}
+            className="glass interactive flex w-full items-center gap-3 rounded-3xl p-3 text-left"
+          >
+            <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-violet/20 text-violet">
+              <Cloud size={24} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-bold">Nebulosas</span>
+              <span className="block text-xs text-dim">Lutas rápidas: Poeira Estelar para a Ascensão e experiência.</span>
+            </span>
+            <ChevronRight className="shrink-0 text-dim" />
+          </motion.button>
+
+          <div className="glass interactive rounded-3xl p-4">
+            <div className="text-[11px] font-bold tracking-widest text-gold uppercase">Rumo à estrela apagada</div>
+            <h2 className="text-2xl font-extrabold">O Eclipse</h2>
+            <p className="mt-1 text-sm text-dim">Cinco paradas até o Eclipse, com um Santuário no caminho. O HP continua de uma luta para a outra.</p>
+
+            <div className="mt-3 grid grid-cols-5 gap-1.5" role="radiogroup" aria-label="Céu">
+              {SKIES.map((s) => {
+                const locked = s.tier > open;
+                const chosen = s.tier === sky.tier;
+                return (
+                  <button
+                    key={s.tier}
+                    type="button"
+                    role="radio"
+                    aria-checked={chosen}
+                    aria-label={`Céu ${s.numeral}${locked ? " (fechado)" : ""}`}
+                    disabled={locked}
+                    onClick={() => {
+                      haptic("select");
+                      sfx("select");
+                      setTier(s.tier);
+                    }}
+                    className={`flex min-h-12 flex-col items-center justify-center rounded-2xl text-sm font-extrabold transition-colors ${
+                      chosen ? "btn-gold" : locked ? "bg-ink-950/40 text-faint" : "bg-ink-950/60 text-star"
+                    }`}
+                  >
+                    {locked ? <Lock size={14} /> : s.numeral}
+                    <span className={`text-[9px] font-bold ${chosen ? "" : "text-dim"}`}>Nv {s.enemyLevel}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-2 flex items-baseline justify-between text-sm">
+              <span className="font-bold">
+                Céu {sky.numeral} · {sky.name}
+              </span>
+              <span className={`text-xs font-semibold ${avgLevel < sky.enemyLevel - 2 ? "text-danger" : "text-dim"}`}>Seu esquadrão: Nv {avgLevel}</span>
+            </div>
+            {open < SKIES.length && <p className="text-xs text-dim">Vença o Eclipse do Céu {SKIES[open - 1]!.numeral} para abrir o próximo.</p>}
+
+            <ul className="mt-3 space-y-1 text-sm">
+              <li className="flex items-center gap-2">
+                <Swords size={15} className="text-dim" /> Vitória: <Fragments value={reward(REWARDS.combat)} /> (+{reward(REWARDS.combatGoal)} na meta) · +
+                {battleXp(sky.enemyLevel)} XP
+              </li>
+              <li className="flex items-center gap-2">
+                <Moon size={15} className="text-dim" /> Eclipse: <Fragments value={reward(REWARDS.boss)} />
+                {firstClear && <span className="text-gold">+{REWARDS.firstBossClear} na primeira vez</span>}
+              </li>
+            </ul>
+            <div className="mt-3 flex gap-2">
+              {members.map(({ heroId }) => (
+                <div key={heroId} className="relative w-14 overflow-hidden rounded-xl">
+                  <ConstellationArt heroId={heroId} className="block aspect-square w-full" />
+                  <LevelPill level={roster[heroId]?.level ?? 1} ascension={roster[heroId]?.ascension} compact className="absolute top-0.5 left-0.5" />
+                  <div className="truncate bg-ink-950 py-0.5 text-center text-[10px] font-bold">{HEROES[heroId].name}</div>
+                </div>
+              ))}
+            </div>
+            <Button variant="gold" className="mt-3 h-14 w-full text-lg" sound="confirm" onClick={() => startRun(sky.tier)}>
+              Partir
+            </Button>
           </div>
-          <Button variant="gold" className="mt-4 h-14 w-full text-lg" sound="confirm" onClick={startRun}>
-            Partir
-          </Button>
         </div>
       </div>
     </>
@@ -76,6 +143,13 @@ function MapView({ run }: { run: RunState }) {
 
   const enter = (node: RunNode) => {
     setPreview(null);
+    // Uma luta por vez: a da Nebulosa precisa acabar (ou ser abandonada) antes.
+    if (useMeta.getState().save.nebula) {
+      sfx("error");
+      setToast("Termine antes a luta da Nebulosa.");
+      setTimeout(() => setToast(null), 2600);
+      return;
+    }
     const kind = enterNode(node.id);
     if (kind === "sanctuary") {
       sfx("heal");
@@ -93,11 +167,14 @@ function MapView({ run }: { run: RunState }) {
 
   return (
     <>
-      <TopBar title="Expedição" />
+      <TopBar title={`Expedição · Céu ${skyByTier(run.sky ?? 1).numeral}`} />
       <div className="interactive no-scrollbar flex gap-2 overflow-x-auto px-4 pb-1">
         {run.party.map((m) => (
           <div key={m.heroId} className={`glass min-w-[76px] flex-1 rounded-2xl p-2 ${m.hp <= 0 ? "opacity-40" : ""}`}>
-            <div className="truncate text-xs font-bold">{HEROES[m.heroId].name}</div>
+            <div className="flex items-center justify-between gap-1">
+              <span className="truncate text-xs font-bold">{HEROES[m.heroId].name}</span>
+              <span className="text-[10px] font-bold text-dim">Nv {m.level ?? 1}</span>
+            </div>
             <Bar value={m.hp} max={m.maxHp} color={m.hp / m.maxHp > 0.4 ? "#5eead4" : "#ff5d73"} className="mt-1" />
             <div className="mt-0.5 text-[10px] text-dim tabular-nums">{m.hp > 0 ? `${m.hp}/${m.maxHp}` : "caído"}</div>
           </div>
@@ -181,19 +258,23 @@ function MapView({ run }: { run: RunState }) {
       </div>
 
       {toast && (
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="glass absolute inset-x-4 bottom-32 z-30 rounded-2xl p-3 text-center text-sm font-semibold text-heal">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className={`glass absolute inset-x-4 bottom-32 z-30 rounded-2xl p-3 text-center text-sm font-semibold ${toast.startsWith("Termine") ? "text-danger" : "text-heal"}`}
+        >
           {toast}
         </motion.div>
       )}
 
       <Sheet open={!!preview} onClose={() => setPreview(null)} title={preview ? (preview.encounterId ? ENCOUNTERS[preview.encounterId]!.name : NODE_LABEL[preview.kind]) : ""}>
-        {preview && <NodePreview node={preview} onEnter={() => enter(preview)} />}
+        {preview && <NodePreview node={preview} level={run.enemyLevel ?? 1} onEnter={() => enter(preview)} />}
       </Sheet>
     </>
   );
 }
 
-function NodePreview({ node, onEnter }: { node: RunNode; onEnter(): void }) {
+function NodePreview({ node, level, onEnter }: { node: RunNode; level: number; onEnter(): void }) {
   if (node.kind === "sanctuary") {
     return (
       <div>
@@ -212,10 +293,14 @@ function NodePreview({ node, onEnter }: { node: RunNode; onEnter(): void }) {
       <ul className="space-y-2">
         {[...counts.entries()].map(([kind, n]) => {
           const def = ENEMIES[kind as keyof typeof ENEMIES];
+          const stats = enemyStats(def.kind, level);
           return (
             <li key={kind} className="rounded-2xl bg-ink-950/55 p-3">
               <div className="font-bold">
-                {n}× {def.name} <span className="text-xs font-semibold text-dim">HP {def.hp} · ATQ {def.atk}</span>
+                {n}× {def.name}{" "}
+                <span className="text-xs font-semibold text-dim">
+                  Nv {level} · HP {stats.hp} · ATQ {stats.atk}
+                </span>
               </div>
               <p className="text-sm text-dim">{def.desc}</p>
             </li>

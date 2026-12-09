@@ -17,10 +17,9 @@ import {
   type SkillSlot,
   type StepResult,
 } from "../game/core/battle";
-import type { BattleOutcome } from "../game/core/run";
 import type { Dir, Pos } from "../game/core/types";
 import { haptic, sfx } from "../ui/feedback";
-import { finishBattle, persistBattle } from "./meta";
+import { finishBattle, persistBattle, type BattleReport } from "./meta";
 
 export interface FxItem {
   seq: number;
@@ -60,7 +59,7 @@ interface BattleStore {
   dragId: string | null;
   inspectId: string | null;
   aim: Aim | null;
-  outcome: BattleOutcome | null;
+  outcome: BattleReport | null;
   /** Fim de luta já tratado (evita repetir recompensas). */
   finished: boolean;
 }

@@ -2,7 +2,7 @@ import type { BannerDef } from "../data/banners";
 import { DUST_PER_EXTRA, HEROES, MAX_AWAKENING, type HeroId } from "../data/heroes";
 import { claimSpark, emptyPity, pullMany, PULL_COST, type PullResult } from "./gacha";
 import { Rng } from "./rng";
-import { SQUAD_SIZE, type SaveData } from "./save";
+import { cleanSquad, newHero, squadIds, type SaveData, type Squad } from "./save";
 
 export type GrantKind = "new" | "awaken" | "dust";
 
@@ -18,7 +18,7 @@ export interface RevealedPull extends PullResult, Grant {}
 export function grantHero(save: SaveData, heroId: HeroId, now = new Date()): Grant {
   const owned = save.roster[heroId];
   if (!owned) {
-    save.roster[heroId] = { awakening: 0, copies: 1, obtainedAt: now.toISOString() };
+    save.roster[heroId] = newHero(now);
     return { kind: "new", awakening: 0, dust: 0 };
   }
   owned.copies++;
@@ -53,8 +53,12 @@ export function claimSparkHero(save: SaveData, banner: BannerDef, heroId: HeroId
   return grantHero(save, heroId, now);
 }
 
-export function setSquad(save: SaveData, squad: HeroId[]): void {
-  const clean = squad.filter((id, i) => save.roster[id] && squad.indexOf(id) === i).slice(0, SQUAD_SIZE);
-  if (clean.length === 0) throw new Error("o esquadrão precisa de ao menos 1 herói");
+/**
+ * Troca a formação. Cada posição é uma vaga (vazia = `null`); herói repetido ou que o jogador não
+ * tem vira vaga vazia.
+ */
+export function setSquad(save: SaveData, squad: Squad): void {
+  const clean = cleanSquad(squad, save.roster);
+  if (squadIds(clean).length === 0) throw new Error("o esquadrão precisa de ao menos 1 herói");
   save.squad = clean;
 }

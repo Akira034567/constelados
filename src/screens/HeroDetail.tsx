@@ -1,12 +1,18 @@
-import { Footprints, Heart, Swords } from "lucide-react";
-import { useRef } from "react";
+import { Footprints, Heart, Shield, Swords } from "lucide-react";
+import { motion } from "motion/react";
+import { useRef, useState } from "react";
 import { useNav } from "../app/nav";
 import { heroSpin } from "../game/render/heroSpin";
-import { CLASS_LABEL, FAMILY_LABEL, HEROES, heroStats, MAGNITUDE, MAX_AWAKENING, RARITY_LABEL, type AbilityText } from "../game/data/heroes";
+import { CLASS_LABEL, FAMILY_LABEL, HEROES, heroStats, MAGNITUDE, MAX_AWAKENING, RARITY_LABEL, type AbilityText, type HeroId } from "../game/data/heroes";
 import { AWAKENINGS, statText, ultCostFor } from "../game/data/awakenings";
 import { CURRENT_BANNER } from "../game/data/banners";
-import { useMeta } from "../store/meta";
-import { CLASS_ICON, RARITY_COLOR, Stars } from "../ui/bits";
+import { ascendBlock } from "../game/core/progression";
+import type { OwnedHero } from "../game/core/save";
+import { ASCENSIONS, levelCap, MAX_ASCENSION, xpToNext } from "../game/data/progression";
+import { ascendHero, useMeta } from "../store/meta";
+import { Bar, CLASS_ICON, Dust, RARITY_COLOR, Stars } from "../ui/bits";
+import { Button } from "../ui/Button";
+import { haptic, sfx } from "../ui/feedback";
 import { TopBar } from "../ui/TopBar";
 
 function Ability({ kind, ability }: { kind: string; ability: AbilityText }) {
@@ -28,7 +34,7 @@ export function HeroDetail() {
   if (!heroId) return null;
   const def = HEROES[heroId];
   const awakening = owned?.awakening ?? 0;
-  const stats = heroStats(heroId, awakening);
+  const stats = heroStats(heroId, awakening, owned?.level ?? 1, owned?.ascension ?? 0);
   const Icon = CLASS_ICON[def.cls];
   const inBanner = CURRENT_BANNER.featured6.includes(heroId) || CURRENT_BANNER.featured5.includes(heroId);
 
@@ -97,6 +103,8 @@ export function HeroDetail() {
           ))}
         </div>
 
+        {owned && <Growth heroId={heroId} owned={owned} shield={stats.shield} />}
+
         <div className="mt-3 space-y-2">
           <Ability kind="Habilidade" ability={def.skill} />
           {def.passive && <Ability kind="Passiva" ability={def.passive} />}
@@ -147,5 +155,105 @@ export function HeroDetail() {
         <p className="mt-4 mb-2 text-sm leading-relaxed text-star/80 italic">“{def.lore}”</p>
       </section>
     </>
+  );
+}
+
+/** Nível, experiência e Ascensão Estelar: o que o herói ganha além dos Despertares. */
+function Growth({ heroId, owned, shield }: { heroId: HeroId; owned: OwnedHero; shield: number }) {
+  const go = useNav((s) => s.go);
+  const dust = useMeta((s) => s.save.dust);
+  const block = useMeta((s) => ascendBlock(s.save, heroId));
+  const [burst, setBurst] = useState(0);
+  const cap = levelCap(owned.ascension);
+  const atCap = owned.level >= cap;
+  const need = xpToNext(owned.level);
+  const next = ASCENSIONS[owned.ascension];
+
+  return (
+    <div className="mt-3 space-y-2">
+      <div className="rounded-2xl bg-ink-950/55 p-3">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-xs font-bold tracking-widest text-dim uppercase">Nível</span>
+          <span className="text-xs text-dim tabular-nums">{atCap ? "no teto desta Ascensão" : `${owned.xp}/${need} XP`}</span>
+        </div>
+        <div className="flex items-baseline gap-1">
+          <span className="text-2xl font-extrabold tabular-nums">{owned.level}</span>
+          <span className="text-sm font-semibold text-dim">/ {cap}</span>
+          {shield > 0 && (
+            <span className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-cyan">
+              <Shield size={12} /> entra com {shield} de escudo
+            </span>
+          )}
+        </div>
+        <Bar value={atCap ? 1 : owned.xp} max={atCap ? 1 : need} color={atCap ? "linear-gradient(90deg,#a78bfa,#f5c04a)" : "#f5c04a"} className="mt-1" />
+        <p className="mt-1.5 text-xs text-dim">Vença lutas na Expedição ou nas Nebulosas para ganhar experiência. Cada nível dá HP; os níveis 10, 20, 30 e 40 dão +1 de ataque.</p>
+      </div>
+
+      <div className="relative overflow-hidden rounded-2xl bg-ink-950/55 p-3">
+        <motion.div
+          key={burst}
+          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-violet/0 via-gold/30 to-violet/0"
+          initial={{ x: "-100%", opacity: burst ? 1 : 0 }}
+          animate={{ x: "100%", opacity: 0 }}
+          transition={{ duration: 0.9, ease: "easeOut" }}
+        />
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-xs font-bold tracking-widest text-dim uppercase">Ascensão Estelar</span>
+          <span className="text-base tracking-[0.2em]" aria-label={`Ascensão ${owned.ascension} de ${MAX_ASCENSION}`}>
+            {ASCENSIONS.map((a) => (
+              <span key={a.level} className={a.level <= owned.ascension ? "text-gold [text-shadow:0_0_8px_#f5c04a]" : "text-star/20"}>
+                ✦
+              </span>
+            ))}
+          </span>
+        </div>
+        <ol className="mt-1.5 space-y-1">
+          {ASCENSIONS.map((a) => {
+            const lit = a.level <= owned.ascension;
+            return (
+              <li key={a.level} className={`flex items-baseline gap-2 text-xs ${lit ? "text-star" : "text-dim"}`}>
+                <span className={`w-4 shrink-0 font-extrabold ${lit ? "text-gold" : "text-faint"}`}>{"I".repeat(a.level)}</span>
+                <span className="min-w-0 flex-1">
+                  <strong className={lit ? "text-gold-soft" : "text-star/70"}>{a.name}:</strong> {a.desc} <span className="opacity-70">Teto Nv {a.cap}.</span>
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+        {next ? (
+          <>
+            <Button
+              variant={block === null ? "violet" : "glass"}
+              className="mt-2.5 w-full"
+              sound={null}
+              disabled={block !== null}
+              onClick={() => {
+                ascendHero(heroId);
+                setBurst((n) => n + 1);
+                sfx("reveal5");
+                haptic(5);
+              }}
+            >
+              Ascender a {next.name} · <Dust value={next.cost} />
+            </Button>
+            <p className="mt-1.5 text-xs text-dim">
+              {block === "level" && `Chegue ao Nv ${cap} para ascender.`}
+              {block === "dust" && (
+                <>
+                  Você tem <Dust value={dust} />.{" "}
+                  <button type="button" className="font-semibold text-violet underline underline-offset-2" onClick={() => go("nebulae")}>
+                    Junte Poeira nas Nebulosas
+                  </button>
+                  .
+                </>
+              )}
+              {block === null && "Pronto: a Ascensão abre o próximo teto de nível."}
+            </p>
+          </>
+        ) : (
+          <p className="mt-2 text-xs font-semibold text-gold-soft">Ascensão completa: brilho máximo.</p>
+        )}
+      </div>
+    </div>
   );
 }

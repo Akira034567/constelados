@@ -182,6 +182,8 @@ export function planEnemies(ctx: Ctx): void {
   ctx.s.intents = [];
   for (const u of enemies(ctx.s)) {
     const intent = planUnit(ctx, u, rng);
+    // Golpe e laser: o inimigo já fica de frente para onde vai atacar (depois de andar até lá).
+    if (intent.kind === "strike" || intent.kind === "beam") u.facing = intent.dir;
     ctx.s.intents.push(intent);
     ctx.events.push({ t: "intent", id: u.id });
   }

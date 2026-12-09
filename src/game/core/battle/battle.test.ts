@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ENCOUNTERS } from "../../data/encounters";
-import { ENEMIES } from "../../data/enemies";
+import { ENEMIES, enemyStats } from "../../data/enemies";
 import { HEROES, heroStats, type HeroId } from "../../data/heroes";
 import { DOWN, LEFT, RIGHT, UP } from "../types";
-import { advanceEnemyPhase, applyCommand, canUse, createBattle, moveOptions, skillTargets } from "./battle";
+import { advanceEnemyPhase, applyCommand, canUse, createBattle, DEPLOY, moveOptions, skillTargets } from "./battle";
 import { intentCells } from "./enemyAi";
-import { byId, enemies, heroes, key } from "./grid";
+import { byId, dirTo, enemies, facingOf, heroes, key } from "./grid";
 import { at, board, enemyPhase, foe, hero, hp, skill, ult } from "./testkit";
 
 // ------------------------------------------------------------------ início
@@ -45,6 +45,42 @@ describe("createBattle", () => {
 
   it("a mesma semente posiciona os inimigos igual", () => {
     expect(setup(["lince", "flecha"])).toEqual(setup(["lince", "flecha"]));
+  });
+
+  const placed = (slots: (number | undefined)[]) =>
+    heroes(
+      createBattle({
+        heroes: (["lince", "flecha", "corvo"] as HeroId[]).map((heroId, i) => ({ heroId, ...heroStats(heroId, 0), maxHp: heroStats(heroId, 0).hp, slot: slots[i] })),
+        encounter: ENCOUNTERS.vanguarda!,
+        seed: "vagas",
+      }).state,
+    ).map((u) => [u.kind, u.x, u.y]);
+
+  it("cada herói entra na casa da sua vaga, e as unidades seguem a ordem das vagas", () => {
+    expect(placed([3, 0, 2])).toEqual([
+      ["flecha", DEPLOY[0]!.x, DEPLOY[0]!.y],
+      ["corvo", DEPLOY[2]!.x, DEPLOY[2]!.y],
+      ["lince", DEPLOY[3]!.x, DEPLOY[3]!.y],
+    ]);
+  });
+
+  it("vaga repetida ou fora da formação cai na primeira livre", () => {
+    expect(placed([1, 1, 9]).map(([, x, y]) => ({ x, y }))).toEqual([DEPLOY[1], DEPLOY[0], DEPLOY[2]]);
+  });
+
+  it("inimigos no nível da luta; escudo da Ascensão soma com a Aurora", () => {
+    const s = createBattle({
+      heroes: [
+        { heroId: "lince", hp: 20, maxHp: 20, atk: 3, move: 3, level: 20, shield: 1 },
+        { heroId: "flecha", hp: 12, maxHp: 12, atk: 4, move: 3, level: 20 },
+      ],
+      encounter: ENCOUNTERS.vanguarda!,
+      seed: "nivel",
+      enemyLevel: 20,
+    }).state;
+    expect(byId(s, "h:lince")).toMatchObject({ level: 20, shield: 3 });
+    expect(byId(s, "h:flecha")!.shield).toBe(2);
+    for (const e of enemies(s)) expect(e).toMatchObject({ level: 20, maxHp: enemyStats(e.kind as "fragmento", 20).hp, atk: enemyStats(e.kind as "fragmento", 20).atk });
   });
 });
 
@@ -157,6 +193,11 @@ describe("Lira — Acorde", () => {
   it("não cura além do máximo", () => {
     const s = applyCommand(board([hero("lira", 0, 5), hero("corvo", 1, 5, { hp: 9 })]), skill("h:lira", { x: 1, y: 5 })).state;
     expect(hp(s, "h:corvo")).toBe(10);
+  });
+
+  it("cura +1 a cada 10 níveis da Lira", () => {
+    const s = applyCommand(board([hero("lira", 0, 5, { level: 25 }), hero("corvo", 2, 4, { hp: 3, maxHp: 30 })]), skill("h:lira", { x: 2, y: 4 })).state;
+    expect(hp(s, "h:corvo")).toBe(3 + 6);
   });
 });
 
@@ -338,6 +379,14 @@ describe("Eclipse (chefe)", () => {
     expect(enemies(s).filter((e) => e.kind === "fragmento")).toHaveLength(2);
   });
 
+  it("os Fragmentos invocados vêm no nível do Eclipse", () => {
+    const boss = foe("eclipse", 1, 0, { level: 30, hp: 14 });
+    const s = applyCommand(board([hero("orion", 1, 5), boss]), skill("h:orion", { x: 1, y: 1 })).state;
+    const minions = enemies(s).filter((e) => e.kind === "fragmento");
+    expect(minions).toHaveLength(2);
+    for (const m of minions) expect(m).toMatchObject({ level: 30, maxHp: enemyStats("fragmento", 30).hp });
+  });
+
   it("Umbra cobre as duas colunas abaixo dele", () => {
     const boss = foe("eclipse", 1, 0);
     const s = board([boss], [{ unitId: boss.id, kind: "umbra", dir: DOWN }]);
@@ -379,5 +428,98 @@ describe("fim de luta", () => {
       }
       expect(["won", "lost"]).toContain(s.phase);
     }
+  });
+});
+
+// ------------------------------------------------------------------ direção
+
+describe("direção (para onde a peça olha)", () => {
+  const facing = (s: Parameters<typeof byId>[0], id: string) => facingOf(byId(s, id)!);
+
+  it("o esquadrão entra de frente para a câmera; golpe e laser já olham para onde vão cair", () => {
+    const s = createBattle({
+      heroes: (["lince", "flecha"] as HeroId[]).map((heroId) => ({ heroId, ...heroStats(heroId, 0), maxHp: heroStats(heroId, 0).hp })),
+      encounter: ENCOUNTERS.vanguarda!,
+      seed: "frente",
+    }).state;
+    for (const h of heroes(s)) expect(h.facing).toBe(DOWN);
+    for (const intent of s.intents) {
+      if (intent.kind === "strike" || intent.kind === "beam") expect(facing(s, intent.unitId)).toBe(intent.dir);
+    }
+  });
+
+  it("andar vira para a direção do último passo", () => {
+    let s = board([hero("corvo", 0, 5), foe("fragmento", 4, 0)]);
+    s = applyCommand(s, { type: "move", unitId: "h:corvo", to: { x: 0, y: 3 } }).state;
+    expect(facing(s, "h:corvo")).toBe(UP);
+    s = applyCommand(s, { type: "move", unitId: "h:corvo", to: { x: 2, y: 3 } }).state;
+    expect(facing(s, "h:corvo")).toBe(RIGHT);
+    const back = applyCommand(board([hero("lince", 2, 1), foe("fragmento", 4, 0)]), { type: "move", unitId: "h:lince", to: { x: 2, y: 3 } });
+    expect(facing(back.state, "h:lince")).toBe(DOWN);
+  });
+
+  it("mirar vira para o alvo, mesmo sem andar", () => {
+    const s = applyCommand(board([hero("flecha", 2, 4), foe("fragmento", 0, 4)]), skill("h:flecha", { x: 0, y: 4 })).state;
+    expect(facing(s, "h:flecha")).toBe(LEFT);
+  });
+
+  it("o Ferrão passa do alvo e segue olhando para a frente", () => {
+    const s = applyCommand(board([hero("escorpiao", 2, 4, { facing: DOWN }), foe("fragmento", 2, 3)]), skill("h:escorpiao", { x: 2, y: 3 })).state;
+    expect(at(s, "h:escorpiao")).toEqual({ x: 2, y: 2 });
+    expect(facing(s, "h:escorpiao")).toBe(UP);
+  });
+
+  it("o Bote Final cai ao lado do alvo e olha para ele", () => {
+    const s = applyCommand(board([hero("escorpiao", 0, 5, { ult: 4 }), foe("buraco", 4, 0, { poison: 1 })]), ult("h:escorpiao", { x: 4, y: 0 })).state;
+    const towards = dirTo(at(s, "h:escorpiao"), { x: 4, y: 0 });
+    expect(towards).not.toBeNull();
+    expect(facing(s, "h:escorpiao")).toBe(towards);
+  });
+
+  it("mirar a própria casa não vira (Lira curando a si mesma, Asas do Cisne)", () => {
+    const lira = applyCommand(board([hero("lira", 2, 4, { facing: LEFT, hp: 3 }), foe("fragmento", 4, 0)]), skill("h:lira", { x: 2, y: 4 })).state;
+    expect(facing(lira, "h:lira")).toBe(LEFT);
+    const cisne = applyCommand(board([hero("cisne", 2, 4, { facing: RIGHT }), foe("fragmento", 2, 3)]), skill("h:cisne", { x: 2, y: 4 })).state;
+    expect(facing(cisne, "h:cisne")).toBe(RIGHT);
+  });
+
+  it("a Cassiopeia trocada consigo mesma olha para onde foi", () => {
+    const s = applyCommand(board([hero("cassiopeia", 2, 4), hero("lince", 2, 2), foe("fragmento", 4, 0)]), skill("h:cassiopeia", { x: 2, y: 4 }, { x: 2, y: 2 })).state;
+    expect(at(s, "h:cassiopeia")).toEqual({ x: 2, y: 2 });
+    expect(facing(s, "h:cassiopeia")).toBe(UP);
+  });
+
+  it("o Trono gira a frente de quem está na área, junto com a mira", () => {
+    const f = foe("fragmento", 2, 1, { facing: DOWN });
+    const s = applyCommand(board([hero("cassiopeia", 2, 4, { ult: 4, facing: LEFT }), f], [{ unitId: f.id, kind: "strike", dir: DOWN }]), ult("h:cassiopeia", { x: 2, y: 2 })).state;
+    expect(facing(s, f.id)).toBe(LEFT);
+    expect(s.intents[0]!.dir).toBe(LEFT);
+    expect(facing(s, "h:cassiopeia")).toBe(UP);
+  });
+
+  it("a Provocação do Lince vira o inimigo para ele", () => {
+    const f = foe("fragmento", 2, 1);
+    const other = foe("fragmento", 1, 2, { facing: LEFT });
+    const s = applyCommand(board([hero("lince", 2, 4), f, other], [
+      { unitId: f.id, kind: "strike", dir: DOWN },
+      { unitId: other.id, kind: "strike", dir: LEFT },
+    ]), skill("h:lince", { x: 2, y: 1 })).state;
+    expect(facing(s, other.id)).toBe(RIGHT);
+    expect(facing(s, "h:lince")).toBe(UP);
+  });
+
+  it("depois de replanejar, cada inimigo de golpe ou laser olha para a própria mira", () => {
+    const shooter = foe("lente", 0, 0);
+    const brute = foe("fragmento", 4, 1);
+    const s = enemyPhase(board([hero("corvo", 2, 4), hero("flecha", 0, 5), shooter, brute], [
+      { unitId: shooter.id, kind: "beam", dir: RIGHT },
+      { unitId: brute.id, kind: "strike", dir: LEFT },
+    ]));
+    for (const intent of s.intents) expect(facing(s, intent.unitId)).toBe(intent.dir);
+  });
+
+  it("lutas salvas antes da direção: todos olham para baixo, de frente para a câmera", () => {
+    expect(facingOf(hero("corvo", 0, 0))).toBe(DOWN);
+    expect(facingOf(foe("fragmento", 0, 0))).toBe(DOWN);
   });
 });

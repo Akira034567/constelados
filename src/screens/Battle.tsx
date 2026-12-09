@@ -6,6 +6,7 @@ import { canUse, enemies, heroes, intentDamage, skillLogic, type BattleState, ty
 import { boardBridge, isOverHud } from "../game/render/boardBridge";
 import { ENEMIES, type EnemyKind } from "../game/data/enemies";
 import { CLASS_LABEL, HEROES, type HeroId } from "../game/data/heroes";
+import { MAX_LEVEL } from "../game/data/progression";
 import {
   beginSkill,
   cancelAim,
@@ -21,8 +22,8 @@ import {
   updateAim,
   useBattle,
 } from "../store/battle";
-import { useMeta } from "../store/meta";
-import { Bar, CLASS_ICON, Fragments, Stars } from "../ui/bits";
+import { battleMode, useMeta } from "../store/meta";
+import { Bar, CLASS_ICON, Dust, Fragments, LevelPill, Stars } from "../ui/bits";
 import { Button, IconButton } from "../ui/Button";
 import { ConstellationArt } from "../ui/ConstellationArt";
 import { Sheet } from "../ui/Sheet";
@@ -50,7 +51,7 @@ export function Battle() {
 
   // Sem luta carregada (recarregou a página na tela de batalha): volta ao mapa.
   useEffect(() => {
-    if (!state && !outcome) go("expedition", { replace: true });
+    if (!state && !outcome) go(battleMode(useMeta.getState().save) === "nebula" ? "nebulae" : "expedition", { replace: true });
   }, [state, outcome, go]);
   if (!state) return null;
 
@@ -69,14 +70,15 @@ export function Battle() {
 
 function BattleTopBar({ state }: { state: BattleState }) {
   const go = useNav((s) => s.go);
+  const nebula = useMeta((s) => battleMode(s.save) === "nebula");
   const withinGoal = state.turn <= state.turnGoal;
   return (
     <header className="safe-top flex items-center gap-2 px-3">
       <IconButton
-        aria-label="Voltar ao mapa"
+        aria-label={nebula ? "Voltar às Nebulosas" : "Voltar ao mapa"}
         onClick={() => {
           leaveBattle();
-          go("expedition");
+          go(nebula ? "nebulae" : "expedition");
         }}
       >
         <ChevronLeft size={22} />
@@ -249,7 +251,9 @@ function UnitPanel({ state, unit }: { state: BattleState; unit: Unit }) {
     return (
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="glass interactive rounded-3xl p-3">
         <div className="flex items-baseline justify-between">
-          <span className="font-extrabold text-danger">{def.name}</span>
+          <span className="font-extrabold text-danger">
+            {def.name} <span className="text-xs font-bold text-dim">Nv {unit.level ?? 1}</span>
+          </span>
           <span className="text-sm font-bold tabular-nums">
             {unit.hp}/{unit.maxHp} HP
           </span>
@@ -270,6 +274,7 @@ function UnitPanel({ state, unit }: { state: BattleState; unit: Unit }) {
         <Icon size={16} className="text-dim" />
         <span className="font-extrabold">{def.name}</span>
         <Stars rarity={def.rarity} size={9} />
+        <span className="text-[11px] font-bold text-dim">Nv {unit.level ?? 1}</span>
         <span className="ml-auto text-xs text-dim tabular-nums">
           {unit.acted ? "já agiu" : `${unit.mp} mov`} · {unit.hp}/{unit.maxHp} HP{unit.shield > 0 ? ` · ◆${unit.shield}` : ""}
         </span>
@@ -358,7 +363,7 @@ function InspectSheet({ state }: { state: BattleState }) {
       {unit && hero && (
         <div className="space-y-2 text-sm">
           <p className="text-dim">
-            {CLASS_LABEL[hero.cls]} · HP {unit.hp}/{unit.maxHp} · ATQ {unit.atk} · MOV {unit.move}
+            Nv {unit.level ?? 1} · {CLASS_LABEL[hero.cls]} · HP {unit.hp}/{unit.maxHp} · ATQ {unit.atk} · MOV {unit.move}
             {unit.armor > 0 && ` · Armadura ${unit.armor}`}
             {unit.shield > 0 && ` · Escudo ${unit.shield}`}
           </p>
@@ -381,7 +386,7 @@ function InspectSheet({ state }: { state: BattleState }) {
       {unit && enemy && (
         <div className="space-y-2 text-sm">
           <p className="text-dim">
-            HP {unit.hp}/{unit.maxHp} · ATQ {unit.atk} · MOV {unit.move}
+            Nv {unit.level ?? 1} · HP {unit.hp}/{unit.maxHp} · ATQ {unit.atk} · MOV {unit.move}
             {unit.poison > 0 && ` · Envenenado (${unit.poison})`}
           </p>
           {intentText(state, unit) && <p className="font-semibold text-gold-soft">Próximo: {intentText(state, unit)}</p>}
@@ -397,8 +402,13 @@ function ResultOverlay() {
   const go = useNav((s) => s.go);
   const reduced = useMeta((s) => s.save.settings.reducedMotion);
   const runStatus = useMeta((s) => s.save.run?.status);
+  const nebula = outcome.mode === "nebula";
   return (
-    <motion.div className="interactive absolute inset-0 z-40 flex flex-col items-center justify-center bg-ink-950/75 px-6 text-center" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+    <motion.div
+      className="interactive no-scrollbar absolute inset-0 z-40 flex flex-col items-center justify-center overflow-y-auto bg-ink-950/75 px-6 py-8 text-center"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+    >
       <motion.h2
         initial={reduced ? { opacity: 0 } : { scale: 0.5, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
@@ -410,25 +420,56 @@ function ResultOverlay() {
       {outcome.won && (
         <div className="mt-4 space-y-2">
           <div className="glass inline-flex items-center gap-2 rounded-full px-5 py-2 text-xl">
-            <Fragments value={outcome.reward} />
+            {nebula ? <Dust value={outcome.dust} /> : <Fragments value={outcome.fragments} />}
           </div>
           <p className={`text-sm font-semibold ${outcome.goalMet ? "text-gold" : "text-dim"}`}>
             {outcome.goalMet ? "Meta de turnos cumprida: bônus incluído!" : "Fora da meta de turnos: sem bônus desta vez."}
           </p>
           {outcome.bossCleared && <p className="text-sm font-bold text-cyan">O Eclipse caiu! A expedição está completa.</p>}
+          {outcome.unlocked && <p className="text-sm font-bold text-violet">Novo destino aberto: {outcome.unlocked}</p>}
         </div>
       )}
-      {!outcome.won && <p className="mt-2 text-dim">O esquadrão caiu. A expedição termina aqui.</p>}
+      {outcome.xp.length > 0 && <XpList gains={outcome.xp} />}
+      {!outcome.won && <p className="mt-2 text-dim">{nebula ? "A nebulosa venceu desta vez. Tente de novo quando quiser." : "O esquadrão caiu. A expedição termina aqui."}</p>}
       <Button
         variant="gold"
-        className="mt-8 h-14 w-full max-w-xs text-lg"
+        className="mt-8 h-14 w-full max-w-xs shrink-0 text-lg"
         onClick={() => {
           leaveBattle();
-          go("expedition");
+          go(nebula ? "nebulae" : "expedition");
         }}
       >
-        {runStatus === "active" ? "Seguir viagem" : "Continuar"}
+        {nebula ? "Voltar às Nebulosas" : runStatus === "active" ? "Seguir viagem" : "Continuar"}
       </Button>
     </motion.div>
+  );
+}
+
+/** Experiência de cada herói, com destaque para quem subiu de nível ou bateu no teto. */
+function XpList({ gains }: { gains: { heroId: HeroId; amount: number; from: number; to: number; capped: boolean }[] }) {
+  const roster = useMeta((s) => s.save.roster);
+  return (
+    <ul className="mt-4 grid w-full max-w-xs grid-cols-2 gap-1.5 text-left">
+      {gains.map((g, i) => {
+        const up = g.to > g.from;
+        return (
+          <motion.li
+            key={g.heroId}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.25 + i * 0.08 }}
+            className={`glass rounded-2xl px-2.5 py-1.5 ${up ? "ring-1 ring-gold/60" : ""}`}
+          >
+            <div className="flex items-center justify-between gap-1">
+              <span className="truncate text-xs font-bold">{HEROES[g.heroId].name}</span>
+              <LevelPill level={g.to} ascension={roster[g.heroId]?.ascension} />
+            </div>
+            <div className={`text-[11px] font-semibold ${up ? "text-gold" : g.capped ? "text-violet" : "text-dim"}`}>
+              {up ? `Subiu! Nv ${g.from} → ${g.to}` : g.to >= MAX_LEVEL ? "Nível máximo" : g.capped ? "No teto: ascenda" : `+${g.amount} XP`}
+            </div>
+          </motion.li>
+        );
+      })}
+    </ul>
   );
 }

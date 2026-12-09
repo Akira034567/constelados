@@ -5,6 +5,7 @@ import { Collection } from "../screens/Collection";
 import { Expedition } from "../screens/Expedition";
 import { HeroDetail } from "../screens/HeroDetail";
 import { Home } from "../screens/Home";
+import { Nebulae } from "../screens/Nebulae";
 import { Observatory } from "../screens/Observatory";
 import { Squad } from "../screens/Squad";
 import { useMeta } from "../store/meta";
@@ -24,6 +25,7 @@ const SCREENS: Record<Screen, () => React.ReactNode> = {
   collection: Collection,
   hero: HeroDetail,
   expedition: Expedition,
+  nebulae: Nebulae,
   battle: Battle,
 };
 

@@ -24,7 +24,9 @@ describe("save", () => {
     const save = createDefaultSave("novo");
     expect(Object.keys(save.roster)).toEqual(["lince", "flecha", "corvo"]);
     expect(save.fragments).toBe(STARTER_FRAGMENTS);
-    expect(save.squad).toHaveLength(3);
+    // Formação de 4 vagas: os três iniciais nas vagas 1–3, a 4 vazia.
+    expect(save.squad).toEqual(["lince", "flecha", "corvo", null]);
+    expect(save.roster.lince).toMatchObject({ level: 1, xp: 0, ascension: 0 });
   });
 
   it("grava e carrega o mesmo documento", () => {
@@ -51,7 +53,27 @@ describe("save", () => {
     expect(save.fragments).toBe(0);
     expect(Object.keys(save.roster)).toEqual(["lince"]);
     expect(save.roster.lince!.awakening).toBe(6);
-    expect(save.squad).toEqual(["lince"]);
+    // Cada herói fica na vaga em que estava; o inválido e o repetido viram vaga vazia.
+    expect(save.squad).toEqual([null, "lince", null, null]);
+  });
+
+  it("save de antes dos níveis: herói no Nv 1, formação corrida vira vagas e o Eclipse vencido vale o Céu I", () => {
+    const save = sanitizeSave({
+      seed: "velho",
+      roster: { lince: { awakening: 2, copies: 3 }, flecha: { awakening: 0, copies: 1 } },
+      squad: ["flecha", "lince"],
+      stats: { bossCleared: true },
+    });
+    expect(save.roster.lince).toMatchObject({ awakening: 2, level: 1, xp: 0, ascension: 0 });
+    expect(save.squad).toEqual(["flecha", "lince", null, null]);
+    expect(save.progress).toEqual({ skyCleared: 1, nebulaCleared: 0 });
+    expect(save.nebula).toBeNull();
+  });
+
+  it("nível acima do teto da Ascensão desce ao teto, e no teto não sobra experiência", () => {
+    const save = sanitizeSave({ seed: "s", roster: { lince: { level: 35, xp: 500, ascension: 1 }, corvo: { level: 7, xp: 9999 } } });
+    expect(save.roster.lince).toMatchObject({ level: 20, xp: 0, ascension: 1 });
+    expect(save.roster.corvo!.xp).toBeLessThan(90);
   });
 
   it("expedição antiga sem o nível de Despertar herda o da coleção", () => {
@@ -114,10 +136,17 @@ describe("coleção", () => {
     expect(() => claimSparkHero(save, CURRENT_BANNER, "lince")).toThrow();
   });
 
-  it("esquadrão aceita só heróis possuídos, sem repetir, até 4", () => {
+  it("formação: 4 vagas, só heróis possuídos, sem repetir; vaga inválida fica vazia", () => {
     const save = createDefaultSave("esquadrao");
     setSquad(save, ["corvo", "orion", "corvo", "lince", "flecha"]);
-    expect(save.squad).toEqual(["corvo", "lince", "flecha"]);
+    expect(save.squad).toEqual(["corvo", null, null, "lince"]);
     expect(() => setSquad(save, ["orion"])).toThrow();
+    expect(() => setSquad(save, [null, null, null, null])).toThrow();
+  });
+
+  it("formação guarda a vaga escolhida, com buracos", () => {
+    const save = createDefaultSave("vagas");
+    setSquad(save, [null, null, "lince", "flecha"]);
+    expect(save.squad).toEqual([null, null, "lince", "flecha"]);
   });
 });

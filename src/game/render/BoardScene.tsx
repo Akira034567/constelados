@@ -4,6 +4,9 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import {
   byId,
+  dirTo,
+  dirToward,
+  facingOf,
   intentCells,
   intentDamage,
   key,
@@ -16,7 +19,7 @@ import {
   type BattleState,
   type Unit,
 } from "../core/battle";
-import type { Pos } from "../core/types";
+import type { Dir, Pos } from "../core/types";
 import { DIR_VEC } from "../core/types";
 import { awakeningLabel } from "../data/awakenings";
 import type { EnemyKind } from "../data/enemies";
@@ -365,12 +368,76 @@ function eventFrom(event: BattleEvent): Pos | null {
   return null;
 }
 
+/** Ângulo (em torno de Y) que vira a frente do modelo (+z) para a direção do tabuleiro. */
+const yawOf = (d: Dir) => Math.atan2(DIR_VEC[d].x, DIR_VEC[d].y);
+
+/** Direção de uma casa para outra; `null` se for a mesma casa. */
+function dirBetween(from: Pos, to: Pos): Dir | null {
+  if (same(from, to)) return null;
+  return dirTo(from, to) ?? dirToward(from, to);
+}
+
+/**
+ * Para onde a peça olha agora. Fora de animações é a direção salva no estado (último passo ou última
+ * mira); enquanto o jogador arrasta a peça ou a mira, ela já olha para onde vai. `null`: mantém.
+ */
+function liveFacing(live: Unit, now: number, positional: FxItem[], dragCache: { key: string; dir: Dir | null }): Dir | null {
+  const { fx, dragId, hovered, state, selectedId, aim, mode, picks } = useBattle.getState();
+  if (live.hp <= 0) return null;
+  // Andar ou ser empurrado ainda no futuro: segura a frente de antes até a vez do evento.
+  if (positional.some((f) => f.at > now)) return null;
+  const moving = positional.find((f) => f.event.t === "move" && now >= f.at && now < f.at + 110 * (f.event.path.length - 1));
+  if (moving && moving.event.t === "move") {
+    const path = moving.event.path;
+    const i = Math.min(path.length - 2, Math.floor((now - moving.at) / 110));
+    return dirBetween(path[i]!, path[i + 1]!);
+  }
+  const here = { x: live.x, y: live.y };
+  // Golpe em andamento: vira para quem está acertando (o Órion vira para cada um dos três tiros).
+  const lunge = fx.find((f) => f.event.t === "attack" && f.event.id === live.id && now >= f.at && now < f.at + 220);
+  if (lunge && lunge.event.t === "attack") {
+    const towards = dirBetween(here, lunge.event.to);
+    if (towards !== null) return towards;
+  }
+  // Arrastando a peça: olha para o último passo do caminho até a casa sob o dedo.
+  if (dragId === live.id) {
+    if (!hovered || !state) return null;
+    const k = key(hovered);
+    if (dragCache.key !== k) {
+      const path = moveOptions(state, live.id).get(k);
+      dragCache.key = k;
+      dragCache.dir = path && path.length > 1 ? dirBetween(path[path.length - 2]!, path[path.length - 1]!) : null;
+    }
+    return dragCache.dir;
+  }
+  if (selectedId === live.id) {
+    // Mirando por arrasto: o alvo encaixado, a direção apontada ou o rumo do dedo.
+    if (aim) {
+      if (aim.target) return dirBetween(here, aim.target);
+      if (aim.dir !== null) return aim.dir;
+      return Math.hypot(aim.point.x - here.x, aim.point.y - here.y) > 0.5 ? dirToward(here, aim.point) : null;
+    }
+    // Alvo já escolhido (aguardando confirmar ou o próximo passo): olha para a última escolha.
+    const last = (mode === "target" || mode === "confirm") && picks[picks.length - 1];
+    if (last) {
+      const towards = dirBetween(here, last);
+      if (towards !== null) return towards;
+    }
+  }
+  return facingOf(live);
+}
+
 function UnitPiece({ unit }: { unit: Unit }) {
   const group = useRef<THREE.Group>(null);
+  const turn = useRef<THREE.Group>(null);
   const flash = useRef<THREE.Group>(null);
   const reduced = useReducedMotion();
   const visual = useRef<THREE.Vector3 | null>(null);
+  const yaw = useRef<number | null>(null);
+  const dragCache = useRef<{ key: string; dir: Dir | null }>({ key: "", dir: null });
   const isHero = unit.side === "hero";
+  // A coroa do Eclipse fica sempre de frente para a câmera.
+  const turns = unit.kind !== "eclipse";
 
   useFrame((_, delta) => {
     const g = group.current;
@@ -430,6 +497,18 @@ function UnitPiece({ unit }: { unit: Unit }) {
     const spawn = fx.find((f) => f.event.t === "spawn" && f.event.id === unit.id);
     const born = spawn ? THREE.MathUtils.clamp((now - spawn.at) / 300, 0, 1) : 1;
 
+    // Vira pelo caminho mais curto; no começo já nasce virada, sem animar.
+    if (turns && turn.current) {
+      const facing = liveFacing(live, now, positional, dragCache.current);
+      const goal = facing === null ? (yaw.current ?? yawOf(facingOf(live))) : yawOf(facing);
+      if (yaw.current === null || reduced) yaw.current = goal;
+      else {
+        const diff = Math.atan2(Math.sin(goal - yaw.current), Math.cos(goal - yaw.current));
+        yaw.current += diff * (1 - Math.pow(0.00002, delta));
+      }
+      turn.current.rotation.y = yaw.current;
+    }
+
     g.position.set(visual.current.x + offsetX + shake, hop, visual.current.z + offsetZ);
     const scale = (1 - dying) * born;
     g.scale.set(scale * (hit ? 1.08 : 1), scale * (hit ? 0.9 : 1), scale * (hit ? 1.08 : 1));
@@ -439,7 +518,9 @@ function UnitPiece({ unit }: { unit: Unit }) {
 
   return (
     <group ref={group}>
-      {isHero ? <Figurine heroId={unit.kind as HeroId} /> : <EnemyFigure kind={unit.kind as EnemyKind} phase={unit.phase} />}
+      <group ref={turn}>
+        {isHero ? <Figurine heroId={unit.kind as HeroId} /> : <EnemyFigure kind={unit.kind as EnemyKind} phase={unit.phase} />}
+      </group>
       <group ref={flash} visible={false}>
         <mesh geometry={GEO.ring} material={glow("#ffffff", 2)} position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={unit.size * 1.2} />
       </group>

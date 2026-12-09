@@ -15,7 +15,7 @@ O design completo está em [docs/GDD.md](docs/GDD.md).
 ```bash
 npm install
 npm run dev          # http://localhost:5173 (e na rede local, para abrir no celular)
-npm test             # regras do jogo: gacha, batalha, expedição, save
+npm test             # regras do jogo: gacha, batalha, expedição, nível, Nebulosas, save
 npm run typecheck
 npm run build
 npx playwright install chromium
@@ -35,10 +35,10 @@ npm run icons        # regera os PNGs do app a partir de public/icons/icon.svg
 src/
   app/        casca: roteador de telas, barra inferior, tema
   ui/         componentes de interface, vibração, sons (ZzFX)
-  screens/    Início, Observatório, Coleção, Herói, Esquadrão, Expedição, Batalha
+  screens/    Início, Observatório, Coleção, Herói, Esquadrão, Expedição, Nebulosas, Batalha
   game/
-    core/     regras em TypeScript puro (sem React e sem three): rng, gacha, batalha, run, save
-    data/     heróis, inimigos, banners, encontros, constelações
+    core/     regras em TypeScript puro (sem React e sem three): rng, gacha, batalha, run, progressão, nebulosas, save
+    data/     heróis, inimigos, banners, encontros, constelações, progressão, Céus, Nebulosas
     render/   cenas 3D (React Three Fiber): tabuleiro, miniaturas, revelação
     store/    estado (Zustand) ligando o core à interface
 ```

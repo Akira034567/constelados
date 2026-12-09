@@ -8,6 +8,7 @@ import {
   dirTo,
   dirToward,
   enemies,
+  facingOf,
   heroes,
   inBounds,
   isAdjacent,
@@ -69,6 +70,7 @@ function taunt(ctx: Ctx, u: Unit) {
     const intent = ctx.s.intents.find((i) => i.unitId === e.id);
     if (!intent || (intent.kind !== "strike" && intent.kind !== "beam")) continue;
     intent.dir = dirTo(here(e), here(u)) ?? dirToward(here(e), here(u));
+    e.facing = intent.dir;
     ctx.events.push({ t: "taunt", id: e.id, by: u.id });
   }
 }
@@ -137,6 +139,9 @@ const corvo: SkillLogic = {
 
 // ------------------------------------------------------------------ Lira
 
+/** O Acorde cura 4, +1 a cada 10 níveis da Lira (as curas acompanham o HP que cresce). */
+export const liraHeal = (u: Unit) => 4 + Math.floor((u.level ?? 1) / 10);
+
 const lira: SkillLogic = {
   steps: 1,
   aim: "cell",
@@ -146,7 +151,7 @@ const lira: SkillLogic = {
     const ally = unitAt(ctx.s, pick!);
     if (!ally || ally.side !== "hero") return;
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "magic" });
-    heal(ctx, ally, 4);
+    heal(ctx, ally, liraHeal(u));
     // Ressonância: quem ainda não agiu ganha uma casa a mais neste turno.
     if (!ally.acted) {
       ally.mp += 1;
@@ -328,6 +333,8 @@ function rotateArea(ctx: Ctx, u: Unit, center: Pos, turns: 1 | 2 | 3) {
     if (same(to, here(unit))) continue;
     teleport(ctx, unit, to);
     moved.push(unit);
+    // Gira junto com a área: a frente e a mira acompanham o giro.
+    unit.facing = ((facingOf(unit) + turns) % 4) as Dir;
     const intent = ctx.s.intents.find((i) => i.unitId === unit.id);
     if (intent) intent.dir = ((intent.dir + turns) % 4) as Dir;
   }

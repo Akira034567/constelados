@@ -1,8 +1,9 @@
-import { ChevronRight, Map as MapIcon, Settings, Sparkles } from "lucide-react";
+import { ChevronRight, Cloud, Map as MapIcon, Settings, Sparkles } from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
 import { useNav } from "../app/nav";
 import { emptyPity, HARD_PITY } from "../game/core/gacha";
+import { squadIds } from "../game/core/save";
 import { CURRENT_BANNER } from "../game/data/banners";
 import { FAMILY_BONUS, HEROES } from "../game/data/heroes";
 import { loadBattle } from "../store/battle";
@@ -19,7 +20,8 @@ export function Home() {
   const run = save.run;
   const pity = save.gacha.pity[CURRENT_BANNER.id] ?? emptyPity();
   const featured = HEROES[CURRENT_BANNER.featured6[0]!];
-  const families = activeFamilies(save.squad);
+  const families = activeFamilies(squadIds(save.squad));
+  const nebula = save.nebula;
 
   return (
     <>
@@ -74,21 +76,36 @@ export function Home() {
           <ChevronRight className="shrink-0 text-dim" />
         </motion.button>
 
-        <Button
-          variant="gold"
-          className="h-16 w-full text-lg"
-          sound="confirm"
-          onClick={() => {
-            if (run?.battle) {
-              loadBattle(run.battle);
-              return go("battle");
-            }
-            go("expedition");
-          }}
-        >
-          <MapIcon size={22} />
-          {run?.battle ? "Voltar à luta" : run?.status === "active" ? "Continuar expedição" : "Expedição"}
-        </Button>
+        <div className="flex gap-2">
+          <Button
+            className="h-16 shrink-0 flex-col !gap-0 !px-4"
+            onClick={() => {
+              if (nebula) {
+                loadBattle(nebula.battle);
+                return go("battle");
+              }
+              go("nebulae");
+            }}
+          >
+            <Cloud size={20} className="text-violet" />
+            <span className="text-xs">{nebula ? "Voltar à luta" : "Nebulosas"}</span>
+          </Button>
+          <Button
+            variant="gold"
+            className="h-16 flex-1 text-lg"
+            sound="confirm"
+            onClick={() => {
+              if (run?.battle) {
+                loadBattle(run.battle);
+                return go("battle");
+              }
+              go("expedition");
+            }}
+          >
+            <MapIcon size={22} />
+            {run?.battle ? "Voltar à luta" : run?.status === "active" ? "Continuar expedição" : "Expedição"}
+          </Button>
+        </div>
       </div>
       <SettingsSheet open={settings} onClose={() => setSettings(false)} />
     </>

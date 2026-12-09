@@ -1,3 +1,5 @@
+import { levelAtk, levelHp } from "./progression";
+
 export type EnemyKind = "fragmento" | "lente" | "buraco" | "eclipse";
 
 export interface EnemyDef {
@@ -53,3 +55,9 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     immovable: true,
   },
 };
+
+/** Status do inimigo no nível `level`: mesma regra de crescimento dos heróis. */
+export function enemyStats(kind: EnemyKind, level: number): { hp: number; atk: number } {
+  const def = ENEMIES[kind];
+  return { hp: levelHp(def.hp, level), atk: def.atk + levelAtk(level) };
+}

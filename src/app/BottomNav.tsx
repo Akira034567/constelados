@@ -28,7 +28,8 @@ export function BottomNav() {
       aria-label="Navegação principal"
     >
       {TABS.map(({ screen: target, label, icon: Icon }) => {
-        const active = screen === target;
+        // As Nebulosas ficam "dentro" da aba Expedição.
+        const active = screen === target || (target === "expedition" && screen === "nebulae");
         const center = target === "observatory";
         const dot = (target === "observatory" && canPull) || (target === "expedition" && runActive);
         return (
@@ -37,7 +38,7 @@ export function BottomNav() {
             type="button"
             whileTap={{ scale: 0.9 }}
             onClick={() => {
-              if (active) return;
+              if (screen === target) return;
               haptic("tap");
               sfx("tap");
               go(target);

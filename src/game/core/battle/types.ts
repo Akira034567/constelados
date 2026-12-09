@@ -35,6 +35,13 @@ export interface Unit {
   awakening?: number;
   /** A Supernova do Órion (6º Despertar) já foi usada nesta luta. */
   novaUsed?: boolean;
+  /** Nível (heróis e inimigos). Ausente em lutas salvas antes dos níveis: vale 1. */
+  level?: number;
+  /**
+   * Para onde a peça olha: a última casa para onde andou ou a última mira. Ausente em lutas salvas
+   * antes disso: para baixo, de frente para a câmera (ver `facingOf`).
+   */
+  facing?: Dir;
 }
 
 export type IntentKind = "strike" | "beam" | "pull" | "umbra" | "corona";

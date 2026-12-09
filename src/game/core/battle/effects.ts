@@ -1,6 +1,6 @@
-import { ENEMIES, type EnemyKind } from "../../data/enemies";
-import type { Dir, Pos } from "../types";
-import { add, alive, cells, enemies, inBounds, isAdjacent, unitAt } from "./grid";
+import { ENEMIES, enemyStats, type EnemyKind } from "../../data/enemies";
+import { DOWN, type Dir, type Pos } from "../types";
+import { add, alive, cells, enemies, face, inBounds, isAdjacent, unitAt } from "./grid";
 import type { BattleEvent, BattleState, Unit } from "./types";
 
 /** Rascunho mutável de uma resolução: o estado (já clonado) e os eventos para a animação. */
@@ -138,6 +138,8 @@ export function teleport(ctx: Ctx, unit: Unit, to: Pos): void {
 export function moveAlong(ctx: Ctx, unit: Unit, path: Pos[]): void {
   const tip = path[path.length - 1];
   if (!tip || path.length < 2) return;
+  // Quem anda fica de frente para onde deu o último passo.
+  face(unit, path[path.length - 2]!, tip);
   unit.x = tip.x;
   unit.y = tip.y;
   ctx.events.push({ t: "move", id: unit.id, path });
@@ -149,8 +151,9 @@ export function applyPoison(ctx: Ctx, unit: Unit, turns: number): void {
   ctx.events.push({ t: "poison", id: unit.id, turns: unit.poison });
 }
 
-export function makeEnemy(s: BattleState, kind: EnemyKind, at: Pos): Unit {
+export function makeEnemy(s: BattleState, kind: EnemyKind, at: Pos, level = 1): Unit {
   const def = ENEMIES[kind];
+  const stats = enemyStats(kind, level);
   return {
     id: `e${s.nextId++}`,
     side: "enemy",
@@ -158,9 +161,9 @@ export function makeEnemy(s: BattleState, kind: EnemyKind, at: Pos): Unit {
     x: at.x,
     y: at.y,
     size: def.size,
-    hp: def.hp,
-    maxHp: def.hp,
-    atk: def.atk,
+    hp: stats.hp,
+    maxHp: stats.hp,
+    atk: stats.atk,
     move: def.move,
     armor: 0,
     shield: 0,
@@ -172,6 +175,8 @@ export function makeEnemy(s: BattleState, kind: EnemyKind, at: Pos): Unit {
     immovable: def.immovable,
     phase: 1,
     cycle: 0,
+    level,
+    facing: DOWN,
   };
 }
 
@@ -188,7 +193,7 @@ function enterBossPhase2(ctx: Ctx, boss: Unit): void {
   boss.atk += 1;
   ctx.events.push({ t: "bossPhase", id: boss.id });
   for (const at of freeSpawnCells(ctx.s).slice(0, 2)) {
-    const minion = makeEnemy(ctx.s, "fragmento", at);
+    const minion = makeEnemy(ctx.s, "fragmento", at, boss.level ?? 1);
     ctx.s.units.push(minion);
     ctx.events.push({ t: "spawn", id: minion.id });
   }

@@ -2,16 +2,19 @@ import { ultCostFor } from "../../data/awakenings";
 import type { EncounterDef } from "../../data/encounters";
 import { HEROES, type HeroId } from "../../data/heroes";
 import { seedState, type RngState } from "../rng";
-import type { Dir, Pos } from "../types";
+import { DOWN, type Dir, type Pos } from "../types";
 import { damage, makeEnemy, moveAlong, type Ctx } from "./effects";
 import { executeIntent, planEnemies } from "./enemyAi";
-import { alive, byId, dirTo, enemies, heroes, key, manhattan, reachable, same } from "./grid";
+import { alive, byId, dirTo, enemies, face, heroes, key, manhattan, reachable, same } from "./grid";
 import { logicFor, type SkillLogic } from "./skills";
 import type { BattleState, Command, SkillSlot, StepResult, Unit } from "./types";
 
 export const GRID_W = 5;
 export const GRID_H = 6;
-/** Onde o esquadrão entra, na ordem das vagas. */
+/**
+ * Onde o esquadrão entra: a vaga N do Esquadrão é a casa DEPLOY[N]. As vagas 1 e 2 ficam na fileira
+ * de trás, no centro; as 3 e 4, uma fileira à frente, nas pontas.
+ */
 export const DEPLOY: Pos[] = [
   { x: 1, y: 5 },
   { x: 3, y: 5 },
@@ -27,12 +30,20 @@ export interface HeroSetup {
   move: number;
   /** Despertares (0–6): ligam os poderes especiais das ★5/★6. */
   awakening?: number;
+  /** Nível do herói (1–40). */
+  level?: number;
+  /** Escudo inicial da Ascensão, somado ao da Aurora. */
+  shield?: number;
+  /** Vaga da formação (0–3): o herói entra na casa DEPLOY[slot], mesmo que alguém falte. */
+  slot?: number;
 }
 
 export interface BattleSetup {
   heroes: HeroSetup[];
   encounter: EncounterDef;
   seed: RngState | string;
+  /** Nível dos inimigos (1 se ausente). */
+  enemyLevel?: number;
 }
 
 export function createBattle(setup: BattleSetup): StepResult {
@@ -55,9 +66,15 @@ export function createBattle(setup: BattleSetup): StepResult {
   const aurora = (families.get("boreal") ?? 0) >= 2;
   const cruzeiro = (families.get("austral") ?? 0) >= 2;
 
-  setup.heroes.forEach((h, i) => {
+  // A ordem das unidades segue a das vagas: os cartões do HUD ficam na ordem da formação.
+  const placed = setup.heroes.map((h, i) => ({ h, slot: h.slot ?? i })).sort((a, b) => a.slot - b.slot);
+  const taken = new Set<number>();
+  for (const { h, slot } of placed) {
     const def = HEROES[h.heroId];
-    const at = DEPLOY[i]!;
+    // Vaga repetida ou fora da formação: vai para a primeira livre.
+    const free = !taken.has(slot) && DEPLOY[slot] ? slot : DEPLOY.findIndex((_, i) => !taken.has(i));
+    taken.add(free);
+    const at = DEPLOY[free]!;
     s.units.push({
       id: `h:${h.heroId}`,
       side: "hero",
@@ -70,7 +87,7 @@ export function createBattle(setup: BattleSetup): StepResult {
       atk: h.atk + (cruzeiro && def.family === "austral" ? 1 : 0),
       move: h.move,
       armor: def.cls === "guardiao" ? 1 : 0,
-      shield: aurora && def.family === "boreal" ? 2 : 0,
+      shield: (aurora && def.family === "boreal" ? 2 : 0) + (h.shield ?? 0),
       mp: h.move,
       acted: false,
       ult: 0,
@@ -80,9 +97,12 @@ export function createBattle(setup: BattleSetup): StepResult {
       phase: 1,
       cycle: 0,
       awakening: h.awakening ?? 0,
+      level: h.level ?? 1,
+      // O esquadrão entra de frente para a câmera; vira ao andar ou mirar.
+      facing: DOWN,
     });
-  });
-  for (const e of setup.encounter.enemies) s.units.push(makeEnemy(s, e.kind, e.at));
+  }
+  for (const e of setup.encounter.enemies) s.units.push(makeEnemy(s, e.kind, e.at, setup.enemyLevel ?? 1));
 
   const ctx: Ctx = { s, events: [] };
   planEnemies(ctx);
@@ -166,8 +186,16 @@ export function applyCommand(state: BattleState, cmd: Command): StepResult {
       u.ult = 0;
       ctx.events.push({ t: "ult", id: u.id });
     }
+    const origin = { x: u.x, y: u.y };
     logic.resolve(ctx, u, cmd.picks);
     if (cmd.slot === "skill" && u.ultCost > 0) u.ult = Math.min(u.ultCost, u.ult + 1);
+    // Fica de frente para a última mira. Mira por direção: a direção apontada, de onde mirou (o
+    // Escorpião passa do alvo e segue olhando para a frente). Mira por casa: de onde terminou (o
+    // Salto do Escorpião cai ao lado do alvo e olha para ele); se terminou na própria casa mirada
+    // (Cassiopeia trocando a si mesma), vale de onde mirou.
+    const last = cmd.picks[cmd.picks.length - 1]!;
+    const from = logic.aim === "cell" && !same(u, last) ? { x: u.x, y: u.y } : origin;
+    face(u, from, last);
   } else {
     s.phase = "enemy";
     s.enemyCursor = 0;

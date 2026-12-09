@@ -168,3 +168,32 @@ test("o save sobrevive ao recarregar", async ({ page }) => {
   await page.reload();
   await expect(page.getByText("1.000").first()).toBeVisible();
 });
+
+test("a formação escolhida no Esquadrão vale na batalha (Nebulosa)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("./?reset=1&seed=formacao");
+  await page.getByRole("button", { name: /Esquadrão/ }).first().click();
+  // Toque em duas vagas: o Lince sai da vaga 1 para a 4, que estava livre.
+  await page.getByRole("button", { name: /^Vaga 1: Lince/ }).click();
+  await page.getByRole("button", { name: /^Vaga 4 livre/ }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.__constelados!.meta!.useMeta.getState().save.squad))
+    .toEqual([null, "flecha", "corvo", "lince"]);
+
+  await page.getByRole("button", { name: /Expedição/ }).last().click();
+  await page.getByRole("button", { name: /Nebulosas/ }).first().click();
+  await page.getByRole("button", { name: "Entrar na Nebulosa da Lagoa" }).click();
+  await expect(page.getByText(/Turno 1/)).toBeVisible();
+  const placed = await page.evaluate(() => {
+    const { battle, core } = window.__constelados!;
+    return core!.heroes(battle!.useBattle.getState().state!).map((u) => ({ id: u.id, x: u.x, y: u.y }));
+  });
+  const deploy = await page.evaluate(() => window.__constelados!.core!.DEPLOY);
+  expect(placed).toEqual([
+    { id: "h:flecha", ...deploy[1]! },
+    { id: "h:corvo", ...deploy[2]! },
+    { id: "h:lince", ...deploy[3]! },
+  ]);
+  expect(errors).toEqual([]);
+});

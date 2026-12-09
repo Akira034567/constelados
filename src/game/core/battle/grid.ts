@@ -60,6 +60,15 @@ export function dirTo(from: Pos, to: Pos): Dir | null {
   return null;
 }
 
+/** Para onde a unidade olha (lutas salvas antes da direção: para baixo, de frente para a câmera). */
+export const facingOf = (u: Unit): Dir => u.facing ?? 2;
+
+/** Vira a unidade de `from` para `to` (a direção dominante, se não estiverem alinhados). Mesma casa: não vira. */
+export function face(u: Unit, from: Pos, to: Pos): void {
+  if (from.x === to.x && from.y === to.y) return;
+  u.facing = dirTo(from, to) ?? dirToward(from, to);
+}
+
 /** Direção dominante de `from` para `to` (para quem não está alinhado). */
 export function dirToward(from: Pos, to: Pos): Dir {
   const dx = to.x - from.x;

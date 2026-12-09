@@ -54,7 +54,15 @@ export function Collection() {
       <div className="interactive no-scrollbar min-h-0 flex-1 overflow-y-auto px-4 pt-1 pb-28">
         <div className="grid grid-cols-3 gap-2.5">
           {visible.map((id) => (
-            <HeroCard key={id} heroId={id} owned={!!roster[id]} awakening={roster[id]?.awakening ?? 0} onClick={() => go("hero", { heroId: id })} />
+            <HeroCard
+              key={id}
+              heroId={id}
+              owned={!!roster[id]}
+              awakening={roster[id]?.awakening ?? 0}
+              level={roster[id]?.level}
+              ascension={roster[id]?.ascension}
+              onClick={() => go("hero", { heroId: id })}
+            />
           ))}
         </div>
         {visible.length === 0 && <p className="mt-10 text-center text-dim">Nenhuma constelação com esse filtro.</p>}

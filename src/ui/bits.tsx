@@ -73,3 +73,21 @@ export function Bar({ value, max, color, className = "" }: { value: number; max:
     </div>
   );
 }
+
+/**
+ * "Nv 12" com uma ✦ por Ascensão: o mesmo selo em cartas, fichas e resultado. Em espaço apertado
+ * (`compact`), a Ascensão vira "✦2".
+ */
+export function LevelPill({ level, ascension = 0, compact = false, className = "" }: { level: number; ascension?: number; compact?: boolean; className?: string }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-0.5 rounded-full bg-ink-950/80 py-0.5 leading-none font-bold whitespace-nowrap text-star tabular-nums ${
+        compact ? "px-1 text-[9px]" : "px-1.5 text-[10px]"
+      } ${className}`}
+      aria-label={`Nível ${level}${ascension > 0 ? `, Ascensão ${ascension}` : ""}`}
+    >
+      Nv {level}
+      {ascension > 0 && <span className="text-gold">{compact ? `✦${ascension}` : "✦".repeat(ascension)}</span>}
+    </span>
+  );
+}

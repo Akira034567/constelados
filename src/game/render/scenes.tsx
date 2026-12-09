@@ -32,7 +32,11 @@ function Platform({ radius = 2.1 }: { radius?: number }) {
   );
 }
 
-/** Vagas do esquadrão em duas fileiras, como uma foto de time. */
+/**
+ * Vagas do esquadrão em duas fileiras, como uma foto de time. Espelham a formação da batalha: as
+ * vagas 1 e 2 na frente da câmera, no centro (a fileira de trás no tabuleiro); as 3 e 4 atrás,
+ * nas pontas (uma fileira mais perto dos inimigos).
+ */
 const SLOTS: [number, number, number][] = [
   [-0.55, 0, 0.5],
   [0.55, 0, 0.5],
@@ -44,27 +48,31 @@ export function HomeScene() {
   const squad = useMeta((s) => s.save.squad);
   const go = useNav((s) => s.go);
   const screen = useNav((s) => s.screen);
-  // No Esquadrão o painel de cartas cobre a metade de baixo: o time sobe na tela.
-  useCameraRig({ target: [0, screen === "squad" ? 0.15 : 0.95, 0], fitWidth: 3.6, elevation: 14 });
+  // No Esquadrão a formação ocupa o alto e as cartas o pé da tela: o time encolhe e desce para o
+  // vão entre os dois painéis.
+  const squadView = screen === "squad";
+  useCameraRig({ target: [0, squadView ? 1.55 : 0.95, 0], fitWidth: squadView ? 5.2 : 3.6, elevation: 14 });
 
   return (
     <group>
       <Platform />
-      {squad.map((heroId, i) => (
-        <group
-          key={heroId}
-          position={SLOTS[i]}
-          rotation={[0, -SLOTS[i]![0] * 0.12, 0]}
-          onClick={(e) => {
-            e.stopPropagation();
-            haptic("tap");
-            sfx("select");
-            go("hero", { heroId });
-          }}
-        >
-          <Figurine heroId={heroId} />
-        </group>
-      ))}
+      {squad.map((heroId, i) =>
+        heroId ? (
+          <group
+            key={heroId}
+            position={SLOTS[i]}
+            rotation={[0, -SLOTS[i]![0] * 0.12, 0]}
+            onClick={(e) => {
+              e.stopPropagation();
+              haptic("tap");
+              sfx("select");
+              go("hero", { heroId });
+            }}
+          >
+            <Figurine heroId={heroId} />
+          </group>
+        ) : null,
+      )}
     </group>
   );
 }

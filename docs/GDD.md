@@ -12,12 +12,16 @@ e os leva em **Expedições** pelo mapa estelar até a estrela apagada.
 ## Loop
 
 ```
-Observatório (invocar) → Esquadrão (montar 4) → Expedição (run) → recompensas → Evolução → …
+Observatório (invocar) → Esquadrão (formação de 4) → Expedição (Fragmentos + XP) → Observatório …
+                                                   ↘ Nebulosas (Poeira + XP) → Ascensão Estelar
 ```
 
-- **Fragmentos de Céu:** a moeda do Observatório. Vêm só de jogar (vitórias, primeira vitória,
-  metas de turno). Não existe dinheiro real.
-- **Poeira Estelar:** vem das duplicatas de heróis já no máximo. A loja que a usa fica para depois.
+- **Fragmentos de Céu:** a moeda do Observatório. Vêm só da Expedição (vitórias, primeira vitória
+  de cada Céu, metas de turno). Não existe dinheiro real.
+- **Poeira Estelar:** paga a Ascensão Estelar. Vem das Nebulosas e das duplicatas de heróis já no
+  máximo.
+- **Experiência:** toda vitória, na Expedição ou numa Nebulosa, dá experiência a cada herói que
+  entrou na luta (caídos inclusive).
 
 ## Expedição (roguelite)
 
@@ -37,13 +41,40 @@ fechar o app e voltar.
 Santuário → Chefe). O HP dos heróis persiste entre os nós. Heróis derrubados ficam fora até o
 Santuário.
 
+### Céus (dificuldade)
+
+Antes de partir, o jogador escolhe o Céu. O Céu fixa o nível de todos os inimigos da expedição e
+multiplica os Fragmentos. Vencer o Eclipse de um Céu abre o seguinte e paga +500 Fragmentos na
+primeira vez.
+
+| Céu | Nome | Inimigos | Fragmentos |
+|---|---|---|---|
+| I | Crepúsculo | Nv 1 | ×1 |
+| II | Lua Nova | Nv 10 | ×1,25 |
+| III | Meia-Noite | Nv 20 | ×1,5 |
+| IV | Penumbra | Nv 30 | ×1,75 |
+| V | Eclipse Total | Nv 40 | ×2 |
+
+Quem sobe de nível ou ascende no meio da expedição já entra mais forte na luta seguinte. O HP sobe
+junto com o máximo, e quem caiu continua caído.
+
 ## Combate
 
 - **Grade:** 5×6, em retrato. Seus heróis entram nas duas linhas de baixo e os inimigos nas de cima.
+- **Formação:** as 4 vagas do Esquadrão são casas fixas do tabuleiro. As vagas 1 e 2 ficam na
+  fileira de baixo, no centro; as 3 e 4, uma fileira acima, nas pontas. Cada herói entra sempre na
+  casa da sua vaga, mesmo que um colega tenha caído, e vaga vazia é permitida. A tela de Esquadrão
+  mostra essas duas fileiras casa por casa. Troca-se de posição tocando duas vagas ou arrastando;
+  durante a expedição os membros ficam travados, mas as posições podem mudar entre as lutas.
 - **Ritmo da rodada:** os inimigos se posicionam e **telegrafam** o ataque → você joga → os ataques
   telegrafados acontecem → repete.
 - **Intenções relativas:** a intenção do inimigo é presa à posição e à direção dele. Empurrar,
   puxar, trocar ou girar um inimigo muda onde o ataque cai, inclusive em cima de outro inimigo.
+- **Para onde a peça olha** (só visual, sem efeito nas regras): cada peça fica virada para a direção
+  do último passo que deu ou da última mira. O esquadrão entra de frente para a câmera. Inimigos de
+  golpe ou laser ficam de frente para onde vão atacar, e quem gira no Trono gira a frente junto.
+  Enquanto o jogador arrasta a peça ou a mira, o herói já vira para onde vai. Mirar a própria casa
+  (Lira curando a si mesma, Asas do Cisne) não vira. O Eclipse fica sempre de frente para a câmera.
 - **Seu turno:**
   - cada herói tem **pontos de movimento** e **uma ação**;
   - pode mover em partes, mas agir encerra o movimento;
@@ -119,6 +150,50 @@ Duas ou mais da mesma família no esquadrão ativam o bônus:
 | Cassiopeia | **Caph:** Reflexo alcança 4 | **Segin:** aliados trocados ganham 1 de escudo | **Ruchbah:** Espelho causa 2 | **Navi:** Trono custa 3 | **Shedar:** inimigos girados perdem o ataque do turno | **Coroa Completa:** o jogador escolhe o sentido do Trono (horário, anti-horário, meia-volta) arrastando para onde vai a casa de cima |
 | Órion | **Bellatrix:** aliados atravessados pela Lança ganham 1 de escudo | **Rigel:** a Caçada devolve também 2 de movimento | **Mintaka:** a Lança empurra o último inimigo atravessado | **Alnilam:** Três Marias custa 4 | **Alnitak:** tiro que abate ricocheteia (2 de dano no inimigo mais próximo, sem encadear) | **Betelgeuse, Supernova:** 1×/luta, ao cair volta com metade do HP e causa 3 nos inimigos vizinhos |
 
+## Nível e Ascensão Estelar
+
+Cada herói tem **nível** (1–40). Heróis e inimigos crescem pela mesma regra, então com o mesmo
+nível dos dois lados a luta pesa como no nível 1. Estar acima do inimigo facilita, e estar abaixo
+complica.
+
+- **HP:** +4% do HP base por nível (no Nv 40, 2,56× o base). Os Despertares somam por cima.
+- **Ataque:** +1 nos níveis 10, 20, 30 e 40.
+- **Experiência por vitória:** 30 + 5 × nível do inimigo (o chefe vale 3×). Para subir do nível N:
+  20 + 10 × N.
+- **Curas e dano fixo:** o Acorde da Lira acompanha o nível. Colisão, veneno e Espelho continuam
+  fixos, valendo mais no começo.
+
+O nível trava num **teto**. A **Ascensão Estelar** abre o próximo teto e liga um bônus fixo. Para
+ascender é preciso estar no teto e pagar Poeira Estelar:
+
+| Ascensão | Nome | Bônus | Novo teto | Poeira |
+|---|---|---|---|---|
+| — | — | — | Nv 10 | — |
+| ✦ | Brilho | começa cada luta com 1 de escudo | Nv 20 | 40 |
+| ✦✦ | Fulgor | +1 de ataque | Nv 30 | 100 |
+| ✦✦✦ | Zênite | +1 de movimento | Nv 40 | 200 |
+
+No teto, a experiência ganha se perde. A ficha do herói mostra o nível, a barra de experiência, as
+três Ascensões e o botão de ascender, com o motivo quando ele está bloqueado.
+
+## Nebulosas (farm)
+
+Nuvens onde as estrelas nascem. Cada Nebulosa é uma luta avulsa: sem mapa, com o esquadrão de HP
+cheio e com uma luta sorteada da lista dela. Rende **Poeira Estelar** (+50% dentro da meta de
+turnos) e experiência. A primeira começa aberta, e vencer uma abre a seguinte. Derrota não custa
+nada.
+
+| Nebulosa | Catálogo | Inimigos | Poeira |
+|---|---|---|---|
+| da Lagoa | M8 | Nv 1 | 6 |
+| do Caranguejo | M1 | Nv 10 | 10 |
+| da Águia | M16 | Nv 20 | 16 |
+| Cabeça de Cavalo | B33 | Nv 30 | 24 |
+| de Carina | NGC 3372 | Nv 40 | 32 |
+
+A luta em andamento fica salva, como a da Expedição. Só uma luta por vez: não se entra numa
+Nebulosa durante uma luta da Expedição, nem o contrário.
+
 ## Elenco (fatia vertical)
 
 | | Herói | Classe | Família | Kit |
@@ -126,7 +201,7 @@ Duas ou mais da mesma família no esquadrão ativam o bônus:
 | ★3 | **Lince** | Guardião | Boreal | **Investida:** avança até 2 casas em linha; se parar colado num inimigo, causa dano e o empurra. Depois, todo inimigo adjacente passa a mirar o Lince. |
 | ★3 | **Flecha** | Arqueira | Boreal | **Disparo:** acerta o primeiro inimigo em linha reta, até 4 casas. |
 | ★3 | **Corvo** | Lâmina | Austral | **Bicada:** golpe adjacente; +2 de dano se o alvo estiver isolado. |
-| ★4 | **Lira** | Curandeira | Boreal | **Acorde:** cura 4 a até 3 casas. *Ressonância:* o curado ganha +1 de movimento. |
+| ★4 | **Lira** | Curandeira | Boreal | **Acorde:** cura 4 (+1 a cada 10 níveis) a até 3 casas. *Ressonância:* o curado ganha +1 de movimento. |
 | ★4 | **Cisne** | Místico | Boreal | **Asas:** empurra todas as unidades adjacentes e causa 1 de dano aos inimigos. *Corrente de ar:* colisões causadas pelo Cisne doem +1. |
 | ★5 | **Escorpião** | Lâmina | Austral | **Ferrão:** dano + veneno e atravessa o alvo. *Peçonha:* inimigos envenenados causam −1 de dano. **Ult — Bote Final:** salta em qualquer envenenado e executa se ele ficar abaixo de 30%. |
 | ★5 | **Cassiopeia** | Mística | Boreal | **Reflexo:** troca duas unidades de lugar. *Espelho:* inimigos deslocados por ela levam 1 de dano. **Ult — Trono:** gira uma área 3×3 em 90°, inclusive a mira dos inimigos. |
@@ -212,7 +287,7 @@ O conceito é **peças de um tabuleiro astral**.
 | Marco | Conteúdo |
 |---|---|
 | 0 — fatia vertical (este repo) | gacha completo, 8 heróis, 3 inimigos + chefe, expedição de 5 camadas, PWA |
-| 1 — profundidade | Elite, Eventos, Loja de Astrolábios, níveis de herói, segundo banner |
+| 1 — profundidade | ~~níveis de herói~~ (feito: nível, Ascensão Estelar, Nebulosas, Céus), Elite, Eventos, Loja de Astrolábios, segundo banner |
 | 2 — conta na nuvem | Supabase: save na nuvem e puxadas validadas no servidor (Edge Function) |
 | 3 — arte | modelos GLB animados, trilha sonora, dublagem curta |
 | 4 — lojas | empacotar com Capacitor para Android/iOS |

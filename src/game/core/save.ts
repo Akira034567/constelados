@@ -1,5 +1,9 @@
 import { CURRENT_BANNER } from "../data/banners";
 import { HEROES, HERO_IDS, MAX_AWAKENING, type HeroId } from "../data/heroes";
+import { nebulaById } from "../data/nebulae";
+import { levelCap, MAX_ASCENSION, xpToNext } from "../data/progression";
+import { SKIES } from "../data/skies";
+import type { BattleState } from "./battle";
 import { emptyPity, type PityState } from "./gacha";
 import { randomSeed, seedState, type RngState } from "./rng";
 import type { RunState } from "./run";
@@ -23,7 +27,34 @@ export interface OwnedHero {
   awakening: number;
   copies: number;
   obtainedAt: string;
+  /** 1–40, travado no teto da Ascensão. */
+  level: number;
+  /** Experiência dentro do nível atual. */
+  xp: number;
+  /** Ascensão Estelar, 0–3. */
+  ascension: number;
 }
+
+/**
+ * Formação: a posição N é a vaga N, que vira a casa DEPLOY[N] na batalha. Vaga vazia é `null`;
+ * sempre há SQUAD_SIZE posições.
+ */
+export type Squad = (HeroId | null)[];
+
+/** Luta avulsa numa Nebulosa, guardada para sobreviver ao fechar o app. */
+export interface NebulaBattle {
+  nebulaId: string;
+  battle: BattleState;
+}
+
+export const newHero = (now: Date): OwnedHero => ({ awakening: 0, copies: 1, obtainedAt: now.toISOString(), level: 1, xp: 0, ascension: 0 });
+
+/** Os heróis da formação com a vaga de cada um, na ordem das vagas. */
+export const squadMembers = (squad: Squad): { heroId: HeroId; slot: number }[] =>
+  squad.flatMap((heroId, slot) => (heroId ? [{ heroId, slot }] : []));
+
+/** Só os heróis da formação, na ordem das vagas. */
+export const squadIds = (squad: Squad): HeroId[] => squad.filter((id): id is HeroId => !!id);
 
 export interface SaveData {
   saveVersion: number;
@@ -33,11 +64,16 @@ export interface SaveData {
   fragments: number;
   dust: number;
   roster: Partial<Record<HeroId, OwnedHero>>;
-  squad: HeroId[];
+  squad: Squad;
   gacha: { rng: RngState; pity: Record<string, PityState> };
   run: RunState | null;
   /** Contador de expedições, para cada uma ter semente própria. */
   runCount: number;
+  nebula: NebulaBattle | null;
+  /** Contador de lutas nas Nebulosas (semente de cada uma). */
+  nebulaCount: number;
+  /** Maior Céu vencido (0 = nenhum) e quantas Nebulosas já foram vencidas, na ordem. */
+  progress: { skyCleared: number; nebulaCleared: number };
   settings: Settings;
   stats: { pulls: number; battlesWon: number; runsWon: number; runsLost: number; bossCleared: boolean };
   flags: { firstPullDone: boolean };
@@ -51,7 +87,7 @@ export function defaultSettings(): Settings {
 export function createDefaultSave(seed = randomSeed(), now = new Date()): SaveData {
   const iso = now.toISOString();
   const roster: SaveData["roster"] = {};
-  for (const id of STARTER_HEROES) roster[id] = { awakening: 0, copies: 1, obtainedAt: iso };
+  for (const id of STARTER_HEROES) roster[id] = newHero(now);
   return {
     saveVersion: SAVE_VERSION,
     seed,
@@ -60,14 +96,37 @@ export function createDefaultSave(seed = randomSeed(), now = new Date()): SaveDa
     fragments: STARTER_FRAGMENTS,
     dust: 0,
     roster,
-    squad: [...STARTER_HEROES],
+    squad: padSquad([...STARTER_HEROES]),
     gacha: { rng: seedState(`${seed}:gacha`), pity: { [CURRENT_BANNER.id]: emptyPity() } },
     run: null,
     runCount: 0,
+    nebula: null,
+    nebulaCount: 0,
+    progress: { skyCleared: 0, nebulaCleared: 0 },
     settings: defaultSettings(),
     stats: { pulls: 0, battlesWon: 0, runsWon: 0, runsLost: 0, bossCleared: false },
     flags: { firstPullDone: false },
   };
+}
+
+/** Completa com vagas vazias até SQUAD_SIZE (ou corta o excesso). */
+export function padSquad(list: (HeroId | null)[]): Squad {
+  return Array.from({ length: SQUAD_SIZE }, (_, i) => list[i] ?? null);
+}
+
+/**
+ * Formação válida: só heróis possuídos, sem repetir (a repetição vira vaga vazia), SQUAD_SIZE
+ * posições. Saves antigos guardavam a lista corrida, sem vagas vazias: vale como vagas 1, 2, 3...
+ */
+export function cleanSquad(list: unknown[], roster: SaveData["roster"]): Squad {
+  const seen = new Set<HeroId>();
+  return padSquad(
+    list.slice(0, SQUAD_SIZE).map((id) => {
+      if (!isHero(id) || !roster[id] || seen.has(id)) return null;
+      seen.add(id);
+      return id;
+    }),
+  );
 }
 
 // ------------------------------------------------------------------ migrações e saneamento
@@ -105,18 +164,22 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
   if (isRecord(doc.roster)) {
     for (const [id, entry] of Object.entries(doc.roster)) {
       if (!isHero(id) || !isRecord(entry)) continue;
+      const ascension = Math.min(MAX_ASCENSION, num(entry.ascension, 0));
+      const level = Math.min(levelCap(ascension), num(entry.level, 1, 1));
       roster[id] = {
         awakening: Math.min(MAX_AWAKENING, num(entry.awakening, 0)),
         copies: num(entry.copies, 1, 1),
         obtainedAt: typeof entry.obtainedAt === "string" ? entry.obtainedAt : now.toISOString(),
+        level,
+        // No teto a experiência não acumula.
+        xp: level >= levelCap(ascension) ? 0 : Math.min(xpToNext(level) - 1, num(entry.xp, 0)),
+        ascension,
       };
     }
   }
   if (Object.keys(roster).length === 0) Object.assign(roster, base.roster);
 
-  const squad = (Array.isArray(doc.squad) ? doc.squad : [])
-    .filter((id, i, all): id is HeroId => isHero(id) && !!roster[id] && all.indexOf(id) === i)
-    .slice(0, SQUAD_SIZE);
+  const squad = cleanSquad(Array.isArray(doc.squad) ? doc.squad : [], roster);
 
   const gachaDoc = isRecord(doc.gacha) ? doc.gacha : {};
   const pity: Record<string, PityState> = { ...base.gacha.pity };
@@ -138,6 +201,13 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
   const statsDoc = isRecord(doc.stats) ? doc.stats : {};
   const flagsDoc = isRecord(doc.flags) ? doc.flags : {};
   const run = isRecord(doc.run) && Array.isArray(doc.run.nodes) && Array.isArray(doc.run.party) ? sanitizeRun(doc.run, roster) : null;
+  const nebulaDoc = isRecord(doc.nebula) ? doc.nebula : null;
+  const nebula =
+    nebulaDoc && typeof nebulaDoc.nebulaId === "string" && nebulaById(nebulaDoc.nebulaId) && isRecord(nebulaDoc.battle) && Array.isArray(nebulaDoc.battle.units)
+      ? { nebulaId: nebulaDoc.nebulaId, battle: nebulaDoc.battle as unknown as BattleState }
+      : null;
+  const progressDoc = isRecord(doc.progress) ? doc.progress : {};
+  const bossCleared = bool(statsDoc.bossCleared, false);
 
   return {
     saveVersion: SAVE_VERSION,
@@ -147,10 +217,17 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
     fragments: num(doc.fragments, base.fragments),
     dust: num(doc.dust, 0),
     roster,
-    squad: squad.length > 0 ? squad : (Object.keys(roster) as HeroId[]).slice(0, SQUAD_SIZE),
+    squad: squadIds(squad).length > 0 ? squad : padSquad(Object.keys(roster) as HeroId[]),
     gacha: { rng: isRngState(gachaDoc.rng) ? gachaDoc.rng : base.gacha.rng, pity },
     run,
     runCount: num(doc.runCount, 0),
+    nebula,
+    nebulaCount: num(doc.nebulaCount, 0),
+    progress: {
+      // Saves de antes dos Céus: quem já venceu o Eclipse venceu o Céu I.
+      skyCleared: Math.min(SKIES.length, num(progressDoc.skyCleared, bossCleared ? 1 : 0)),
+      nebulaCleared: num(progressDoc.nebulaCleared, 0),
+    },
     settings: {
       quality,
       reducedMotion: bool(settingsDoc.reducedMotion, base.settings.reducedMotion),
@@ -162,21 +239,32 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
       battlesWon: num(statsDoc.battlesWon, 0),
       runsWon: num(statsDoc.runsWon, 0),
       runsLost: num(statsDoc.runsLost, 0),
-      bossCleared: bool(statsDoc.bossCleared, false),
+      bossCleared,
     },
     flags: { firstPullDone: bool(flagsDoc.firstPullDone, false) },
   };
 }
 
-/** Expedições salvas antes dos Despertares especiais não guardavam o nível: vale o da coleção. */
+/**
+ * Expedições salvas antes dos Despertares especiais não guardavam o Despertar; antes dos níveis,
+ * nem nível, Ascensão, vaga ou Céu. O que falta vem da coleção (ou da ordem da lista).
+ */
 function sanitizeRun(doc: Doc, roster: SaveData["roster"]): RunState {
   const run = doc as unknown as RunState;
-  const party = (doc.party as unknown[]).filter(isRecord).map((m) => {
+  const party = (doc.party as unknown[]).filter(isRecord).map((m, i) => {
     const member = m as unknown as RunState["party"][number];
-    const fallback = isHero(member.heroId) ? (roster[member.heroId]?.awakening ?? 0) : 0;
-    return { ...member, awakening: Math.min(MAX_AWAKENING, num(m.awakening, fallback)) };
+    const owned = isHero(member.heroId) ? roster[member.heroId] : undefined;
+    return {
+      ...member,
+      awakening: Math.min(MAX_AWAKENING, num(m.awakening, owned?.awakening ?? 0)),
+      level: num(m.level, 1, 1),
+      ascension: Math.min(MAX_ASCENSION, num(m.ascension, 0)),
+      shield: num(m.shield, 0),
+      slot: Math.min(SQUAD_SIZE - 1, num(m.slot, i)),
+    };
   });
-  return { ...run, party };
+  const sky = Math.min(SKIES.length, num(doc.sky, 1, 1));
+  return { ...run, party, sky, enemyLevel: num(doc.enemyLevel, SKIES[sky - 1]!.enemyLevel, 1) };
 }
 
 // ------------------------------------------------------------------ persistência

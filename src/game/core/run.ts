@@ -1,5 +1,7 @@
 import { ENCOUNTERS, ENCOUNTERS_BY_TIER, type EncounterDef } from "../data/encounters";
 import { heroStats, type HeroId } from "../data/heroes";
+import { battleXp } from "../data/progression";
+import { skyByTier } from "../data/skies";
 import { createBattle, type BattleState } from "./battle";
 import { Rng, seedState, type RngState } from "./rng";
 
@@ -21,8 +23,23 @@ export interface PartyMember {
   maxHp: number;
   atk: number;
   move: number;
-  /** Despertares na hora da partida (ligam os poderes especiais em batalha). */
+  /** Despertares (ligam os poderes especiais em batalha). */
   awakening: number;
+  level: number;
+  ascension: number;
+  /** Escudo inicial de cada luta (Ascensão). */
+  shield: number;
+  /** Vaga da formação: a casa onde entra em toda luta, mesmo que um colega tenha caído. */
+  slot: number;
+}
+
+/** Como o herói está na coleção, mais a vaga dele na formação. */
+export interface RunHero {
+  heroId: HeroId;
+  awakening: number;
+  level?: number;
+  ascension?: number;
+  slot?: number;
 }
 
 export interface RunState {
@@ -38,6 +55,10 @@ export interface RunState {
   earned: number;
   goalsMet: number;
   status: "active" | "won" | "lost";
+  /** Céu (dificuldade) da expedição, 1–5. */
+  sky: number;
+  /** Nível de todos os inimigos da expedição. */
+  enemyLevel: number;
 }
 
 export const REWARDS = {
@@ -53,26 +74,60 @@ export const REWARDS = {
 export const SANCTUARY_HEAL = 0.5;
 export const SANCTUARY_REVIVE = 0.3;
 
-export function createRun(squad: { heroId: HeroId; awakening: number }[], seed: string): RunState {
+/** Membro da expedição com a vida cheia. */
+export function partyMember(hero: RunHero, i = 0): PartyMember {
+  const level = hero.level ?? 1;
+  const ascension = hero.ascension ?? 0;
+  const stats = heroStats(hero.heroId, hero.awakening, level, ascension);
+  return {
+    heroId: hero.heroId,
+    hp: stats.hp,
+    maxHp: stats.hp,
+    atk: stats.atk,
+    move: stats.move,
+    shield: stats.shield,
+    awakening: hero.awakening,
+    level,
+    ascension,
+    slot: hero.slot ?? i,
+  };
+}
+
+export function createRun(squad: RunHero[], seed: string, sky = 1): RunState {
   if (squad.length === 0) throw new Error("expedição sem esquadrão");
   const rng = Rng.fromSeed(`${seed}:mapa`);
   const nodes = generateMap(rng);
+  const def = skyByTier(sky);
   return {
     seed,
     rng: rng.state,
     nodes,
     at: null,
     visited: [],
-    party: squad.map(({ heroId, awakening }) => {
-      const stats = heroStats(heroId, awakening);
-      return { heroId, hp: stats.hp, maxHp: stats.hp, atk: stats.atk, move: stats.move, awakening };
-    }),
+    party: squad.map(partyMember),
     battle: null,
     battleNode: null,
     earned: 0,
     goalsMet: 0,
     status: "active",
+    sky: def.tier,
+    enemyLevel: def.enemyLevel,
   };
+}
+
+/**
+ * Leva para a expedição o que mudou fora dela: níveis ganhos, Ascensões, Despertares e a vaga de
+ * cada um na formação. O HP sobe junto com o máximo (quem caiu continua caído).
+ */
+export function syncParty(run: RunState, heroes: RunHero[]): RunState {
+  const party = run.party.map((m) => {
+    const hero = heroes.find((h) => h.heroId === m.heroId);
+    if (!hero) return m;
+    const fresh = partyMember({ ...hero, slot: hero.slot ?? m.slot });
+    const gained = fresh.maxHp - m.maxHp;
+    return { ...fresh, hp: m.hp > 0 ? Math.max(1, Math.min(fresh.maxHp, m.hp + gained)) : 0 };
+  });
+  return { ...run, party };
 }
 
 /**
@@ -113,9 +168,20 @@ export function enterBattle(run: RunState, nodeId: string): RunState {
   if (!node || !node.encounterId) throw new Error(`nó ${nodeId} indisponível`);
   const fighters = aliveParty(run);
   const { state } = createBattle({
-    heroes: fighters.map((m) => ({ heroId: m.heroId, hp: m.hp, maxHp: m.maxHp, atk: m.atk, move: m.move, awakening: m.awakening })),
+    heroes: fighters.map((m) => ({
+      heroId: m.heroId,
+      hp: m.hp,
+      maxHp: m.maxHp,
+      atk: m.atk,
+      move: m.move,
+      awakening: m.awakening,
+      level: m.level,
+      shield: m.shield,
+      slot: m.slot,
+    })),
     encounter: ENCOUNTERS[node.encounterId]!,
     seed: seedState(`${run.seed}:${nodeId}`),
+    enemyLevel: run.enemyLevel,
   });
   return { ...run, battle: state, battleNode: nodeId };
 }
@@ -126,8 +192,15 @@ export interface BattleOutcome {
   goalMet: boolean;
   reward: number;
   bossCleared: boolean;
+  /** Experiência de cada herói que entrou na luta (0 na derrota). */
+  xp: number;
+  fighters: HeroId[];
 }
 
+/** Arredonda para múltiplos de 5, para os prêmios multiplicados ficarem redondos. */
+const round5 = (n: number) => Math.round(n / 5) * 5;
+
+/** `firstBossClear`: é a primeira vez que o jogador vence o Eclipse deste Céu. */
 export function finishBattle(run: RunState, battle: BattleState, firstBossClear: boolean): BattleOutcome {
   const node = run.battleNode ? nodeById(run, run.battleNode) : undefined;
   if (!node) throw new Error("nenhuma luta em andamento");
@@ -139,12 +212,14 @@ export function finishBattle(run: RunState, battle: BattleState, firstBossClear:
     const unit = battle.units.find((u) => u.id === `h:${m.heroId}`);
     return unit ? { ...m, hp: unit.hp } : m;
   });
+  const multiplier = skyByTier(run.sky ?? 1).reward;
   let reward = 0;
   if (won) {
-    reward += isBoss ? REWARDS.boss : REWARDS.combat;
-    if (goalMet) reward += isBoss ? REWARDS.bossGoal : REWARDS.combatGoal;
+    reward += round5((isBoss ? REWARDS.boss : REWARDS.combat) * multiplier);
+    if (goalMet) reward += round5((isBoss ? REWARDS.bossGoal : REWARDS.combatGoal) * multiplier);
     if (isBoss && firstBossClear) reward += REWARDS.firstBossClear;
   }
+  const fighters = battle.units.filter((u) => u.side === "hero").map((u) => u.kind as HeroId);
   return {
     run: {
       ...run,
@@ -161,6 +236,8 @@ export function finishBattle(run: RunState, battle: BattleState, firstBossClear:
     goalMet,
     reward,
     bossCleared: won && isBoss,
+    xp: won ? battleXp(run.enemyLevel ?? 1, isBoss) : 0,
+    fighters,
   };
 }
 

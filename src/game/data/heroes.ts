@@ -1,4 +1,5 @@
 import type { Family, HeroClass, Rarity } from "../core/types";
+import { ascensionBonus, levelAtk, levelHp } from "./progression";
 
 export type HeroId = "lince" | "flecha" | "corvo" | "lira" | "cisne" | "escorpiao" | "cassiopeia" | "orion";
 
@@ -83,7 +84,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     family: "boreal",
     stats: { hp: 9, atk: 1, move: 3 },
     ultCost: 0,
-    skill: { name: "Acorde", desc: "Cura 4 de HP de um aliado a até 3 casas (pode ser ela mesma)." },
+    skill: { name: "Acorde", desc: "Cura 4 de HP de um aliado a até 3 casas (pode ser ela mesma); +1 a cada 10 níveis." },
     passive: { name: "Ressonância", desc: "O aliado curado ganha +1 de movimento neste turno." },
     palette: { body: "#f0a3c4", accent: "#fff2d8", trim: "#8a4a6a" },
     features: ["hood"],
@@ -194,12 +195,25 @@ export const DUST_PER_EXTRA: Record<Rarity, number> = { 3: 5, 4: 20, 5: 60, 6: 1
 
 export const MAX_AWAKENING = 6;
 
-/** Status do herói já com os Despertares (sem bônus de família, que dependem do esquadrão). */
-export function heroStats(id: HeroId, awakening: number): { hp: number; atk: number; move: number } {
+export interface HeroStats {
+  hp: number;
+  atk: number;
+  move: number;
+  /** Escudo com que entra em cada luta (Ascensão I). */
+  shield: number;
+}
+
+/**
+ * Status do herói com nível, Ascensão e Despertares (sem bônus de família, que dependem do
+ * esquadrão). O nível escala o HP base; os Despertares somam por cima.
+ */
+export function heroStats(id: HeroId, awakening: number, level = 1, ascension = 0): HeroStats {
   const base = HEROES[id].stats;
+  const bonus = ascensionBonus(ascension);
   return {
-    hp: base.hp + awakening,
-    atk: base.atk + (awakening >= 3 ? 1 : 0) + (awakening >= 6 ? 1 : 0),
-    move: base.move,
+    hp: levelHp(base.hp, level) + awakening,
+    atk: base.atk + (awakening >= 3 ? 1 : 0) + (awakening >= 6 ? 1 : 0) + levelAtk(level) + bonus.atk,
+    move: base.move + bonus.move,
+    shield: bonus.shield,
   };
 }
