@@ -1,105 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { ENCOUNTERS } from "../../data/encounters";
-import { ENEMIES, type EnemyKind } from "../../data/enemies";
+import { ENEMIES } from "../../data/enemies";
 import { HEROES, heroStats, type HeroId } from "../../data/heroes";
-import { seedState } from "../rng";
-import { DOWN, LEFT, RIGHT, UP, type Pos } from "../types";
+import { DOWN, LEFT, RIGHT, UP } from "../types";
 import { advanceEnemyPhase, applyCommand, canUse, createBattle, moveOptions, skillTargets } from "./battle";
 import { intentCells } from "./enemyAi";
 import { byId, enemies, heroes, key } from "./grid";
-import type { BattleState, Command, Intent, Unit } from "./types";
-
-// ------------------------------------------------------------------ montagem
-
-function hero(kind: HeroId, x: number, y: number, extra: Partial<Unit> = {}): Unit {
-  const def = HEROES[kind];
-  return {
-    id: `h:${kind}`,
-    side: "hero",
-    kind,
-    x,
-    y,
-    size: 1,
-    hp: def.stats.hp,
-    maxHp: def.stats.hp,
-    atk: def.stats.atk,
-    move: def.stats.move,
-    armor: def.cls === "guardiao" ? 1 : 0,
-    shield: 0,
-    mp: def.stats.move,
-    acted: false,
-    ult: 0,
-    ultCost: def.ultCost,
-    poison: 0,
-    immovable: false,
-    phase: 1,
-    cycle: 0,
-    ...extra,
-  };
-}
-
-let enemySeq = 0;
-function foe(kind: EnemyKind, x: number, y: number, extra: Partial<Unit> = {}): Unit {
-  const def = ENEMIES[kind];
-  return {
-    id: `e${++enemySeq}`,
-    side: "enemy",
-    kind,
-    x,
-    y,
-    size: def.size,
-    hp: def.hp,
-    maxHp: def.hp,
-    atk: def.atk,
-    move: def.move,
-    armor: 0,
-    shield: 0,
-    mp: 0,
-    acted: false,
-    ult: 0,
-    ultCost: 0,
-    poison: 0,
-    immovable: def.immovable,
-    phase: 1,
-    cycle: 0,
-    ...extra,
-  };
-}
-
-function board(units: Unit[], intents: Intent[] = []): BattleState {
-  return {
-    w: 5,
-    h: 6,
-    turn: 1,
-    turnGoal: 5,
-    phase: "player",
-    units,
-    intents,
-    rng: seedState("teste"),
-    nextId: 100,
-    huntUsed: false,
-    enemyCursor: 0,
-  };
-}
-
-const at = (s: BattleState, id: string): Pos => {
-  const u = byId(s, id)!;
-  return { x: u.x, y: u.y };
-};
-const hp = (s: BattleState, id: string) => byId(s, id)!.hp;
-const skill = (unitId: string, ...picks: Pos[]): Command => ({ type: "skill", unitId, slot: "skill", picks });
-const ult = (unitId: string, ...picks: Pos[]): Command => ({ type: "skill", unitId, slot: "ult", picks });
-
-/** Roda a fase inimiga inteira até o próximo turno do jogador (ou o fim da luta). */
-function enemyPhase(s: BattleState): BattleState {
-  let current = applyCommand(s, { type: "endTurn" }).state;
-  let guard = 0;
-  while (current.phase === "enemy") {
-    current = advanceEnemyPhase(current).state;
-    if (++guard > 50) throw new Error("fase inimiga não termina");
-  }
-  return current;
-}
+import { at, board, enemyPhase, foe, hero, hp, skill, ult } from "./testkit";
 
 // ------------------------------------------------------------------ início
 

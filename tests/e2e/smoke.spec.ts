@@ -76,6 +76,38 @@ test("conta nova: invocar, montar esquadrão e lutar com toque", async ({ page }
     }, plan!.id))
     .toEqual(plan!.from);
 
+  // Mira por arrasto: arma uma habilidade de direção e arrasta do herói para o alvo; soltar dispara.
+  const aim = await page.evaluate(() => {
+    const { battle, core } = window.__constelados!;
+    const state = battle!.useBattle.getState().state!;
+    for (const hero of core!.heroes(state)) {
+      if (core!.skillLogic(hero, "skill")?.aim !== "dir") continue;
+      const target = core!.skillTargets(state, hero.id, "skill")[0];
+      if (target) return { id: hero.id, from: { x: hero.x, y: hero.y }, target };
+    }
+    return null;
+  });
+  expect(aim).not.toBeNull();
+  await page.evaluate((id) => {
+    const { battle } = window.__constelados!;
+    battle!.select(id);
+    battle!.beginSkill("skill");
+  }, aim!.id);
+  const heroAt = await page.evaluate((p) => window.__constelados!.cellToScreen!(p.x, p.y), aim!.from);
+  const aimAt = await page.evaluate((p) => window.__constelados!.cellToScreen!(p.x, p.y), aim!.target);
+  // Em tela baixa, o painel que sai animando cobre a fileira de baixo por um instante: espera o
+  // tabuleiro ficar livre sob o dedo.
+  await expect.poll(() => page.evaluate((p) => document.elementFromPoint(p.x, p.y)?.tagName, heroAt)).toBe("CANVAS");
+  await page.mouse.move(heroAt.x, heroAt.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(heroAt.x + ((aimAt.x - heroAt.x) * i) / 10, heroAt.y + ((aimAt.y - heroAt.y) * i) / 10);
+  await expect.poll(() => page.evaluate(() => window.__constelados!.battle!.useBattle.getState().aim?.target ?? null)).toEqual(aim!.target);
+  await page.screenshot({ path: info.outputPath("mira.png") });
+  await page.mouse.up();
+  await expect
+    .poll(() => page.evaluate((id) => window.__constelados!.battle!.useBattle.getState().state!.units.find((u) => u.id === id)!.acted, aim!.id))
+    .toBe(true);
+
   // Toque: seleciona pelo chip, usa a habilidade se houver alvo e encerra o turno pelo botão.
   await page.getByRole("button", { name: "Encerrar" }).click();
   await expect(page.getByText(/Turno 2/)).toBeVisible({ timeout: 30_000 });

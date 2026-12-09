@@ -1,11 +1,12 @@
+import { ultCostFor } from "../../data/awakenings";
 import type { EncounterDef } from "../../data/encounters";
 import { HEROES, type HeroId } from "../../data/heroes";
 import { seedState, type RngState } from "../rng";
-import type { Pos } from "../types";
+import type { Dir, Pos } from "../types";
 import { damage, makeEnemy, moveAlong, type Ctx } from "./effects";
 import { executeIntent, planEnemies } from "./enemyAi";
-import { alive, byId, enemies, heroes, key, reachable, same } from "./grid";
-import { SKILLS, type SkillLogic } from "./skills";
+import { alive, byId, dirTo, enemies, heroes, key, manhattan, reachable, same } from "./grid";
+import { logicFor, type SkillLogic } from "./skills";
 import type { BattleState, Command, SkillSlot, StepResult, Unit } from "./types";
 
 export const GRID_W = 5;
@@ -24,6 +25,8 @@ export interface HeroSetup {
   maxHp: number;
   atk: number;
   move: number;
+  /** Despertares (0–6): ligam os poderes especiais das ★5/★6. */
+  awakening?: number;
 }
 
 export interface BattleSetup {
@@ -71,11 +74,12 @@ export function createBattle(setup: BattleSetup): StepResult {
       mp: h.move,
       acted: false,
       ult: 0,
-      ultCost: def.ultCost,
+      ultCost: ultCostFor(h.heroId, h.awakening ?? 0),
       poison: 0,
       immovable: false,
       phase: 1,
       cycle: 0,
+      awakening: h.awakening ?? 0,
     });
   });
   for (const e of setup.encounter.enemies) s.units.push(makeEnemy(s, e.kind, e.at));
@@ -88,8 +92,7 @@ export function createBattle(setup: BattleSetup): StepResult {
 // ------------------------------------------------------------------ consultas para a interface
 
 export function skillLogic(u: Unit, slot: SkillSlot): SkillLogic | undefined {
-  const kit = SKILLS[u.kind as HeroId];
-  return slot === "skill" ? kit?.skill : kit?.ult;
+  return logicFor(u, slot);
 }
 
 export function moveOptions(s: BattleState, unitId: string): Map<string, Pos[]> {
@@ -103,6 +106,31 @@ export function skillTargets(s: BattleState, unitId: string, slot: SkillSlot, pi
   if (!u || s.phase !== "player" || u.side !== "hero" || !alive(u) || u.acted) return [];
   if (slot === "ult" && (u.ultCost === 0 || u.ult < u.ultCost)) return [];
   return skillLogic(u, slot)?.targets(s, u, picks) ?? [];
+}
+
+/**
+ * Mira por direção: o alvo válido na direção `dir` a partir do herói (o mais perto, se houver mais
+ * de um), ou `null` se aquela direção não tem alvo.
+ */
+export function aimTarget(s: BattleState, unitId: string, slot: SkillSlot, dir: Dir, picks: Pos[] = []): Pos | null {
+  const u = byId(s, unitId);
+  if (!u) return null;
+  const options = skillTargets(s, unitId, slot, picks).filter((p) => dirTo(u, p) === dir);
+  return options.sort((a, b) => manhattan(a, u) - manhattan(b, u))[0] ?? null;
+}
+
+/** Mira por casa: o alvo válido mais perto de um ponto contínuo do tabuleiro (em casas), até `reach`. */
+export function nearestTarget(options: Pos[], point: { x: number; y: number }, reach = 0.75): Pos | null {
+  let best: Pos | null = null;
+  let bestDistance = reach;
+  for (const p of options) {
+    const distance = Math.hypot(p.x - point.x, p.y - point.y);
+    if (distance <= bestDistance) {
+      best = p;
+      bestDistance = distance;
+    }
+  }
+  return best;
 }
 
 export function canUse(s: BattleState, unitId: string, slot: SkillSlot): boolean {

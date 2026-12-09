@@ -137,7 +137,7 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
   const quality = settingsDoc.quality === "low" || settingsDoc.quality === "high" || settingsDoc.quality === "medium" ? settingsDoc.quality : base.settings.quality;
   const statsDoc = isRecord(doc.stats) ? doc.stats : {};
   const flagsDoc = isRecord(doc.flags) ? doc.flags : {};
-  const run = isRecord(doc.run) && Array.isArray(doc.run.nodes) && Array.isArray(doc.run.party) ? (doc.run as unknown as RunState) : null;
+  const run = isRecord(doc.run) && Array.isArray(doc.run.nodes) && Array.isArray(doc.run.party) ? sanitizeRun(doc.run, roster) : null;
 
   return {
     saveVersion: SAVE_VERSION,
@@ -166,6 +166,17 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
     },
     flags: { firstPullDone: bool(flagsDoc.firstPullDone, false) },
   };
+}
+
+/** Expedições salvas antes dos Despertares especiais não guardavam o nível: vale o da coleção. */
+function sanitizeRun(doc: Doc, roster: SaveData["roster"]): RunState {
+  const run = doc as unknown as RunState;
+  const party = (doc.party as unknown[]).filter(isRecord).map((m) => {
+    const member = m as unknown as RunState["party"][number];
+    const fallback = isHero(member.heroId) ? (roster[member.heroId]?.awakening ?? 0) : 0;
+    return { ...member, awakening: Math.min(MAX_AWAKENING, num(m.awakening, fallback)) };
+  });
+  return { ...run, party };
 }
 
 // ------------------------------------------------------------------ persistência

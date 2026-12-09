@@ -1,7 +1,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
-import { CONSTELLATIONS } from "../data/constellations";
+import { CONSTELLATIONS, starSize } from "../data/constellations";
 import { GEO, glow } from "./toon";
 
 interface Props {
@@ -17,8 +17,12 @@ interface Props {
 
 /** A constelação em 3D: estrelas brilhantes ligadas por linhas finas, num plano de frente para a câmera. */
 export function ConstellationHalo({ constellationId, size = 1, color = "#cfe0ff", progress = 1, position, starScale = 1 }: Props) {
-  const { stars, lines } = CONSTELLATIONS[constellationId]!;
-  const points = useMemo(() => stars.map((s) => new THREE.Vector3((s.x - 0.5) * size, (0.5 - s.y) * size, 0)), [stars, size]);
+  const { stars, lines, width, height } = CONSTELLATIONS[constellationId]!;
+  // Proporção real do céu: centraliza pela largura e altura verdadeiras, sem esticar.
+  const points = useMemo(
+    () => stars.map((s) => new THREE.Vector3((s.x - width / 2) * size, (height / 2 - s.y) * size, 0)),
+    [stars, size, width, height],
+  );
   const segments = useMemo(
     () =>
       lines.map(([a, b]) => {
@@ -44,7 +48,7 @@ export function ConstellationHalo({ constellationId, size = 1, color = "#cfe0ff"
     starRefs.current.forEach((mesh, i) => {
       if (!mesh) return;
       const local = THREE.MathUtils.clamp(starPhase * stars.length - i, 0, 1);
-      const base = { 1: 0.05, 2: 0.036, 3: 0.026 }[stars[i]!.m] * size * starScale;
+      const base = starSize(stars[i]!.mag) * 0.04 * size * starScale;
       mesh.scale.setScalar(base * (local < 1 ? local * 1.6 : 1));
     });
     const linePhase = THREE.MathUtils.clamp(p * 2 - 1, 0, 1);

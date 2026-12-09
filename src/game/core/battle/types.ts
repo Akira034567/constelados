@@ -31,6 +31,10 @@ export interface Unit {
   /** Fase do chefe e alternância das intenções. */
   phase: number;
   cycle: number;
+  /** Despertares do herói (0–6). Ausente em lutas salvas antes dos Despertares especiais: vale 0. */
+  awakening?: number;
+  /** A Supernova do Órion (6º Despertar) já foi usada nesta luta. */
+  novaUsed?: boolean;
 }
 
 export type IntentKind = "strike" | "beam" | "pull" | "umbra" | "corona";
@@ -89,7 +93,13 @@ export type BattleEvent =
   | { t: "taunt"; id: string; by: string }
   | { t: "spawn"; id: string }
   | { t: "bossPhase"; id: string }
-  | { t: "rotate"; center: Pos }
+  /** `turns`: quartos de volta no sentido horário (3 = anti-horário). */
+  | { t: "rotate"; center: Pos; turns: 1 | 2 | 3 }
+  /** Um poder de Despertar disparou (o rótulo vem de `awakeningLabel`). */
+  | { t: "awaken"; id: string; level: number }
+  /** O inimigo perdeu a intenção deste turno. */
+  | { t: "stun"; id: string }
+  | { t: "supernova"; id: string; hp: number }
   | { t: "intent"; id: string }
   | { t: "phase"; phase: BattlePhase; turn: number };
 

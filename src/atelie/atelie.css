@@ -1,0 +1,662 @@
+@import "@fontsource/im-fell-english-sc";
+@import "@fontsource/cormorant-garamond/400.css";
+@import "@fontsource/cormorant-garamond/600.css";
+@import "@fontsource/cormorant-garamond/400-italic.css";
+@import "@fontsource/cinzel-decorative/400.css";
+@import "@fontsource/cinzel-decorative/700.css";
+@import "@fontsource/marcellus";
+@import "@fontsource-variable/fraunces";
+@import "@fontsource-variable/nunito";
+
+html,
+body {
+  margin: 0;
+  background: #05070f;
+  color: #e8e6f2;
+  font-family: "Nunito Variable", system-ui, sans-serif;
+}
+
+.art {
+  display: block;
+  width: 600px;
+  height: 900px;
+}
+
+/* ------------------------------------------------------------------ página */
+
+.atelie {
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 28px 20px 60px;
+}
+
+.atelie-head h1 {
+  margin: 0 0 8px;
+  font-family: "Fraunces Variable", serif;
+  font-weight: 600;
+  font-size: 30px;
+  letter-spacing: 0.01em;
+}
+
+.atelie-head p {
+  max-width: 900px;
+  margin: 0 0 12px;
+  color: #b8b6cc;
+  line-height: 1.55;
+}
+
+.atelie-head b {
+  color: #ffe6a6;
+}
+
+.toggle {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #151a30;
+  color: #d8d6ea;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.atelie-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 26px;
+  margin-top: 22px;
+}
+
+@media (max-width: 1100px) {
+  .atelie-grid {
+    grid-template-columns: 1fr;
+    max-width: 560px;
+  }
+}
+
+.col h2 {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 0;
+  font-family: "Fraunces Variable", serif;
+  font-weight: 600;
+  font-size: 22px;
+}
+
+.letter {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 50%;
+  background: #ffe6a6;
+  color: #12131f;
+  font-size: 16px;
+}
+
+.refs {
+  margin: 6px 0 4px;
+  color: #8f8daa;
+  font-size: 13px;
+  font-style: italic;
+}
+
+.pitch {
+  min-height: 96px;
+  margin: 0 0 12px;
+  color: #c9c7dc;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.frame {
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: 0 18px 50px rgb(0 0 0 / 0.55);
+}
+
+.big {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 3;
+}
+
+.extras {
+  display: grid;
+  grid-template-columns: 0.9fr 1fr;
+  gap: 14px;
+  align-items: start;
+  margin-top: 16px;
+}
+
+/* ------------------------------------------------------------------ cartas */
+
+.card {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 2 / 3.05;
+}
+
+.card-art {
+  position: absolute;
+  inset: 0;
+}
+
+.card-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.card-plate {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 8px 6px 9px;
+  text-align: center;
+}
+
+.card-name {
+  font-size: 19px;
+  line-height: 1.05;
+}
+
+.card-title {
+  margin-top: 1px;
+  font-size: 12px;
+}
+
+.card-stars {
+  margin-top: 3px;
+  font-size: 13px;
+  letter-spacing: 2px;
+}
+
+/* A: pergaminho, filete duplo a nanquim, ouro. */
+.card-atlas {
+  border: 3px solid #2a1a12;
+  border-radius: 4px;
+  background: #efe2c2;
+  box-shadow:
+    inset 0 0 0 5px #efe2c2,
+    inset 0 0 0 6.5px #2a1a12,
+    0 10px 26px rgb(0 0 0 / 0.5);
+}
+
+.card-atlas .card-art {
+  inset: 9px 9px 74px;
+  border: 1.5px solid #2a1a12;
+}
+
+.card-atlas .card-plate {
+  height: 66px;
+  background: linear-gradient(#efe2c2, #e4d1a6);
+  color: #2a1a12;
+}
+
+.card-atlas .card-name {
+  font-family: "IM Fell English SC", serif;
+  font-size: 22px;
+}
+
+.card-atlas .card-title {
+  font-family: "Cormorant Garamond", serif;
+  font-style: italic;
+  font-size: 14px;
+}
+
+.card-atlas .card-stars {
+  color: #c9952c;
+  text-shadow: 0 0 0.6px #2a1a12, 0 0 0.6px #2a1a12;
+}
+
+/* B: moldura de chumbo e pedra, arco gótico, placa escura com letreiro. */
+.card-vitral {
+  border-radius: 8px;
+  background: #19151f;
+  box-shadow:
+    inset 0 0 0 3px #3a3245,
+    0 10px 26px rgb(0 0 0 / 0.6);
+}
+
+.card-vitral .card-art {
+  inset: 10px 10px 76px;
+  overflow: hidden;
+  border: 4px solid #0d0b12;
+  border-radius: 50% 50% 4px 4px / 22% 22% 4px 4px;
+}
+
+.card-vitral .card-plate {
+  height: 68px;
+  color: #ffe9a8;
+}
+
+.card-vitral .card-name {
+  font-family: "Cinzel Decorative", serif;
+  font-weight: 700;
+  font-size: 17px;
+  text-shadow: 0 0 10px rgb(255 200 90 / 0.55);
+}
+
+.card-vitral .card-title {
+  font-family: "Marcellus", serif;
+  color: #c9bde6;
+}
+
+.card-vitral .card-stars {
+  color: #ffd25c;
+  text-shadow: 0 0 6px rgb(255 190 60 / 0.9);
+}
+
+/* C: folhas sobrepostas, cantos arredondados, etiqueta recortada. */
+.card-papel {
+  border-radius: 14px;
+  background: #22336f;
+  box-shadow:
+    0 0 0 6px #f3e9d4,
+    6px 8px 0 6px #c9b994,
+    0 16px 30px 6px rgb(0 0 0 / 0.45);
+}
+
+.card-papel .card-art {
+  inset: 0 0 64px;
+}
+
+.card-papel .card-plate {
+  height: 60px;
+  border-radius: 0 0 14px 14px;
+  background: #f3e9d4;
+  color: #3a2350;
+  box-shadow: 0 -5px 10px rgb(0 0 0 / 0.25);
+}
+
+.card-papel .card-name {
+  font-family: "Fraunces Variable", serif;
+  font-weight: 700;
+  font-size: 20px;
+}
+
+.card-papel .card-title {
+  font-family: "Nunito Variable", sans-serif;
+  font-weight: 600;
+  color: #6e57bd;
+}
+
+.card-papel .card-stars {
+  color: #f0b93e;
+}
+
+/* ------------------------------------------------------------------ amostras de UI */
+
+.ui {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 14px;
+}
+
+.ui-head {
+  font-size: 20px;
+}
+
+.ui-chip {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  align-self: flex-start;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+.ui-gem {
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+}
+
+.ui-skill {
+  padding: 9px 10px;
+}
+
+.ui-skill-name {
+  font-size: 15px;
+}
+
+.ui-skill-desc {
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.ui-btn {
+  padding: 11px 12px;
+  border: 0;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+/* A */
+.ui-atlas {
+  border: 2px solid #c9952c;
+  border-radius: 6px;
+  background: radial-gradient(circle at 70% 0%, #232a5c, #0f1330 70%);
+  box-shadow: inset 0 0 0 4px #0f1330, inset 0 0 0 5px #c9952c80;
+  color: #f1e4c4;
+}
+
+.ui-atlas .ui-head {
+  font-family: "IM Fell English SC", serif;
+  font-size: 23px;
+  color: #ffe6a6;
+  border-bottom: 1px solid #c9952c80;
+  padding-bottom: 4px;
+}
+
+.ui-atlas .ui-chip {
+  border: 1px solid #c9952c;
+  border-radius: 2px;
+  font-family: "Cormorant Garamond", serif;
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.ui-atlas .ui-gem {
+  background: linear-gradient(135deg, #fff1b4, #c9952c);
+}
+
+.ui-atlas .ui-skill {
+  border-radius: 3px;
+  background: #efe2c2;
+  color: #2a1a12;
+  box-shadow: inset 0 0 0 1px #2a1a12, inset 0 0 0 3px #efe2c2, inset 0 0 0 4px #2a1a1260;
+}
+
+.ui-atlas .ui-skill-name {
+  font-family: "IM Fell English SC", serif;
+  font-size: 17px;
+}
+
+.ui-atlas .ui-skill-desc {
+  font-family: "Cormorant Garamond", serif;
+  font-size: 15px;
+}
+
+.ui-atlas .ui-btn {
+  font-family: "IM Fell English SC", serif;
+  font-size: 19px;
+}
+
+.ui-atlas .ui-primary {
+  background: linear-gradient(#f3d27a, #c9952c 60%, #9a6a1c);
+  color: #2a1a12;
+  box-shadow: inset 0 0 0 1.5px #2a1a12, inset 0 0 0 3.5px #f3d27a, inset 0 0 0 4.5px #2a1a12, 0 3px 0 #5a3a10;
+}
+
+.ui-atlas .ui-secondary {
+  background: transparent;
+  color: #ffe6a6;
+  box-shadow: inset 0 0 0 1.5px #c9952c;
+}
+
+/* B */
+.ui-vitral {
+  border-radius: 10px 10px 6px 6px;
+  background: #15121b;
+  box-shadow: inset 0 0 0 3px #2a2433;
+  color: #ece6ff;
+}
+
+.ui-vitral .ui-head {
+  margin: -14px -14px 2px;
+  padding: 12px 14px 10px;
+  border-radius: 10px 10px 0 0;
+  background: linear-gradient(90deg, #1b46a8, #3a2a9a 50%, #a8123a);
+  box-shadow: inset 0 -4px 0 #0d0b12;
+  font-family: "Cinzel Decorative", serif;
+  font-weight: 700;
+  font-size: 18px;
+  text-shadow: 0 0 8px rgb(255 230 160 / 0.7);
+}
+
+.ui-vitral .ui-chip {
+  border-radius: 999px;
+  background: #0d0b12;
+  box-shadow: inset 0 0 0 2px #3a3245;
+  font-family: "Marcellus", serif;
+}
+
+.ui-vitral .ui-gem {
+  border-radius: 2px;
+  background: radial-gradient(circle at 30% 30%, #fff, #59c6ff 50%, #13306f);
+  box-shadow: 0 0 8px #59c6ff;
+}
+
+.ui-vitral .ui-skill {
+  border-radius: 4px;
+  background: linear-gradient(135deg, #2b1458, #4d23a0);
+  box-shadow: inset 0 0 0 3px #0d0b12;
+}
+
+.ui-vitral .ui-skill-name {
+  font-family: "Cinzel Decorative", serif;
+  font-weight: 700;
+  color: #ffe27a;
+}
+
+.ui-vitral .ui-skill-desc {
+  font-family: "Marcellus", serif;
+  color: #d9cff5;
+}
+
+.ui-vitral .ui-btn {
+  border-radius: 4px;
+  font-family: "Cinzel Decorative", serif;
+  font-weight: 700;
+}
+
+.ui-vitral .ui-primary {
+  background: linear-gradient(#ffe27a, #f2b530 55%, #c47a12);
+  color: #2a1406;
+  box-shadow: inset 0 0 0 3px #0d0b12, 0 0 18px rgb(242 181 48 / 0.55);
+}
+
+.ui-vitral .ui-secondary {
+  background: linear-gradient(#2456c0, #0d2a6b);
+  color: #e6efff;
+  box-shadow: inset 0 0 0 3px #0d0b12, 0 0 12px rgb(36 86 192 / 0.5);
+}
+
+/* C */
+.ui-papel {
+  border-radius: 16px;
+  background: #22336f;
+  box-shadow:
+    0 0 0 5px #2e4589,
+    5px 7px 0 5px #121a40,
+    0 14px 24px 5px rgb(0 0 0 / 0.35);
+  color: #f3e9d4;
+}
+
+.ui-papel .ui-head {
+  font-family: "Fraunces Variable", serif;
+  font-weight: 700;
+  font-size: 22px;
+}
+
+.ui-papel .ui-chip {
+  border-radius: 999px;
+  background: #f3e9d4;
+  color: #3a2350;
+  font-weight: 700;
+  box-shadow: 2px 3px 0 #121a40;
+}
+
+.ui-papel .ui-gem {
+  border-radius: 3px;
+  background: #f0b93e;
+}
+
+.ui-papel .ui-skill {
+  border-radius: 12px;
+  background: #8a72d4;
+  box-shadow: 3px 4px 0 #3a2a7a;
+}
+
+.ui-papel .ui-skill-name {
+  font-family: "Fraunces Variable", serif;
+  font-weight: 700;
+}
+
+.ui-papel .ui-skill-desc {
+  color: #f6f0ff;
+}
+
+.ui-papel .ui-btn {
+  border-radius: 14px;
+  font-family: "Fraunces Variable", serif;
+  font-weight: 700;
+  font-size: 17px;
+}
+
+.ui-papel .ui-primary {
+  background: #f0b93e;
+  color: #3a2350;
+  box-shadow: 4px 5px 0 #a8722a;
+}
+
+.ui-papel .ui-secondary {
+  background: #f3e9d4;
+  color: #3a2350;
+  box-shadow: 4px 5px 0 #121a40;
+}
+
+/* ------------------------------------------------------------------ 3D */
+
+.atelie-grid.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 1100px) {
+  .atelie-grid.two {
+    grid-template-columns: 1fr;
+  }
+}
+
+.controls3d {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.controls3d button {
+  padding: 7px 14px;
+  border: 1px solid #2a3157;
+  border-radius: 999px;
+  background: #121730;
+  color: #d8d6ea;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.controls3d button.on {
+  border-color: #f0c35a;
+  background: #2a2340;
+  color: #ffe6a6;
+}
+
+.controls3d .sep {
+  width: 1px;
+  height: 22px;
+  margin: 0 6px;
+  background: #2a3157;
+}
+
+.stage3d {
+  position: relative;
+  height: min(78vh, 820px);
+  overflow: hidden;
+  border-radius: 14px;
+}
+
+.stage3d.solo {
+  width: 100vw;
+  height: 100vh;
+  border-radius: 0;
+}
+
+/* Pergaminho do atlas: fundo em CSS, o canvas é transparente por cima. */
+.stage3d-atlas {
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(255, 248, 228, 0.9), rgba(236, 219, 178, 0.4) 55%, rgba(150, 108, 58, 0.55) 100%),
+    radial-gradient(circle at 18% 22%, rgba(140, 92, 40, 0.14) 0 6%, transparent 7%),
+    radial-gradient(circle at 82% 74%, rgba(140, 92, 40, 0.12) 0 5%, transparent 6%),
+    #e8d6ab;
+  box-shadow: inset 0 0 60px rgba(90, 58, 20, 0.45);
+}
+
+.stage3d-natural {
+  background:
+    radial-gradient(ellipse at 50% 38%, #34318a 0%, #1a1a52 42%, #0a0a24 78%, #05050f 100%);
+}
+
+.stage3d-vitral {
+  background: #07060f;
+}
+
+.star-label {
+  font-family: "Cormorant Garamond", serif;
+  font-style: italic;
+  font-size: 15px;
+  color: #3a2410;
+  white-space: nowrap;
+}
+
+/* Estatueta: fundo violeta liso como o da referência. */
+.stage3d-figurine {
+  background: radial-gradient(ellipse at 50% 42%, #8a74c4 0%, #6a55a6 45%, #463774 100%);
+}
+
+.ref-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #5d4d8f;
+}
+
+.ref-image img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+/* Ficha do herói ao lado do 3D (heróis sem imagem de referência). */
+.hero-sheet {
+  height: min(78vh, 820px);
+  overflow: auto;
+  padding: 22px 26px;
+  border-radius: 14px;
+  background: #121730;
+  color: #d8d6ea;
+  line-height: 1.55;
+}
+
+.hero-sheet .stars {
+  margin: 0 0 10px;
+  color: #f0c35a;
+  letter-spacing: 3px;
+}
+
+.hero-sheet h3 {
+  margin: 18px 0 4px;
+  color: #ffe6a6;
+  font-size: 15px;
+}
+
+.hero-sheet p {
+  margin: 0;
+}

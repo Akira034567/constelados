@@ -1,5 +1,5 @@
 import { useFrame } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { maxRarity, SHOOT_MS, useSummon } from "../../store/summon";
 import type { Rarity } from "../core/types";
@@ -7,6 +7,7 @@ import { CURRENT_BANNER } from "../data/banners";
 import { useCameraRig } from "./cameraRig";
 import { ConstellationHalo } from "./ConstellationHalo";
 import { Figurine } from "./Figurine";
+import { prewarmHeroes } from "./heroModels";
 import { GEO, glow, toon } from "./toon";
 
 /** Feixe de luz da revelação: cilindro aberto, mais largo embaixo, somado ao fundo. */
@@ -197,6 +198,9 @@ function Featured() {
 
 export function SummonScene() {
   const phase = useSummon((s) => s.phase);
+  const results = useSummon((s) => s.results);
+  // Enquanto as estrelas cadentes caem, os heróis sorteados já vão sendo montados.
+  useEffect(() => prewarmHeroes(results.map((r) => r.heroId)), [results]);
   useCameraRig({ target: [0, 1.25, 0], fitWidth: 3.4, elevation: 6 });
   return (
     <group>

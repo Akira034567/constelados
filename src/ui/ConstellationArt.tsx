@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { CONSTELLATIONS } from "../game/data/constellations";
+import { CONSTELLATIONS, starColor, starSize } from "../game/data/constellations";
 import { HEROES, type HeroId } from "../game/data/heroes";
 import { RARITY_COLOR } from "./bits";
 
@@ -12,19 +12,23 @@ interface Props {
   className?: string;
 }
 
-/** A constelação do herói em SVG: arte das cartas da coleção e do resumo do gacha. */
+/**
+ * A constelação do herói em SVG, com posições, brilho e cor reais. A proporção é a do céu: o desenho
+ * fica centrado num quadro quadrado, sem esticar.
+ */
 export function ConstellationArt({ heroId, dim = false, lit = 0, className = "" }: Props) {
   const id = useId();
   const def = HEROES[heroId];
-  const { stars, lines } = CONSTELLATIONS[heroId]!;
+  const { stars, lines, width, height } = CONSTELLATIONS[heroId]!;
   const color = dim ? "#3b4370" : RARITY_COLOR[def.rarity];
-  const litOrder = stars
-    .map((star, i) => ({ i, m: star.m }))
-    .sort((a, b) => a.m - b.m)
-    .slice(0, lit)
-    .map((entry) => entry.i);
   const pad = 14;
-  const px = (v: number) => pad + v * (100 - pad * 2);
+  const scale = 100 - pad * 2;
+  const ox = pad + ((1 - width) * scale) / 2;
+  const oy = pad + ((1 - height) * scale) / 2;
+  const px = (v: number) => ox + v * scale;
+  const py = (v: number) => oy + v * scale;
+  // Estrelas muitas (Órion tem 23): o raio acompanha a densidade.
+  const density = Math.min(1, Math.sqrt(8 / stars.length));
 
   return (
     <svg viewBox="0 0 100 100" className={className} aria-hidden="true">
@@ -34,7 +38,7 @@ export function ConstellationArt({ heroId, dim = false, lit = 0, className = "" 
           <stop offset="1" stopColor="#070b1f" stopOpacity="1" />
         </radialGradient>
         <filter id={`${id}-glow`} x="-50%" y="-50%" width="200%" height="200%">
-          <feGaussianBlur stdDeviation="1.6" result="blur" />
+          <feGaussianBlur stdDeviation="1.4" result="blur" />
           <feMerge>
             <feMergeNode in="blur" />
             <feMergeNode in="SourceGraphic" />
@@ -42,19 +46,19 @@ export function ConstellationArt({ heroId, dim = false, lit = 0, className = "" 
         </filter>
       </defs>
       <rect width="100" height="100" fill={`url(#${id}-bg)`} />
-      <g stroke={color} strokeOpacity={dim ? 0.5 : 0.7} strokeWidth="1.1" strokeLinecap="round" filter={dim ? undefined : `url(#${id}-glow)`}>
+      <g stroke={color} strokeOpacity={dim ? 0.5 : 0.7} strokeWidth="0.9" strokeLinecap="round" filter={dim ? undefined : `url(#${id}-glow)`}>
         {lines.map(([a, b], i) => (
-          <line key={i} x1={px(stars[a]!.x)} y1={px(stars[a]!.y)} x2={px(stars[b]!.x)} y2={px(stars[b]!.y)} />
+          <line key={i} x1={px(stars[a]!.x)} y1={py(stars[a]!.y)} x2={px(stars[b]!.x)} y2={py(stars[b]!.y)} />
         ))}
       </g>
       <g filter={dim ? undefined : `url(#${id}-glow)`}>
         {stars.map((star, i) => (
           <circle
-            key={i}
+            key={star.hip}
             cx={px(star.x)}
-            cy={px(star.y)}
-            r={{ 1: 3, 2: 2.2, 3: 1.6 }[star.m]}
-            fill={litOrder.includes(i) ? "#fff3c4" : dim ? "#4a5385" : "#eef1ff"}
+            cy={py(star.y)}
+            r={starSize(star.mag) * 2.6 * density + 0.4}
+            fill={i < lit ? "#fff3c4" : dim ? "#4a5385" : starColor(star.bv)}
           />
         ))}
       </g>

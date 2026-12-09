@@ -3,6 +3,7 @@ import { useRef } from "react";
 import { useNav } from "../app/nav";
 import { heroSpin } from "../game/render/heroSpin";
 import { CLASS_LABEL, FAMILY_LABEL, HEROES, heroStats, MAGNITUDE, MAX_AWAKENING, RARITY_LABEL, type AbilityText } from "../game/data/heroes";
+import { AWAKENINGS, statText, ultCostFor } from "../game/data/awakenings";
 import { CURRENT_BANNER } from "../game/data/banners";
 import { useMeta } from "../store/meta";
 import { CLASS_ICON, RARITY_COLOR, Stars } from "../ui/bits";
@@ -99,7 +100,7 @@ export function HeroDetail() {
         <div className="mt-3 space-y-2">
           <Ability kind="Habilidade" ability={def.skill} />
           {def.passive && <Ability kind="Passiva" ability={def.passive} />}
-          {def.ult && <Ability kind={`Ultimate · ${def.ultCost} cargas`} ability={def.ult} />}
+          {def.ult && <Ability kind={`Ultimate · ${ultCostFor(heroId, awakening)} cargas`} ability={def.ult} />}
         </div>
 
         <div className="mt-4">
@@ -117,7 +118,30 @@ export function HeroDetail() {
               />
             ))}
           </div>
-          <p className="mt-1.5 text-xs text-dim">Cada duplicata acende uma estrela: +1 HP; o 3º e o 6º dão +1 de ataque.</p>
+          <p className="mt-1.5 text-xs text-dim">
+            Cada duplicata acende uma estrela: +1 HP; o 3º e o 6º dão +1 de ataque.
+            {AWAKENINGS[heroId][0]!.special && " Nesta constelação, cada estrela também é um poder."}
+          </p>
+          {AWAKENINGS[heroId][0]!.special && (
+            <ol className="mt-2 space-y-1.5">
+              {AWAKENINGS[heroId].map((node) => {
+                const lit = node.level <= awakening;
+                return (
+                  <li key={node.level} className={`rounded-2xl p-2.5 ${lit ? "bg-gold/10 ring-1 ring-gold/40" : "bg-ink-950/45"}`}>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className={`font-bold ${lit ? "text-gold-soft" : "text-star/70"}`}>
+                        {node.level}. {node.name}
+                      </span>
+                      <span className="text-[10px] font-bold tracking-widest text-dim uppercase">{node.star ?? "a coroa inteira"}</span>
+                    </div>
+                    <p className={`mt-0.5 text-xs leading-snug ${lit ? "text-star/85" : "text-dim"}`}>
+                      {node.desc} <span className="opacity-70">({statText(node.level)})</span>
+                    </p>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
         </div>
 
         <p className="mt-4 mb-2 text-sm leading-relaxed text-star/80 italic">“{def.lore}”</p>

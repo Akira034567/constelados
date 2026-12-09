@@ -69,6 +69,18 @@ export function dirToward(from: Pos, to: Pos): Dir {
 }
 
 /**
+ * Direção apontada por um arrasto que sai de `from` até um ponto contínuo (em casas). Dentro da zona
+ * morta (perto demais do herói) não aponta nada: é assim que se desiste de um tiro.
+ */
+export function snapDir(from: Pos, point: { x: number; y: number }, deadZone = 0.35): Dir | null {
+  const dx = point.x - from.x;
+  const dy = point.y - from.y;
+  if (Math.hypot(dx, dy) < deadZone) return null;
+  if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 1 : 3;
+  return dy > 0 ? 2 : 0;
+}
+
+/**
  * Casas alcançáveis andando até `range` passos ortogonais. Atravessa aliados, nunca para em casa
  * ocupada, e não atravessa inimigos. Devolve o caminho até cada destino.
  */

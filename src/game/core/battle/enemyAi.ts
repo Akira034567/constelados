@@ -1,12 +1,17 @@
 import { Rng } from "../rng";
 import { DIRS, DOWN, type Pos } from "../types";
-import { damage, moveAlong, push, teleport, type Ctx } from "./effects";
+import { aw, damage, moveAlong, push, teleport, type Ctx } from "./effects";
 import { add, alive, cells, enemies, heroes, line, manhattan, neighbors, opposite, unitAt, unitsOn, reachable } from "./grid";
 import type { BattleState, Intent, IntentKind, Unit } from "./types";
 
-/** Dano que a intenção vai causar agora (o veneno do Escorpião tira 1). */
-export function intentDamage(u: Unit): number {
-  return Math.max(1, u.atk - (u.poison > 0 ? 1 : 0));
+/** Peçonha: quanto o veneno tira do ataque inimigo (Girtab, 3º Despertar do Escorpião: 2). */
+export function venomWeaken(s: BattleState): number {
+  return s.units.some((h) => h.side === "hero" && h.kind === "escorpiao" && aw(h, 3)) ? 2 : 1;
+}
+
+/** Dano que a intenção vai causar agora (o veneno do Escorpião enfraquece). */
+export function intentDamage(s: BattleState, u: Unit): number {
+  return Math.max(1, u.atk - (u.poison > 0 ? venomWeaken(s) : 0));
 }
 
 /** Casas que a intenção atinge a partir da posição ATUAL da unidade. */
@@ -39,8 +44,8 @@ function cellsFor(s: BattleState, u: Unit, kind: IntentKind, dir: Intent["dir"])
 // ------------------------------------------------------------------ execução
 
 export function executeIntent(ctx: Ctx, u: Unit, intent: Intent): void {
-  const dmg = intentDamage(u);
   const s = ctx.s;
+  const dmg = intentDamage(s, u);
   switch (intent.kind) {
     case "strike": {
       const [p] = cellsFor(s, u, "strike", intent.dir);
@@ -92,7 +97,7 @@ export function executeIntent(ctx: Ctx, u: Unit, intent: Intent): void {
 
 /** Nota de uma intenção vista de onde a unidade está agora. */
 function score(s: BattleState, u: Unit, kind: IntentKind, dir: Intent["dir"]): number {
-  const dmg = intentDamage(u);
+  const dmg = intentDamage(s, u);
   let total = 0;
   const area = cellsFor(s, u, kind, dir);
   const hit = kind === "pull" ? unitsOn(s, neighbors(s, u)) : unitsOn(s, area);

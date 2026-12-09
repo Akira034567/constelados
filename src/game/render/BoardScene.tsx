@@ -3,11 +3,13 @@ import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import {
+  byId,
   intentCells,
   intentDamage,
   key,
   moveOptions,
   same,
+  skillLogic,
   skillTargets,
   unitAt,
   type BattleEvent,
@@ -16,10 +18,25 @@ import {
 } from "../core/battle";
 import type { Pos } from "../core/types";
 import { DIR_VEC } from "../core/types";
+import { awakeningLabel } from "../data/awakenings";
 import type { EnemyKind } from "../data/enemies";
 import type { HeroId } from "../data/heroes";
-import { dragPointer, setDrag, tapCell, inspect, moveSelected, select, useBattle, type FxItem } from "../../store/battle";
+import {
+  cancelAim,
+  dragPointer,
+  endAim,
+  inspect,
+  moveSelected,
+  select,
+  setDrag,
+  startAim,
+  tapCell,
+  updateAim,
+  useBattle,
+  type FxItem,
+} from "../../store/battle";
 import { haptic } from "../../ui/feedback";
+import { boardBridge, isOverHud } from "./boardBridge";
 import { EnemyFigure } from "./EnemyFigure";
 import { Figurine } from "./Figurine";
 import { useReducedMotion } from "./quality";
@@ -30,6 +47,8 @@ const H = 6;
 /** Centro da casa no mundo. Unidades 2×2 ficam no centro da pegada. */
 export const toWorld = (x: number, y: number, size = 1) => new THREE.Vector3(x + (size - 1) / 2 - (W - 1) / 2, 0, y + (size - 1) / 2 - (H - 1) / 2);
 const toCell = (p: THREE.Vector3): Pos => ({ x: Math.round(p.x + (W - 1) / 2), y: Math.round(p.z + (H - 1) / 2) });
+/** Ponto do mundo em casas, sem arredondar (a mira usa a posição exata do dedo). */
+const toBoard = (p: { x: number; z: number }) => ({ x: p.x + (W - 1) / 2, y: p.z + (H - 1) / 2 });
 const inBoard = (p: Pos) => p.x >= 0 && p.y >= 0 && p.x < W && p.y < H;
 
 /** Quanto a peça arrastada sobe na tela em relação ao dedo (em casas). */
@@ -125,6 +144,7 @@ function Highlights() {
   const picks = useBattle((s) => s.picks);
   const hovered = useBattle((s) => s.hovered);
   const dragId = useBattle((s) => s.dragId);
+  const aimTarget = useBattle((s) => s.aim?.target ?? null);
   if (!state) return null;
 
   const overlays: { cell: Pos; tone: Tone; lift: number }[] = [];
@@ -145,6 +165,7 @@ function Highlights() {
       const base = mode === "confirm" ? picks.slice(0, -1) : picks;
       for (const cell of skillTargets(state, selected.id, slot, base)) overlays.push({ cell, tone: "target", lift: 0.008 });
       for (const cell of picks) overlays.push({ cell, tone: "pick", lift: 0.012 });
+      if (aimTarget) overlays.push({ cell: aimTarget, tone: "pick", lift: 0.012 });
     }
     overlays.push({ cell: selected, tone: "select", lift: 0.01 });
   }
@@ -156,8 +177,160 @@ function Highlights() {
         <Overlay key={i} cell={o.cell} tone={o.tone} lift={o.lift} />
       ))}
       <IntentArrows state={state} />
+      <PreviewTrails />
+      <AimIndicator />
     </group>
   );
+}
+
+// ------------------------------------------------------------------ mira e prévia
+
+const TRAIL_Y = 0.07;
+const overlayCache = new Map<string, THREE.MeshBasicMaterial>();
+/** Brilho desenhado por cima das peças: a mira não pode sumir atrás de uma miniatura. */
+function overlay(color: string, intensity = 1.7): THREE.MeshBasicMaterial {
+  const id = `${color}:${intensity}`;
+  let material = overlayCache.get(id);
+  if (!material) {
+    material = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).multiplyScalar(intensity),
+      toneMapped: false,
+      depthTest: false,
+      depthWrite: false,
+      transparent: true,
+      opacity: 0.92,
+    });
+    overlayCache.set(id, material);
+  }
+  return material;
+}
+const world = (p: Pos) => toWorld(p.x, p.y).setY(TRAIL_Y);
+
+/** Faixa reta deitada no tabuleiro entre dois pontos. */
+function Segment({ from, to, color, width = 0.06 }: { from: THREE.Vector3; to: THREE.Vector3; color: string; width?: number }) {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const length = Math.hypot(dx, dz);
+  if (length < 0.01) return null;
+  return (
+    <mesh
+      geometry={GEO.box}
+      material={overlay(color, 1.6)}
+      renderOrder={20}
+      position={[(from.x + to.x) / 2, TRAIL_Y, (from.z + to.z) / 2]}
+      rotation={[0, Math.atan2(dx, dz), 0]}
+      scale={[width, 0.015, length]}
+    />
+  );
+}
+
+/** Ponta de seta em `at`, apontando no ângulo dado (0 = para baixo na tela). */
+function Tip({ at, angle, color, size = 0.2 }: { at: THREE.Vector3; angle: number; color: string; size?: number }) {
+  return (
+    <group position={[at.x, TRAIL_Y, at.z]} rotation={[0, angle, 0]}>
+      <mesh geometry={GEO.cone} material={overlay(color, 1.9)} renderOrder={21} rotation={[Math.PI / 2, 0, 0]} scale={[size * 0.6, size, size * 0.25]} />
+    </group>
+  );
+}
+
+function Arrow({ from, to, color, width, size }: { from: THREE.Vector3; to: THREE.Vector3; color: string; width?: number; size?: number }) {
+  const angle = Math.atan2(to.x - from.x, to.z - from.z);
+  const tipSize = size ?? 0.2;
+  // A haste para antes da ponta, para a ponta ficar nítida.
+  const shaftEnd = to.clone().sub(new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle)).multiplyScalar(tipSize * 0.5));
+  return (
+    <>
+      <Segment from={from} to={shaftEnd} color={color} width={width} />
+      <Tip at={to} angle={angle} color={color} size={tipSize} />
+    </>
+  );
+}
+
+const AIM_OK = "#f5c04a";
+const AIM_NONE = "#ff4f7a";
+
+/** A seta que sai do herói enquanto o jogador arrasta a mira. */
+function AimIndicator() {
+  const aim = useBattle((s) => s.aim);
+  const state = useBattle((s) => s.state);
+  const selectedId = useBattle((s) => s.selectedId);
+  const slot = useBattle((s) => s.slot);
+  const unit = state && selectedId ? byId(state, selectedId) : undefined;
+  if (!aim || !unit) return null;
+  const byDir = skillLogic(unit, slot)?.aim === "dir";
+  const from = world(aim.from);
+  const color = aim.target ? AIM_OK : AIM_NONE;
+
+  if (byDir && aim.dir === null) {
+    // Na zona morta: soltar aqui desiste do tiro.
+    return (
+      <mesh geometry={GEO.torus} material={overlay("#9aa7ff", 1.2)} renderOrder={20} position={[from.x, TRAIL_Y, from.z]} rotation={[-Math.PI / 2, 0, 0]} scale={[0.46, 0.46, 0.3]} />
+    );
+  }
+  let end: THREE.Vector3;
+  if (aim.target) end = world(aim.target);
+  else if (byDir) {
+    const d = DIR_VEC[aim.dir!];
+    end = from.clone().add(new THREE.Vector3(d.x * 1.15, 0, d.y * 1.15));
+  } else end = new THREE.Vector3(aim.point.x - (W - 1) / 2, TRAIL_Y, aim.point.y - (H - 1) / 2);
+  const start = from.clone().lerp(end, Math.min(0.45, 0.32 / Math.max(0.01, from.distanceTo(end))));
+  return (
+    <group>
+      <Arrow from={start} to={end} color={color} width={0.09} size={0.26} />
+      {aim.target && (
+        <mesh geometry={GEO.torus} material={overlay(color, 1.8)} renderOrder={20} position={[end.x, TRAIL_Y, end.z]} rotation={[-Math.PI / 2, 0, 0]} scale={[0.4, 0.4, 0.4]} />
+      )}
+      {!aim.target && (
+        <Html position={[end.x, 0.5, end.z]} center zIndexRange={[30, 20]} style={{ pointerEvents: "none" }}>
+          <span className="block rounded-full bg-danger/90 px-2 py-0.5 text-[11px] font-extrabold whitespace-nowrap text-white shadow-lg">sem alvo</span>
+        </Html>
+      )}
+    </group>
+  );
+}
+
+/** O que a prévia vai fazer: rastro da investida, feixes, empurrões, colisões e giros. */
+function PreviewTrails() {
+  const preview = useBattle((s) => s.preview);
+  if (!preview) return null;
+  const parts: React.ReactNode[] = [];
+  preview.events.forEach((e, i) => {
+    switch (e.t) {
+      case "move":
+        for (let k = 1; k < e.path.length; k++) parts.push(<Segment key={`${i}m${k}`} from={world(e.path[k - 1]!)} to={world(e.path[k]!)} color="#67e8f9" width={0.07} />);
+        break;
+      case "beam":
+        parts.push(<Segment key={`${i}b`} from={world(e.from)} to={world(e.to)} color={e.style === "dark" ? "#ff4fd8" : "#fff3c4"} width={0.05} />);
+        break;
+      case "push":
+        parts.push(<Arrow key={`${i}p`} from={world(e.from)} to={world(e.to)} color="#fff3c4" width={0.07} />);
+        break;
+      case "teleport":
+        parts.push(<Arrow key={`${i}t`} from={world(e.from)} to={world(e.to)} color="#c4b5fd" width={0.05} size={0.18} />);
+        break;
+      case "bump": {
+        // Colisão: seta curta vermelha batendo na direção do empurrão.
+        const u = preview.state.units.find((unit) => unit.id === e.id);
+        if (!u) break;
+        const d = DIR_VEC[e.dir];
+        const at = world(u);
+        parts.push(<Arrow key={`${i}x`} from={at} to={at.clone().add(new THREE.Vector3(d.x * 0.55, 0, d.y * 0.55))} color={AIM_NONE} width={0.08} />);
+        break;
+      }
+      case "rotate": {
+        const c = world(e.center);
+        parts.push(
+          <mesh key={`${i}r`} geometry={GEO.torus} material={overlay("#ffd86b", 1.4)} renderOrder={20} position={[c.x, TRAIL_Y, c.z]} rotation={[-Math.PI / 2, 0, 0]} scale={[1.25, 1.25, 0.5]} />,
+        );
+        // Setas tangentes no topo (e embaixo, na meia-volta) mostrando o sentido.
+        const cw = e.turns !== 3;
+        parts.push(<Tip key={`${i}r1`} at={c.clone().add(new THREE.Vector3(0, 0, -1.25))} angle={cw ? Math.PI / 2 : -Math.PI / 2} color="#ffd86b" size={0.3} />);
+        if (e.turns === 2) parts.push(<Tip key={`${i}r2`} at={c.clone().add(new THREE.Vector3(0, 0, 1.25))} angle={-Math.PI / 2} color="#ffd86b" size={0.3} />);
+        break;
+      }
+    }
+  });
+  return <group>{parts}</group>;
 }
 
 /** Seta da direção do ataque de cada inimigo (golpe e laser). */
@@ -287,7 +460,7 @@ function UnitLabel({ unit }: { unit: Unit }) {
   const pct = live.hp / live.maxHp;
   const ghost = predictedHp < live.hp ? predictedHp / live.maxHp : pct;
   return (
-    <Html position={[0, live.size === 2 ? 2.05 : 1.45, 0]} center zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
+    <Html position={[0, live.size === 2 ? 2.05 : isHero ? 1.72 : 1.45, 0]} center zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
       <div className="flex flex-col items-center gap-0.5" style={{ width: 64 }}>
         {threat > 0 && isHero && <span className="rounded-full bg-danger px-1.5 text-[10px] leading-4 font-bold text-white shadow">−{threat}</span>}
         {predictedHp < live.hp && (
@@ -319,7 +492,7 @@ function threatOn(state: BattleState, id: string): number {
     const attacker = state.units.find((u) => u.id === intent.unitId);
     if (!attacker || attacker.hp <= 0) continue;
     const cells = intent.kind === "pull" ? [] : intentCells(state, intent);
-    if (cells.some((c) => c.x === unit.x && c.y === unit.y)) total += intentDamage(attacker);
+    if (cells.some((c) => c.x === unit.x && c.y === unit.y)) total += intentDamage(state, attacker);
   }
   return total;
 }
@@ -365,12 +538,65 @@ function Beams() {
   return <group ref={group} />;
 }
 
+/** Anéis que se abrem: Supernova (grande, laranja), poder de Despertar (dourado) e atordoado (lilás). */
+const BURST: Partial<Record<BattleEvent["t"], { color: string; size: number; life: number }>> = {
+  supernova: { color: "#ffb36b", size: 2.4, life: 700 },
+  awaken: { color: "#ffe7a3", size: 0.9, life: 520 },
+  stun: { color: "#c4b5fd", size: 0.7, life: 480 },
+};
+
+function Bursts() {
+  const group = useRef<THREE.Group>(null);
+  const pool = useMemo(
+    () =>
+      Array.from({ length: 6 }, () => {
+        const mesh = new THREE.Mesh(GEO.torus, glow("#ffe7a3", 2));
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.visible = false;
+        return mesh;
+      }),
+    [],
+  );
+  useEffect(() => {
+    const g = group.current;
+    pool.forEach((m) => g?.add(m));
+    return () => pool.forEach((m) => g?.remove(m));
+  }, [pool]);
+
+  useFrame(() => {
+    const now = performance.now();
+    const { fx, state } = useBattle.getState();
+    const live = fx.filter((f) => {
+      const spec = BURST[f.event.t];
+      return spec && now >= f.at && now < f.at + spec.life;
+    });
+    pool.forEach((mesh, i) => {
+      const item = live[i];
+      const spec = item && BURST[item.event.t];
+      const unit = item && "id" in item.event ? state?.units.find((u) => u.id === (item.event as { id: string }).id) : undefined;
+      if (!item || !spec || !unit) {
+        mesh.visible = false;
+        return;
+      }
+      const t = (now - item.at) / spec.life;
+      const p = toWorld(unit.x, unit.y, unit.size);
+      const r = 0.25 + spec.size * (1 - (1 - t) ** 3);
+      mesh.visible = true;
+      // Intensidade em degraus: `glow` guarda um material por valor, então nada de valor contínuo.
+      mesh.material = glow(spec.color, Math.round((2.4 * (1 - t) + 0.4) * 4) / 4);
+      mesh.position.set(p.x, 0.12 + t * 0.2, p.z);
+      mesh.scale.set(r, r, 1 - t * 0.7);
+    });
+  });
+  return <group ref={group} />;
+}
+
 /** Números de dano e cura que sobem e somem. */
 function FloatingNumbers() {
   const fx = useBattle((s) => s.fx);
   const state = useBattle((s) => s.state);
   const now = performance.now();
-  const items = fx.filter((f) => (f.event.t === "damage" || f.event.t === "heal" || f.event.t === "buff" || f.event.t === "refund") && f.at > now - 1200);
+  const items = fx.filter((f) => FLOATING.has(f.event.t) && f.at > now - 1200);
   return (
     <>
       {items.map((item) => {
@@ -379,16 +605,37 @@ function FloatingNumbers() {
         const u = state?.units.find((unit) => unit.id === e.id);
         if (!u) return null;
         const p = toWorld(u.x, u.y, u.size);
-        const text = e.t === "damage" ? (e.amount > 0 ? `−${e.amount}` : e.t === "damage" && e.blocked > 0 ? "bloqueado" : "0") : e.t === "heal" ? `+${e.amount}` : e.t === "buff" ? e.label : "AÇÃO!";
-        const color = e.t === "damage" ? "#ffffff" : e.t === "heal" ? "#5eead4" : "#f5c04a";
+        const { text, color, big = false, lift = 0 } = floatLabel(e, u.kind);
         return (
-          <Html key={item.seq} position={[p.x, 1.2, p.z]} center zIndexRange={[30, 20]} style={{ pointerEvents: "none" }}>
-            <FloatText at={item.at} text={text} color={color} big={e.t === "damage" && e.amount >= 4} />
+          <Html key={item.seq} position={[p.x, 1.2 + lift, p.z]} center zIndexRange={[30, 20]} style={{ pointerEvents: "none" }}>
+            <FloatText at={item.at} text={text} color={color} big={big} />
           </Html>
         );
       })}
     </>
   );
+}
+
+const FLOATING = new Set<BattleEvent["t"]>(["damage", "heal", "buff", "refund", "awaken", "stun", "supernova"]);
+
+function floatLabel(e: BattleEvent, kind: string): { text: string; color: string; big?: boolean; lift?: number } {
+  switch (e.t) {
+    case "damage":
+      return { text: e.amount > 0 ? `−${e.amount}` : e.blocked > 0 ? "bloqueado" : "0", color: "#ffffff", big: e.amount >= 4 };
+    case "heal":
+      return { text: `+${e.amount}`, color: "#5eead4" };
+    case "buff":
+      return { text: e.label, color: "#f5c04a" };
+    case "awaken":
+      // O nome da estrela que acendeu o poder, acima dos números.
+      return { text: `✦ ${awakeningLabel(kind as HeroId, e.level)}`, color: "#ffe7a3", lift: 0.35 };
+    case "stun":
+      return { text: "tonto", color: "#c4b5fd" };
+    case "supernova":
+      return { text: "SUPERNOVA!", color: "#ffb36b", big: true, lift: 0.35 };
+    default:
+      return { text: "AÇÃO!", color: "#f5c04a" };
+  }
 }
 
 function FloatText({ at, text, color, big }: { at: number; text: string; color: string; big: boolean }) {
@@ -417,6 +664,9 @@ function InputPlane() {
     cell: Pos;
     heroId: string | null;
     dragging: boolean;
+    /** Uma habilidade estava armada: arrastar mira em vez de mover. */
+    aimable: boolean;
+    aiming: boolean;
     longPress: ReturnType<typeof setTimeout> | null;
     cancelled: boolean;
   } | null>(null);
@@ -428,6 +678,7 @@ function InputPlane() {
     const cell = toCell(e.point);
     const unit = inBoard(cell) ? unitAt(state, cell) : undefined;
     const canDrag = !busy && mode === "idle" && state.phase === "player" && unit?.side === "hero" && moveOptions(state, unit.id).size > 1;
+    const aimable = !busy && state.phase === "player" && (mode === "target" || mode === "confirm");
     (e.target as unknown as Element | null)?.setPointerCapture?.(e.pointerId);
     gesture.current = {
       x: e.clientX,
@@ -435,10 +686,12 @@ function InputPlane() {
       cell,
       heroId: canDrag ? unit!.id : null,
       dragging: false,
+      aimable,
+      aiming: false,
       cancelled: false,
       longPress: unit
         ? setTimeout(() => {
-            if (!gesture.current || gesture.current.dragging) return;
+            if (!gesture.current || gesture.current.dragging || gesture.current.aiming) return;
             gesture.current.cancelled = true;
             haptic("select");
             inspect(unit.id);
@@ -451,6 +704,20 @@ function InputPlane() {
     const g = gesture.current;
     if (!g) return;
     const distance = Math.hypot(e.clientX - g.x, e.clientY - g.y);
+    // Mira: com a habilidade armada, arrastar de qualquer lugar aponta a partir do herói.
+    if (g.aimable) {
+      if (!g.aiming && distance > 12) {
+        if (g.longPress) clearTimeout(g.longPress);
+        g.longPress = null;
+        if (g.cancelled) {
+          g.cancelled = false;
+          inspect(null);
+        }
+        g.aiming = startAim();
+      }
+      if (g.aiming) updateAim(toBoard(e.point));
+      return;
+    }
     if (g.cancelled && !(g.heroId && distance > 12)) return;
     if (!g.dragging && g.heroId && distance > 12) {
       // Num aparelho engasgado o toque longo pode disparar antes do primeiro movimento chegar:
@@ -475,11 +742,16 @@ function InputPlane() {
     }
   };
 
-  const up = () => {
+  const up = (e: ThreeEvent<PointerEvent>) => {
     const g = gesture.current;
     gesture.current = null;
     if (!g) return;
     if (g.longPress) clearTimeout(g.longPress);
+    if (g.aiming) {
+      if (e.type === "pointercancel" || isOverHud(e.clientX, e.clientY)) cancelAim();
+      else endAim();
+      return;
+    }
     if (g.cancelled) return;
     if (g.dragging) {
       const { hovered } = useBattle.getState();
@@ -509,8 +781,19 @@ function TestBridge() {
       const rect = gl.domElement.getBoundingClientRect();
       return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };
     };
+    // Tela → casas: raio da câmera até o plano do tabuleiro (para arrastar a mira a partir do HUD).
+    const raycaster = new THREE.Raycaster();
+    const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.01);
+    const hit = new THREE.Vector3();
+    boardBridge.screenToBoard = (clientX, clientY) => {
+      const rect = gl.domElement.getBoundingClientRect();
+      const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+      raycaster.setFromCamera(ndc, camera);
+      return raycaster.ray.intersectPlane(ground, hit) ? toBoard(hit) : null;
+    };
     return () => {
       delete bridge.cellToScreen;
+      delete boardBridge.screenToBoard;
     };
   }, [camera, gl]);
   return null;
@@ -531,6 +814,7 @@ export function BoardScene() {
       <Highlights />
       {pieces}
       <Beams />
+      <Bursts />
       <FloatingNumbers />
       <InputPlane />
       <TestBridge />

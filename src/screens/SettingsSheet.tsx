@@ -111,6 +111,11 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose(): voi
             <Trash2 size={18} /> {confirmReset ? "Toque de novo para apagar tudo" : "Apagar conta"}
           </Button>
         </section>
+        <section className="space-y-1 text-xs text-dim">
+          <h3 className="font-bold tracking-widest uppercase">Créditos</h3>
+          <p>Estrelas e traçados das constelações: d3-celestial, de Olaf Frohn (licença BSD-3).</p>
+          <p>Corpos e animações dos heróis 3D: Quaternius (CC0, domínio público).</p>
+        </section>
         <p className="text-center text-xs text-faint">Constelados v0.1 · semente {save.seed}</p>
       </div>
     </Sheet>

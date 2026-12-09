@@ -1,12 +1,15 @@
 import { create } from "zustand";
 import {
   advanceEnemyPhase,
+  aimTarget,
   applyCommand,
   byId,
   moveOptions,
+  nearestTarget,
   same,
   skillLogic,
   skillTargets,
+  snapDir,
   unitAt,
   key,
   type BattleEvent,
@@ -15,7 +18,7 @@ import {
   type StepResult,
 } from "../game/core/battle";
 import type { BattleOutcome } from "../game/core/run";
-import type { Pos } from "../game/core/types";
+import type { Dir, Pos } from "../game/core/types";
 import { haptic, sfx } from "../ui/feedback";
 import { finishBattle, persistBattle } from "./meta";
 
@@ -27,6 +30,20 @@ export interface FxItem {
 }
 
 export type Mode = "idle" | "target" | "confirm";
+
+/** Mira por arrasto em andamento. */
+export interface Aim {
+  /** Casa do herói, de onde a mira sai. */
+  from: Pos;
+  /** Onde está o dedo, em casas (contínuo; pode estar fora do tabuleiro). */
+  point: { x: number; y: number };
+  /** Direção apontada (só nas habilidades de direção; `null` na zona morta). */
+  dir: Dir | null;
+  /** O alvo que soltar vai escolher, ou `null` (sem alvo: soltar desiste). */
+  target: Pos | null;
+  /** Este é o último passo: soltar dispara. */
+  final: boolean;
+}
 
 interface BattleStore {
   state: BattleState | null;
@@ -42,6 +59,7 @@ interface BattleStore {
   hovered: Pos | null;
   dragId: string | null;
   inspectId: string | null;
+  aim: Aim | null;
   outcome: BattleOutcome | null;
   /** Fim de luta já tratado (evita repetir recompensas). */
   finished: boolean;
@@ -60,6 +78,7 @@ export const useBattle = create<BattleStore>(() => ({
   hovered: null,
   dragId: null,
   inspectId: null,
+  aim: null,
   outcome: null,
   finished: false,
 }));
@@ -90,7 +109,10 @@ function gap(event: BattleEvent): number {
     case "rotate":
       return 320;
     case "ult":
+    case "supernova":
       return 520;
+    case "awaken":
+      return 0;
     case "bossPhase":
     case "spawn":
       return 260;
@@ -120,7 +142,7 @@ function pushFx(events: BattleEvent[]): number {
 function playSounds(events: BattleEvent[]): void {
   const first = (t: BattleEvent["t"]) => events.find((e) => e.t === t);
   const attack = first("attack");
-  if (first("ult")) {
+  if (first("ult") || first("supernova")) {
     sfx("confirm");
     haptic("heavy");
   }
@@ -146,6 +168,7 @@ export function loadBattle(state: BattleState): void {
     hovered: null,
     dragId: null,
     inspectId: null,
+    aim: null,
     outcome: null,
     finished: false,
   });
@@ -179,7 +202,8 @@ function checkEnd(delay: number): void {
 export function select(id: string | null): void {
   const { state } = get();
   if (id && state && !byId(state, id)) return;
-  set({ selectedId: id, mode: "idle", picks: [], preview: null, inspectId: null });
+  aimBase = null;
+  set({ selectedId: id, mode: "idle", picks: [], preview: null, inspectId: null, aim: null });
   if (id) {
     sfx("select");
     haptic("select");
@@ -244,7 +268,85 @@ export function confirmSkill(): void {
 }
 
 export function cancelSkill(): void {
-  set({ mode: "idle", picks: [], preview: null });
+  aimBase = null;
+  set({ mode: "idle", picks: [], preview: null, aim: null });
+}
+
+// ------------------------------------------------------------------ mira por arrasto
+
+/** Como estava a mira antes do arrasto, para desistir sem perder as escolhas anteriores. */
+let aimBase: { mode: Mode; picks: Pos[]; preview: StepResult | null } | null = null;
+
+/** Escolhas já fechadas (sem a do passo que está sendo mirado). */
+const settledPicks = (mode: Mode, picks: Pos[]) => (mode === "confirm" ? picks.slice(0, -1) : picks);
+
+/** Começa a mirar arrastando. A habilidade precisa estar armada (`beginSkill`). */
+export function startAim(): boolean {
+  const { state, selectedId, mode, picks, preview, busy } = get();
+  if (!state || !selectedId || busy || (mode !== "target" && mode !== "confirm")) return false;
+  const unit = byId(state, selectedId);
+  if (!unit) return false;
+  aimBase = { mode, picks, preview };
+  const from = { x: unit.x, y: unit.y };
+  set({ aim: { from, point: from, dir: null, target: null, final: false } });
+  return true;
+}
+
+/** O dedo andou: encaixa a direção (ou a casa) e atualiza a prévia ao vivo. */
+export function updateAim(point: { x: number; y: number }): void {
+  const { state, selectedId, slot, aim } = get();
+  if (!state || !selectedId || !aim || !aimBase) return;
+  const unit = byId(state, selectedId)!;
+  const logic = skillLogic(unit, slot);
+  if (!logic) return;
+  const base = settledPicks(aimBase.mode, aimBase.picks);
+  const final = base.length + 1 === logic.steps;
+  let dir: Dir | null = null;
+  let target: Pos | null = null;
+  if (logic.aim === "dir") {
+    dir = snapDir(aim.from, point);
+    target = dir === null ? null : aimTarget(state, selectedId, slot, dir, base);
+  } else {
+    target = nearestTarget(skillTargets(state, selectedId, slot, base), point);
+  }
+  const changed = !(target && aim.target ? same(target, aim.target) : target === aim.target);
+  set({ aim: { ...aim, point, dir, target, final } });
+  if (!changed) return;
+  if (target) haptic("select");
+  set({
+    mode: "target",
+    picks: base,
+    preview: target && final ? applyCommand(state, { type: "skill", unitId: selectedId, slot, picks: [...base, target] }) : null,
+  });
+}
+
+/** Soltou: com alvo, fecha o passo (e dispara no último); sem alvo, volta a como estava. */
+export function endAim(): void {
+  const { state, selectedId, slot, aim, busy } = get();
+  const before = aimBase;
+  aimBase = null;
+  set({ aim: null });
+  if (!state || !selectedId || !aim || !before || busy) return;
+  const base = settledPicks(before.mode, before.picks);
+  if (!aim.target) {
+    set({ mode: before.mode, picks: before.picks, preview: before.preview });
+    return;
+  }
+  const picks = [...base, aim.target];
+  if (!aim.final) {
+    set({ mode: "target", picks, preview: null });
+    sfx("select");
+    return;
+  }
+  set({ mode: "confirm", picks, preview: applyCommand(state, { type: "skill", unitId: selectedId, slot, picks }) });
+  confirmSkill();
+}
+
+export function cancelAim(): void {
+  const before = aimBase;
+  aimBase = null;
+  if (before) set({ mode: before.mode, picks: before.picks, preview: before.preview });
+  set({ aim: null });
 }
 
 export function undoMove(): void {
@@ -311,5 +413,6 @@ export function setDrag(id: string | null, hovered: Pos | null = null): void {
 
 export function leaveBattle(): void {
   session++;
-  set({ state: null, outcome: null, finished: false, busy: false, fx: [] });
+  aimBase = null;
+  set({ state: null, outcome: null, finished: false, busy: false, fx: [], aim: null });
 }

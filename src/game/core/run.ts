@@ -21,6 +21,8 @@ export interface PartyMember {
   maxHp: number;
   atk: number;
   move: number;
+  /** Despertares na hora da partida (ligam os poderes especiais em batalha). */
+  awakening: number;
 }
 
 export interface RunState {
@@ -63,7 +65,7 @@ export function createRun(squad: { heroId: HeroId; awakening: number }[], seed: 
     visited: [],
     party: squad.map(({ heroId, awakening }) => {
       const stats = heroStats(heroId, awakening);
-      return { heroId, hp: stats.hp, maxHp: stats.hp, atk: stats.atk, move: stats.move };
+      return { heroId, hp: stats.hp, maxHp: stats.hp, atk: stats.atk, move: stats.move, awakening };
     }),
     battle: null,
     battleNode: null,
@@ -111,7 +113,7 @@ export function enterBattle(run: RunState, nodeId: string): RunState {
   if (!node || !node.encounterId) throw new Error(`nó ${nodeId} indisponível`);
   const fighters = aliveParty(run);
   const { state } = createBattle({
-    heroes: fighters.map((m) => ({ heroId: m.heroId, hp: m.hp, maxHp: m.maxHp, atk: m.atk, move: m.move })),
+    heroes: fighters.map((m) => ({ heroId: m.heroId, hp: m.hp, maxHp: m.maxHp, atk: m.atk, move: m.move, awakening: m.awakening })),
     encounter: ENCOUNTERS[node.encounterId]!,
     seed: seedState(`${run.seed}:${nodeId}`),
   });

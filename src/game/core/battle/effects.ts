@@ -1,6 +1,6 @@
 import { ENEMIES, type EnemyKind } from "../../data/enemies";
 import type { Dir, Pos } from "../types";
-import { add, alive, cells, inBounds, unitAt } from "./grid";
+import { add, alive, cells, enemies, inBounds, isAdjacent, unitAt } from "./grid";
 import type { BattleEvent, BattleState, Unit } from "./types";
 
 /** Rascunho mutável de uma resolução: o estado (já clonado) e os eventos para a animação. */
@@ -8,6 +8,17 @@ export interface Ctx {
   s: BattleState;
   events: BattleEvent[];
 }
+
+/** O herói tem pelo menos `level` Despertares. */
+export const aw = (u: Unit, level: number) => (u.awakening ?? 0) >= level;
+
+/** Avisa a interface que um poder de Despertar disparou. */
+export function proc(ctx: Ctx, u: Unit, level: number): void {
+  ctx.events.push({ t: "awaken", id: u.id, level });
+}
+
+/** Rodadas do veneno do Escorpião (Acrab, 1º Despertar: +1). */
+export const venomTurns = (u: Unit) => (aw(u, 1) ? 3 : 2);
 
 export interface DamageOptions {
   source?: Unit;
@@ -29,18 +40,53 @@ export function damage(ctx: Ctx, target: Unit, amount: number, opts: DamageOptio
   if (dealt > 0 && target.ultCost > 0) target.ult = Math.min(target.ultCost, target.ult + 1);
 
   if (target.hp === 0) {
+    if (supernova(ctx, target)) return dealt;
     ctx.events.push({ t: "death", id: target.id });
     const source = opts.source;
-    // Caçada: o primeiro abate do Órion no turno devolve a ação dele.
-    if (source && source.kind === "orion" && target.side === "enemy" && !ctx.s.huntUsed && alive(source)) {
-      ctx.s.huntUsed = true;
-      source.acted = false;
-      ctx.events.push({ t: "refund", id: source.id });
-    }
+    if (source && source.side === "hero" && target.side === "enemy") onKill(ctx, source, target);
   } else if (target.kind === "eclipse" && target.phase === 1 && target.hp <= target.maxHp / 2) {
     enterBossPhase2(ctx, target);
   }
   return dealt;
+}
+
+/** Abate feito por um herói: Caçada do Órion e Coração Rubro do Escorpião. */
+function onKill(ctx: Ctx, source: Unit, victim: Unit): void {
+  // Caçada: o primeiro abate do Órion no turno devolve a ação dele.
+  if (source.kind === "orion" && ctx.s.phase === "player" && !ctx.s.huntUsed && alive(source)) {
+    ctx.s.huntUsed = true;
+    source.acted = false;
+    ctx.events.push({ t: "refund", id: source.id });
+    // Rigel (2º Despertar): volta também a andar.
+    if (aw(source, 2)) {
+      source.mp = Math.max(source.mp, 2);
+      proc(ctx, source, 2);
+      ctx.events.push({ t: "buff", id: source.id, label: "+2 mov" });
+    }
+  }
+  // Antares (6º Despertar): o veneno salta para os vizinhos da vítima e a carga volta.
+  if (source.kind === "escorpiao" && aw(source, 6)) {
+    proc(ctx, source, 6);
+    for (const e of enemies(ctx.s)) if (isAdjacent(e, victim)) applyPoison(ctx, e, venomTurns(source));
+    if (source.ultCost > 0 && alive(source)) {
+      source.ult = Math.min(source.ultCost, source.ult + 2);
+      ctx.events.push({ t: "buff", id: source.id, label: "+2 carga" });
+    }
+  }
+}
+
+/**
+ * Betelgeuse (6º Despertar do Órion): uma vez por luta, em vez de cair, explode e volta com metade
+ * do HP, ferindo os inimigos colados.
+ */
+function supernova(ctx: Ctx, u: Unit): boolean {
+  if (u.side !== "hero" || u.kind !== "orion" || !aw(u, 6) || u.novaUsed) return false;
+  u.novaUsed = true;
+  u.hp = Math.ceil(u.maxHp / 2);
+  ctx.events.push({ t: "supernova", id: u.id, hp: u.hp });
+  proc(ctx, u, 6);
+  for (const e of enemies(ctx.s)) if (isAdjacent(e, u)) damage(ctx, e, 3, { source: u });
+  return true;
 }
 
 export function heal(ctx: Ctx, target: Unit, amount: number): number {

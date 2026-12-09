@@ -30,6 +30,9 @@ describe("mapa da expedição", () => {
   it("o esquadrão entra com os Despertares aplicados", () => {
     const run = createRun(squad, "status");
     expect(run.party[1]!.maxHp).toBe(heroStats("orion", 2).hp);
+    // O nível vai até a batalha, onde liga os poderes especiais.
+    const fight = enterBattle(run, "n0").battle!;
+    expect(fight.units.find((u) => u.id === "h:orion")!.awakening).toBe(2);
   });
 });
 

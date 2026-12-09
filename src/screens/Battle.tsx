@@ -2,18 +2,23 @@ import { ChevronLeft, Hourglass, Skull, Sparkles, Undo2, X, Zap } from "lucide-r
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { useNav } from "../app/nav";
-import { canUse, enemies, heroes, intentDamage, skillLogic, type BattleState, type Intent, type Unit } from "../game/core/battle";
+import { canUse, enemies, heroes, intentDamage, skillLogic, type BattleState, type Intent, type SkillSlot, type Unit } from "../game/core/battle";
+import { boardBridge, isOverHud } from "../game/render/boardBridge";
 import { ENEMIES, type EnemyKind } from "../game/data/enemies";
 import { CLASS_LABEL, HEROES, type HeroId } from "../game/data/heroes";
 import {
   beginSkill,
+  cancelAim,
   cancelSkill,
   confirmSkill,
+  endAim,
   endTurn,
   inspect,
   leaveBattle,
   select,
+  startAim,
   undoMove,
+  updateAim,
   useBattle,
 } from "../store/battle";
 import { useMeta } from "../store/meta";
@@ -35,7 +40,7 @@ function intentText(state: BattleState, unit: Unit): string | null {
   const intent = state.intents.find((i) => i.unitId === unit.id);
   if (!intent) return null;
   const dir = intent.kind === "strike" || intent.kind === "beam" ? ` ${ARROW[intent.dir]}` : "";
-  return `${INTENT_LABEL[intent.kind]}${dir} · ${intentDamage(unit)} de dano`;
+  return `${INTENT_LABEL[intent.kind]}${dir} · ${intentDamage(state, unit)} de dano`;
 }
 
 export function Battle() {
@@ -201,6 +206,41 @@ function HeroChip({ unit, selected }: { unit: Unit; selected: boolean }) {
   );
 }
 
+/**
+ * Arrastar a partir do botão da habilidade: arma e já sai mirando a partir do herói; soltar no
+ * tabuleiro dispara, soltar de volta no HUD desiste. Um toque simples só arma, como antes.
+ */
+function dragFromButton(e: React.PointerEvent, slot: SkillSlot): void {
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+  const start = { x: e.clientX, y: e.clientY };
+  let aiming = false;
+  const stop = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
+  };
+  const move = (ev: PointerEvent) => {
+    if (!aiming) {
+      if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 14) return;
+      const { mode, slot: armed } = useBattle.getState();
+      if (mode === "idle" || armed !== slot) beginSkill(slot);
+      aiming = startAim();
+      if (!aiming) return stop();
+    }
+    const p = boardBridge.screenToBoard?.(ev.clientX, ev.clientY);
+    if (p) updateAim(p);
+  };
+  const up = (ev: PointerEvent) => {
+    stop();
+    if (!aiming) return;
+    if (ev.type === "pointercancel" || isOverHud(ev.clientX, ev.clientY)) cancelAim();
+    else endAim();
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
+}
+
 function UnitPanel({ state, unit }: { state: BattleState; unit: Unit }) {
   const busy = useBattle((s) => s.busy);
   if (unit.side === "enemy") {
@@ -235,12 +275,25 @@ function UnitPanel({ state, unit }: { state: BattleState; unit: Unit }) {
         </span>
       </div>
       <div className={`mt-2 grid gap-2 ${def.ult ? "grid-cols-2" : "grid-cols-1"}`}>
-        <Button className="!min-h-12 flex-col !items-start !gap-0 !px-3 text-left" disabled={!skillOk} sound="select" onClick={() => beginSkill("skill")}>
+        <Button
+          className="!min-h-12 touch-none flex-col !items-start !gap-0 !px-3 text-left"
+          disabled={!skillOk}
+          sound="select"
+          onClick={() => beginSkill("skill")}
+          onPointerDown={(e) => skillOk && dragFromButton(e, "skill")}
+        >
           <span className="text-sm font-extrabold">{def.skill.name}</span>
           <span className="line-clamp-1 text-[10px] font-medium text-dim">{def.skill.desc}</span>
         </Button>
         {def.ult && (
-          <Button variant={ultOk ? "violet" : "glass"} className="!min-h-12 flex-col !items-start !gap-0 !px-3 text-left" disabled={!ultOk} sound="select" onClick={() => beginSkill("ult")}>
+          <Button
+            variant={ultOk ? "violet" : "glass"}
+            className="!min-h-12 touch-none flex-col !items-start !gap-0 !px-3 text-left"
+            disabled={!ultOk}
+            sound="select"
+            onClick={() => beginSkill("ult")}
+            onPointerDown={(e) => ultOk && dragFromButton(e, "ult")}
+          >
             <span className="flex items-center gap-1 text-sm font-extrabold">
               <Zap size={13} /> {def.ult.name}
             </span>
@@ -254,20 +307,28 @@ function UnitPanel({ state, unit }: { state: BattleState; unit: Unit }) {
   );
 }
 
+function targetHint(unit: Unit, slot: SkillSlot, picked: number, steps: number, aim: "dir" | "cell"): string {
+  // Coroa Completa: o segundo passo do Trono é o sentido do giro.
+  if (unit.kind === "cassiopeia" && slot === "ult" && steps === 2 && picked === 1) return "Sentido: arraste para onde vai a casa de cima e solte";
+  const how = aim === "dir" ? "Arraste para uma direção e solte" : "Arraste até um alvo e solte";
+  return steps > 1 ? `Alvo ${picked + 1} de ${steps} · ${how.toLowerCase()}, ou toque` : `${how}, ou toque numa casa dourada`;
+}
+
 function TargetBar({ unit }: { unit: Unit }) {
   const mode = useBattle((s) => s.mode);
   const slot = useBattle((s) => s.slot);
   const picks = useBattle((s) => s.picks);
   const def = HEROES[unit.kind as HeroId];
   const ability = slot === "ult" ? def.ult! : def.skill;
-  const steps = skillLogic(unit, slot)?.steps ?? 1;
+  const logic = skillLogic(unit, slot);
+  const steps = logic?.steps ?? 1;
   return (
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="glass interactive rounded-3xl p-3">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="text-sm font-extrabold text-gold">{ability.name}</div>
           <div className="text-xs text-dim">
-            {mode === "confirm" ? "Confira a prévia. Toque de novo no alvo ou em Confirmar." : steps > 1 ? `Escolha o alvo ${picks.length + 1} de ${steps}` : "Toque numa casa dourada"}
+            {mode === "confirm" ? "Confira a prévia. Toque de novo no alvo ou em Confirmar." : targetHint(unit, slot, picks.length, steps, logic?.aim ?? "cell")}
           </div>
         </div>
         <div className="flex shrink-0 gap-1.5">

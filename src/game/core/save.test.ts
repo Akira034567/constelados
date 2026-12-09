@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CURRENT_BANNER } from "../data/banners";
 import { claimSparkHero, grantHero, performPulls, setSquad } from "./collection";
 import { SPARK_COST } from "./gacha";
+import { createRun } from "./run";
 import { createDefaultSave, exportCode, importCode, loadSave, sanitizeSave, SAVE_KEY, STARTER_FRAGMENTS, writeSave, type SaveStorage } from "./save";
 
 function memoryStorage(initial: Record<string, string> = {}): SaveStorage & { data: Record<string, string> } {
@@ -51,6 +52,16 @@ describe("save", () => {
     expect(Object.keys(save.roster)).toEqual(["lince"]);
     expect(save.roster.lince!.awakening).toBe(6);
     expect(save.squad).toEqual(["lince"]);
+  });
+
+  it("expedição antiga sem o nível de Despertar herda o da coleção", () => {
+    const save = createDefaultSave("antiga");
+    save.roster.lince!.awakening = 4;
+    save.run = createRun([{ heroId: "lince", awakening: 4 }, { heroId: "flecha", awakening: 0 }], "antiga:r0");
+    const doc = JSON.parse(JSON.stringify(save)) as { run: { party: Record<string, unknown>[] } };
+    for (const member of doc.run.party) delete member.awakening;
+    const clean = sanitizeSave(doc);
+    expect(clean.run!.party.map((m) => m.awakening)).toEqual([4, 0]);
   });
 
   it("o código de exportação devolve a mesma conta (com acentos)", () => {

@@ -62,9 +62,19 @@ Santuário.
 | arrastar o herói | move; a peça flutua acima do dedo e o destino é a casa sob a peça |
 | tocar numa casa azul | move o selecionado (alternativa ao arrasto) |
 | Habilidade / Ultimate | acende os alvos válidos |
+| **arrastar a mira** (habilidade armada) | de qualquer ponto do tabuleiro, a mira sai do herói em direção ao dedo, com a prévia ao vivo; soltar dispara |
+| arrastar a partir do botão da habilidade | arma e já sai mirando, num gesto só |
+| soltar perto do herói ou sobre o HUD | desiste do tiro (a habilidade continua armada) |
 | tocar num alvo | mostra a prévia (dano, empurrões, HP final) |
 | tocar de novo ou Confirmar | executa |
 | toque longo | ficha de informação (não existe hover no celular) |
+
+**Mira em 4 direções.** As habilidades de linha (Investida do Lince, Disparo da Flecha, Bicada do
+Corvo, Ferrão do Escorpião, Lança de Luz do Órion) encaixam numa das 4 direções do grid, pelo eixo
+dominante do arrasto, com zona morta de 0,35 casa em volta do herói. Direção sem alvo fica vermelha,
+com "sem alvo", e soltar ali não faz nada. As outras (curas, trocas, ultimates de área) encaixam no
+alvo válido mais perto do dedo. A prévia desenha o que vai acontecer: rastro da investida, feixe,
+setas de empurrão, colisões em vermelho e o anel do Trono com o sentido do giro.
 
 ### Classes
 
@@ -99,6 +109,15 @@ Duas ou mais da mesma família no esquadrão ativam o bônus:
 - **Despertares:** cada duplicata acende uma estrela da constelação do herói (até 6). Cada
   Despertar dá +1 de HP máximo, e o 3º e o 6º dão +1 de ataque. Duplicata além do 6º vira Poeira
   Estelar (★3=5, ★4=20, ★5=60, ★6=150).
+- **Despertares especiais (★5 e ★6):** além do status, cada estrela é um poder, com o nome da estrela
+  real. O 4º sempre barateia a ultimate em 1; o 6º muda a forma de jogar o herói. Em batalha, cada
+  poder que dispara mostra o nome da estrela sobre o herói (dados em `src/game/data/awakenings.ts`).
+
+| Herói | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| Escorpião | **Acrab:** veneno dura 3 rodadas | **Dschubba:** o Ferrão envenena mais um inimigo vizinho de onde pousa | **Girtab:** Peçonha −2 em vez de −1 | **Sargas:** Bote Final custa 3 | **Shaula:** executa com ≤40% | **Antares, Coração Rubro:** abates espalham veneno nos vizinhos e devolvem 2 cargas |
+| Cassiopeia | **Caph:** Reflexo alcança 4 | **Segin:** aliados trocados ganham 1 de escudo | **Ruchbah:** Espelho causa 2 | **Navi:** Trono custa 3 | **Shedar:** inimigos girados perdem o ataque do turno | **Coroa Completa:** o jogador escolhe o sentido do Trono (horário, anti-horário, meia-volta) arrastando para onde vai a casa de cima |
+| Órion | **Bellatrix:** aliados atravessados pela Lança ganham 1 de escudo | **Rigel:** a Caçada devolve também 2 de movimento | **Mintaka:** a Lança empurra o último inimigo atravessado | **Alnilam:** Três Marias custa 4 | **Alnitak:** tiro que abate ricocheteia (2 de dano no inimigo mais próximo, sem encadear) | **Betelgeuse, Supernova:** 1×/luta, ao cair volta com metade do HP e causa 3 nos inimigos vizinhos |
 
 ## Elenco (fatia vertical)
 

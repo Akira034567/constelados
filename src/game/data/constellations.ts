@@ -1,84 +1,97 @@
+import { CONSTELLATION_DATA } from "./constellations.gen";
+
 /**
- * Padrões reais das constelações, simplificados. Coordenadas normalizadas em [0, 1] com y para
- * baixo; `m` é o brilho relativo (1 = mais brilhante). Servem ao halo 3D, às cartas da coleção e à
- * revelação do gacha.
+ * As constelações como estão no céu: posições, magnitudes e cores reais (d3-celestial, BSD-3), em
+ * projeção estereográfica vista da Terra (norte para cima, leste à esquerda). Os dados saem de
+ * `scripts/gen-constellations.mjs`; aqui ficam só os tipos e os utilitários de desenho.
+ *
+ * Regra de fidelidade: qualquer arte pode **escalar uniformemente e girar** o desenho, nunca esticar
+ * nem espelhar.
  */
 export interface ConstellationStar {
+  /** Normalizado: a maior dimensão da constelação mede 1; y cresce para baixo. */
   x: number;
   y: number;
-  m: 1 | 2 | 3;
+  /** Magnitude visual (menor = mais brilhante). */
+  mag: number;
+  /** Índice de cor B−V (negativo = azul, ~1,5 = vermelho). */
+  bv: number;
+  hip: number;
+  /** Nome próprio (Betelgeuse, Vega...), quando existe. */
+  name?: string;
+  /** Designação de Bayer ou Flamsteed (α, β, 38...). */
+  desig?: string;
+  ra: number;
+  dec: number;
 }
 
 export interface Constellation {
+  /** Código IAU (Ori, Cas...). */
+  code: string;
+  width: number;
+  height: number;
+  /** Graus de céu por unidade normalizada, perto do centro. */
+  degPerUnit: number;
+  center: { ra: number; dec: number };
+  /** Normalização da projeção estereográfica (para `project`). */
+  projection: { minX: number; minY: number; span: number };
+  /** Da mais brilhante para a mais fraca. */
   stars: ConstellationStar[];
   lines: [number, number][];
 }
 
-const s = (x: number, y: number, m: 1 | 2 | 3 = 2): ConstellationStar => ({ x, y, m });
+export const CONSTELLATIONS: Record<string, Constellation> = CONSTELLATION_DATA;
 
-export const CONSTELLATIONS: Record<string, Constellation> = {
-  // Lince: cadeia longa e tênue de estrelas fracas.
-  lince: {
-    stars: [s(0.12, 0.08, 3), s(0.22, 0.24), s(0.36, 0.34, 3), s(0.46, 0.5), s(0.6, 0.6, 3), s(0.7, 0.72), s(0.82, 0.84, 1), s(0.9, 0.94)],
-    lines: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7]],
-  },
-  // Flecha (Sagitta): ponta, haste e a bifurcação das penas.
-  flecha: {
-    stars: [s(0.9, 0.2, 1), s(0.62, 0.4, 2), s(0.48, 0.46, 3), s(0.2, 0.5, 2), s(0.24, 0.72, 2)],
-    lines: [[0, 1], [1, 2], [2, 3], [2, 4]],
-  },
-  // Corvo: o quadrilátero de Gienah, Algorab, Kraz e Minkar, com Alchiba.
-  corvo: {
-    stars: [s(0.18, 0.3, 1), s(0.8, 0.24, 2), s(0.76, 0.78, 1), s(0.24, 0.72, 2), s(0.06, 0.88, 3)],
-    lines: [[0, 1], [1, 2], [2, 3], [3, 0], [3, 4]],
-  },
-  // Lira: Vega e o paralelogramo.
-  lira: {
-    stars: [s(0.5, 0.08, 1), s(0.68, 0.16, 3), s(0.44, 0.36, 3), s(0.72, 0.44, 2), s(0.66, 0.86, 2), s(0.34, 0.78, 2)],
-    lines: [[0, 1], [0, 2], [2, 3], [3, 4], [4, 5], [5, 2]],
-  },
-  // Cisne: a Cruz do Norte, de Deneb a Albireo.
-  cisne: {
-    stars: [s(0.5, 0.05, 1), s(0.5, 0.38, 1), s(0.5, 0.64, 3), s(0.5, 0.95, 2), s(0.2, 0.3, 2), s(0.06, 0.16, 3), s(0.8, 0.46, 2), s(0.94, 0.64, 3)],
-    lines: [[0, 1], [1, 2], [2, 3], [1, 4], [4, 5], [1, 6], [6, 7]],
-  },
-  // Cassiopeia: o W.
-  cassiopeia: {
-    stars: [s(0.05, 0.34, 2), s(0.28, 0.7, 1), s(0.5, 0.46, 1), s(0.72, 0.76, 2), s(0.95, 0.3, 2)],
-    lines: [[0, 1], [1, 2], [2, 3], [3, 4]],
-  },
-  // Escorpião: as garras, Antares no coração e a cauda curva até Shaula.
-  escorpiao: {
-    stars: [
-      s(0.58, 0.04, 2),
-      s(0.46, 0.12, 2),
-      s(0.36, 0.2, 3),
-      s(0.32, 0.29, 2),
-      s(0.33, 0.39, 1),
-      s(0.3, 0.49, 3),
-      s(0.28, 0.6, 2),
-      s(0.3, 0.72, 2),
-      s(0.38, 0.85, 3),
-      s(0.52, 0.93, 2),
-      s(0.68, 0.9, 1),
-      s(0.78, 0.8, 2),
-      s(0.72, 0.7, 2),
-      s(0.84, 0.66, 1),
-    ],
-    lines: [[0, 1], [1, 2], [1, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [8, 9], [9, 10], [10, 11], [11, 12], [12, 13]],
-  },
-  // Órion: ombros, as Três Marias e os pés (Saiph e Rigel).
-  orion: {
-    stars: [
-      s(0.5, 0.04, 3),
-      s(0.24, 0.16, 1),
-      s(0.74, 0.2, 2),
-      s(0.4, 0.53, 2),
-      s(0.5, 0.5, 2),
-      s(0.6, 0.47, 2),
-      s(0.3, 0.92, 2),
-      s(0.8, 0.88, 1),
-    ],
-    lines: [[0, 1], [0, 2], [1, 3], [2, 5], [3, 4], [4, 5], [3, 6], [5, 7]],
-  },
-};
+/** Raio relativo pela magnitude: ~1,25 para as de primeira grandeza, ~0,35 no limite do olho nu. */
+export function starSize(mag: number): number {
+  return Math.max(0.35, 1.25 - 0.2 * mag);
+}
+
+const BV_STOPS: [number, [number, number, number]][] = [
+  [-0.35, [155, 176, 255]],
+  [0, [202, 216, 255]],
+  [0.4, [248, 247, 255]],
+  [0.65, [255, 244, 232]],
+  [1.0, [255, 220, 170]],
+  [1.4, [255, 190, 120]],
+  [2.0, [255, 150, 90]],
+];
+
+/** Cor aproximada da estrela pelo índice B−V (Rigel azulada, Antares e Betelgeuse alaranjadas). */
+export function starColor(bv: number): string {
+  const v = Math.min(2, Math.max(-0.35, bv));
+  let i = 0;
+  while (i < BV_STOPS.length - 2 && v > BV_STOPS[i + 1]![0]) i++;
+  const [a, ca] = BV_STOPS[i]!;
+  const [b, cb] = BV_STOPS[i + 1]!;
+  const t = (v - a) / (b - a);
+  const mix = (k: number) => Math.round(ca[k]! + (cb[k]! - ca[k]!) * t);
+  return `rgb(${mix(0)}, ${mix(1)}, ${mix(2)})`;
+}
+
+/** Rótulo curto da estrela: nome próprio, senão a designação. */
+export function starLabel(star: ConstellationStar): string {
+  return star.name ?? star.desig ?? `HIP ${star.hip}`;
+}
+
+/**
+ * Projeta qualquer ponto do céu (RA/Dec em graus) nas coordenadas normalizadas da constelação: a mesma
+ * projeção dos dados. Serve para o polo celeste e a grade de coordenadas atrás das ilustrações.
+ */
+export function project(c: Constellation, ra: number, dec: number): { x: number; y: number } {
+  const R = Math.PI / 180;
+  const ra0 = c.center.ra * R;
+  const dec0 = c.center.dec * R;
+  const a = ra * R;
+  const d = dec * R;
+  const cosc = Math.sin(dec0) * Math.sin(d) + Math.cos(dec0) * Math.cos(d) * Math.cos(a - ra0);
+  const k = 2 / (1 + cosc);
+  const X = k * Math.cos(d) * Math.sin(a - ra0);
+  const Y = k * (Math.cos(dec0) * Math.sin(d) - Math.sin(dec0) * Math.cos(d) * Math.cos(a - ra0));
+  return { x: (-X - c.projection.minX) / c.projection.span, y: (-Y - c.projection.minY) / c.projection.span };
+}
+
+/** Procura uma estrela pelo nome próprio. */
+export function findStar(c: Constellation, name: string): ConstellationStar | undefined {
+  return c.stars.find((s) => s.name === name);
+}
