@@ -10,9 +10,10 @@ import reference from "../atelie/ref-cassiopeia.jpg";
 import { HEROES, type HeroId } from "../game/data/heroes";
 import { HERO_RECIPES } from "./heroes3d";
 import { buildHero, modelUrl, retarget, type HeroMode, type HeroRecipe } from "./hero3d";
+import { HighPoly } from "./HighPoly";
 import { pedestal } from "./props";
 
-const CLIPS: { id: string; label: string; mode: HeroMode }[] = [
+export const CLIPS: { id: string; label: string; mode: HeroMode }[] = [
   { id: "Idle_Loop", label: "Pose", mode: "pose" },
   { id: "Spell_Simple_Idle_Loop", label: "Feitiço", mode: "spell" },
   { id: "Idle_Talking_Loop", label: "Falando", mode: "free" },
@@ -32,7 +33,7 @@ const ORDER: HeroId[] = ["cassiopeia", "lince", "flecha", "corvo", "lira", "cisn
 
 // ------------------------------------------------------------------ cena
 
-function Hero({ recipe, clip, still }: { recipe: HeroRecipe; clip: (typeof CLIPS)[number]; still: boolean }) {
+export function Hero({ recipe, clip, still }: { recipe: HeroRecipe; clip: (typeof CLIPS)[number]; still: boolean }) {
   const sway = new URLSearchParams(location.search).get("sway") !== "0";
   const gltfs = useGLTF(recipe.parts.map(modelUrl)) as unknown as GLTF[];
   const anims = useGLTF(modelUrl("anims.glb")) as unknown as GLTF;
@@ -64,7 +65,7 @@ function Hero({ recipe, clip, still }: { recipe: HeroRecipe; clip: (typeof CLIPS
 }
 
 /** Luz de ambiente (reflexo do ouro e do veludo) gerada na hora, sem baixar nada. */
-function Environment() {
+export function Environment() {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   useEffect(() => {
@@ -100,7 +101,7 @@ function Frame({ framing, eyeY }: { framing: Framing; eyeY: number }) {
   return null;
 }
 
-function Pedestal() {
+export function Pedestal() {
   const object = useMemo(() => pedestal(), []);
   return <primitive object={object} />;
 }
@@ -141,6 +142,7 @@ export function Atelie3D() {
   const [heroId, setHeroId] = useState<HeroId>(asked && asked in HERO_RECIPES ? (asked as HeroId) : "cassiopeia");
   const base = HERO_RECIPES[heroId];
 
+  if (params.get("v") === "hi" || import.meta.env.VITE_ATELIE_VIEW === "hi") return <HighPoly />;
   if (params.get("v") === "3d") {
     // `?shape=0`: o corpo do artista sem remodelar, para comparar.
     const recipe = params.get("shape") === "0" ? { ...base, shape: undefined } : base;

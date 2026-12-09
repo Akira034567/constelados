@@ -660,3 +660,9 @@ body {
 .hero-sheet p {
   margin: 0;
 }
+
+.hp-stats {
+  margin: 0 0 8px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
