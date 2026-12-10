@@ -9,6 +9,7 @@ import { setSquad, useMeta } from "../store/meta";
 import { CLASS_ICON, LevelPill, Stars } from "../ui/bits";
 import { haptic, sfx } from "../ui/feedback";
 import { HeroCard } from "../ui/HeroCard";
+import { heroOrder, nameFilter, SearchField, SortMenu, type SortKey } from "../ui/HeroFilters";
 import { Portrait, rarityRing } from "../ui/Portrait";
 import { Tip } from "../ui/Tip";
 import { TopBar } from "../ui/TopBar";
@@ -45,6 +46,9 @@ const ROW = [...DEPLOY.keys()].sort((a, b) => DEPLOY[a]!.x - DEPLOY[b]!.x);
 const FRONT_Y = Math.min(...DEPLOY.map((p) => p.y));
 const isFront = (slot: number) => DEPLOY[slot]!.y === FRONT_Y;
 
+/** A ordem da bandeja fica como o jogador deixou ao sair e voltar (a busca não: voltar mostra todos). */
+let benchSort: SortKey = "rarity";
+
 export function Squad() {
   const squad = useMeta((s) => s.save.squad);
   const roster = useMeta((s) => s.save.roster);
@@ -54,7 +58,19 @@ export function Squad() {
   /** Depois de soltar, o navegador ainda manda um clique: este o ignora. */
   const swallowClick = useRef(false);
   const members = squadIds(squad);
-  const owned = HERO_IDS.filter((id) => roster[id]).sort((a, b) => HEROES[b].rarity - HEROES[a].rarity || (roster[b]?.level ?? 1) - (roster[a]?.level ?? 1));
+  const [query, setQueryState] = useState("");
+  const [sort, setSortState] = useState(benchSort);
+  const setSort = (s: SortKey) => setSortState((benchSort = s));
+  const benchBox = useRef<HTMLDivElement>(null);
+  /** Altura da bandeja antes da busca: buscando, ela não encolhe (os heróis 3D não pulam a cada letra). */
+  const [benchHeight, setBenchHeight] = useState<number | undefined>(undefined);
+  const setQuery = (q: string) => {
+    if (!query && q) setBenchHeight(benchBox.current?.offsetHeight);
+    if (!q) setBenchHeight(undefined);
+    setQueryState(q);
+  };
+  const owned = HERO_IDS.filter((id) => roster[id]);
+  const bench = owned.filter(nameFilter(query)).sort(heroOrder(roster, sort));
   const magnitude = members.reduce((sum, id) => sum + MAGNITUDE[HEROES[id].rarity], 0);
   // Libra conta para as três famílias.
   const families: Map<string, number> = familyCounts(members);
@@ -241,15 +257,19 @@ export function Squad() {
       {/* O esquadrão em 3D aparece aqui no meio, na mesma formação. */}
       <div className="min-h-4 flex-1" />
 
+      {/* A linha da busca fica parada; só os heróis rolam (assim o menu da ordem não é cortado). */}
       <div
+        ref={benchBox}
         data-drop="bench"
-        className={`panel interactive no-scrollbar relative max-h-[36%] overflow-y-auto rounded-t-[28px] !border-b-0 px-4 pt-3.5 pb-28 transition-shadow ${
+        className={`panel interactive relative flex max-h-[36%] flex-col rounded-t-[28px] !border-b-0 pt-2.5 transition-shadow ${
           fromSlot && drag?.over?.type === "bench" ? "shadow-[inset_0_0_0_2px_rgba(255,95,120,0.6)]" : ""
         }`}
+        style={{ minHeight: benchHeight }}
       >
-        <div className="mb-2.5 flex items-center justify-between gap-2">
-          <span className="label">Seus heróis · {owned.length}</span>
-          <span className="text-[11px] text-dim">Toque para escalar ou tirar</span>
+        <div className="mb-2 flex shrink-0 items-center gap-2 px-4">
+          <span className="label shrink-0">Seus heróis · {owned.length}</span>
+          <SearchField value={query} onChange={setQuery} placeholder="Buscar" compact />
+          <SortMenu value={sort} onChange={setSort} up compact />
         </div>
         <AnimatePresence>
           {fromSlot && (
@@ -263,31 +283,34 @@ export function Squad() {
             </motion.div>
           )}
         </AnimatePresence>
-        <div className="grid grid-cols-4 gap-2">
-          {owned.map((id) => {
-            const slot = squad.indexOf(id);
-            return (
-              <div
-                key={id}
-                onPointerDown={(e) => press(e, id, { type: "bench" })}
-                className={`relative transition-opacity ${drag?.heroId === id && drag.from.type === "bench" ? "opacity-30" : ""}`}
-                style={{ touchAction: "pan-y" }}
-              >
-                <HeroCard
-                  heroId={id}
-                  owned
-                  awakening={roster[id]?.awakening}
-                  level={roster[id]?.level ?? 1}
-                  ascension={roster[id]?.ascension}
-                  slot={slot >= 0 ? slot : undefined}
-                  compact
-                  selected={slot >= 0}
-                  silent
-                  onClick={() => tapBench(id)}
-                />
-              </div>
-            );
-          })}
+        <div className="no-scrollbar min-h-0 overflow-y-auto px-4 pb-28">
+          <div className="grid grid-cols-4 gap-2">
+            {bench.map((id) => {
+              const slot = squad.indexOf(id);
+              return (
+                <div
+                  key={id}
+                  onPointerDown={(e) => press(e, id, { type: "bench" })}
+                  className={`relative transition-opacity ${drag?.heroId === id && drag.from.type === "bench" ? "opacity-30" : ""}`}
+                  style={{ touchAction: "pan-y" }}
+                >
+                  <HeroCard
+                    heroId={id}
+                    owned
+                    awakening={roster[id]?.awakening}
+                    level={roster[id]?.level ?? 1}
+                    ascension={roster[id]?.ascension}
+                    slot={slot >= 0 ? slot : undefined}
+                    compact
+                    selected={slot >= 0}
+                    silent
+                    onClick={() => tapBench(id)}
+                  />
+                </div>
+              );
+            })}
+          </div>
+          {bench.length === 0 && <p className="py-6 text-center text-[13px] text-dim">Nenhum herói chamado “{query.trim()}”.</p>}
         </div>
       </div>
 
