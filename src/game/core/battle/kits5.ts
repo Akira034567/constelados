@@ -1,6 +1,6 @@
 import { DIRS, type Dir, type Pos } from "../types";
-import { addShield, applyPoison, aw, damage, heal, moveAlong, proc, pullTo, push, swap, teleport, type Ctx } from "./effects";
-import { add, alive, cells, dirToward, enemies, heroes, inBounds, isAdjacent, line, manhattan, opposite, same, unitAt, unitsOn } from "./grid";
+import { addShield, applyPoison, aw, damage, heal, moveAlong, placeAt, proc, pullTo, push, swap, teleport, type Ctx } from "./effects";
+import { add, alive, cells, dirToward, enemies, heroes, inBounds, isAdjacent, laidOut, line, manhattan, opposite, same, swapPlan, unitAt, unitsOn } from "./grid";
 import {
   adjacentEnemyCells,
   allyAt,
@@ -197,7 +197,7 @@ const argo: SkillLogic = {
   steps: 1,
   aim: "cell",
   style: "magic",
-  targets: (s, u) => (stuck(u) ? [] : alliesWithin(s, u, aw(u, 1) ? 5 : 4).filter((a) => canDisplace(s, a, { swap: true })).map(here)),
+  targets: (s, u) => (stuck(u) ? [] : alliesWithin(s, u, aw(u, 1) ? 5 : 4).filter((a) => canDisplace(s, a, { swap: true }) && !!swapPlan(s, u, a)).map(here)),
   resolve(ctx, u, [pick]) {
     const ally = allyAt(ctx.s, pick!);
     if (!ally) return;
@@ -775,8 +775,12 @@ const pleiadesUlt = selfCast(
     if (aw(u, 5)) proc(ctx, u, 5);
     for (const ally of sisters) {
       if (!isAdjacent(ally, u) && canDisplace(s, ally, { swap: true })) {
-        const spot = DIRS.map((d) => add(u, d)).find((p) => freeCell(s, p));
-        if (spot) teleport(ctx, ally, spot);
+        // O Dragão chega com o corpo ajeitado nas casas livres (`laidOut`).
+        const parts = DIRS.map((d) => add(u, d))
+          .filter((p) => freeCell(s, p))
+          .map((p) => laidOut(s, ally, p))
+          .find((p) => p);
+        if (parts) placeAt(ctx, ally, parts);
       }
       sisterHeal(ctx, u, ally, aw(u, 5) ? 4 : 3);
     }

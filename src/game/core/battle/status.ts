@@ -102,13 +102,11 @@ export const axisActive = (s: BattleState) => fieldsOf(s, "eixo").length > 0;
 export interface DisplaceOptions {
   /** Empurra até chefes imóveis (Chifrada do Touro, Segura o Céu do Hércules). */
   force?: boolean;
-  /** Troca de lugar ou teleporte (não um empurrão): o corpo do Dragão não cabe. */
-  swap?: boolean;
   /**
-   * Na troca, o Dragão vai inteiro, com o corpo do mesmo jeito (Reflexo da Cassiopeia); quem troca confere
-   * se cabe (`swapFits`). Chefes 2×2 continuam de fora.
+   * Troca de lugar ou teleporte (não um empurrão): chefes 2×2 não cabem. O Dragão vai com o corpo
+   * ajeitado: quem troca confere se há lugar para ele (`swapPlan`, `laidOut`).
    */
-  whole?: boolean;
+  swap?: boolean;
 }
 
 /**
@@ -120,7 +118,7 @@ export function canDisplace(s: BattleState, u: Unit, opts: DisplaceOptions = {})
   if (axisActive(s)) return false;
   if (u.immovable && !opts.force) return false;
   if (isRooted(u) || u.anchored) return false;
-  if (opts.swap && (u.size > 1 || (u.body?.length && !opts.whole))) return false;
+  if (opts.swap && u.size > 1) return false;
   if (u.side === "hero") {
     if (u.kind === "ave_do_paraiso") return false;
     if (u.kind === "compasso" && s.units.some((e) => alive(e) && e.side === "enemy" && isAdjacent(e, u))) return false;

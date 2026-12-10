@@ -1,6 +1,6 @@
 import type { HeroId } from "../../data/heroes";
 import { DIRS, DOWN, LEFT, RIGHT, type Dir, type Pos } from "../types";
-import { addShield, applyPoison, aw, damage, heal, moveAlong, proc, push, teleport, venomTurns, type Ctx } from "./effects";
+import { addShield, applyPoison, aw, damage, heal, moveAlong, proc, push, swap, teleport, venomTurns, type Ctx } from "./effects";
 import {
   add,
   alive,
@@ -18,7 +18,7 @@ import {
   neighbors,
   occupies,
   same,
-  swapFits,
+  swapPlan,
   unitAt,
   unitsOn,
 } from "./grid";
@@ -219,7 +219,7 @@ const escorpiaoUlt: SkillLogic = {
 
 /** Alcance do Reflexo (Caph, 1º Despertar: 4). */
 const reach = (u: Unit) => (aw(u, 1) ? 4 : 3);
-const swappable = (s: BattleState, u: Unit) => living(s).filter((o) => canDisplace(s, o, { swap: true, whole: true }) && manhattan(here(o), here(u)) <= reach(u));
+const swappable = (s: BattleState, u: Unit) => living(s).filter((o) => canDisplace(s, o, { swap: true }) && manhattan(here(o), here(u)) <= reach(u));
 
 /** Espelho: inimigo que ela tira do lugar leva 1 de dano (Ruchbah, 3º Despertar: 2). */
 function mirror(ctx: Ctx, u: Unit, moved: Unit[]) {
@@ -231,10 +231,10 @@ const cassiopeia: SkillLogic = {
   steps: 2,
   aim: "cell",
   style: "magic",
-  // O Dragão troca inteiro: só com quem deixa o corpo dele caber (`swapFits`).
+  // O Dragão ajeita o corpo: só com quem deixa lugar para ele (`swapPlan`).
   targets: (s, u, picks) => {
     const units = swappable(s, u);
-    const partners = (a: Unit) => units.filter((b) => b !== a && swapFits(s, a, b));
+    const partners = (a: Unit) => units.filter((b) => b !== a && !!swapPlan(s, a, b));
     if (picks.length === 0) return units.filter((a) => partners(a).length > 0).map(here);
     const first = unitAt(s, picks[0]!);
     return first ? partners(first).map(here) : [];
@@ -245,8 +245,7 @@ const cassiopeia: SkillLogic = {
     if (!a || !b || a === b) return;
     ctx.events.push({ t: "attack", id: u.id, to: first!, style: "magic" });
     if (aw(u, 1) && [first!, second!].some((p) => manhattan(p, here(u)) > 3)) proc(ctx, u, 1);
-    teleport(ctx, a, second!);
-    teleport(ctx, b, first!);
+    swap(ctx, a, b);
     // Segin (2º Despertar): aliados trocados ganham escudo.
     const allies = [a, b].filter((unit) => unit.side === "hero");
     if (aw(u, 2) && allies.length > 0) {
@@ -270,7 +269,8 @@ function throneCenters(s: BattleState, u: Unit): Pos[] {
       const c = { x, y };
       if (manhattan(c, here(u)) > 3) continue;
       const inside = unitsOn(s, areaAround(c));
-      if (inside.length === 0 || inside.some((o) => !canDisplace(s, o, { swap: true }))) continue;
+      // O Trono gira a área como um bloco: o corpo do Dragão não gira junto.
+      if (inside.length === 0 || inside.some((o) => !canDisplace(s, o, { swap: true }) || o.body?.length)) continue;
       out.push(c);
     }
   }

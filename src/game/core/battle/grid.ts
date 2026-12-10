@@ -180,17 +180,57 @@ export function serpentRoutes(s: BattleState, u: Unit, range: number, parts: Pos
 }
 
 /**
- * Trocar `a` e `b` de lugar cabe? Cada um vai inteiro para a casa do outro (o Dragão leva o corpo junto,
- * do mesmo jeito): tudo dentro do tabuleiro, sem cair em cima de outra peça nem um do outro.
+ * As casas da peça (cabeça primeiro) com a cabeça em `to`, numa troca de lugar ou teleporte. O corpo do
+ * Dragão vai do mesmo jeito, se couber; senão, ajeita-se nas casas livres, cada parte o mais perto
+ * possível de onde iria. `keepOut`: casas que outra peça vai ocupar; `leaving`: peças que saem do lugar
+ * (as casas delas contam como livres). Sem lugar para o corpo inteiro: null.
  */
-export function swapFits(s: BattleState, a: Unit, b: Unit): boolean {
-  const moved = (u: Unit, to: Unit) => cells(u).map((c) => ({ x: c.x + to.x - u.x, y: c.y + to.y - u.y }));
-  const all = [...moved(a, b), ...moved(b, a)];
-  if (all.some((c) => !inBounds(s, c)) || new Set(all.map(key)).size !== all.length) return false;
-  return all.every((c) => {
+export function laidOut(s: BattleState, u: Unit, to: Pos, keepOut: Pos[] = [], leaving: Unit[] = []): Pos[] | null {
+  const body = u.body ?? [];
+  if (body.length === 0) return [{ x: to.x, y: to.y }];
+  const ideal = body.map((b) => ({ x: b.x + to.x - u.x, y: b.y + to.y - u.y }));
+  const blocked = new Set([...keepOut, to].map(key));
+  const free = (c: Pos) => {
+    if (!inBounds(s, c) || blocked.has(key(c))) return false;
     const other = unitAt(s, c);
-    return !other || other === a || other === b;
-  });
+    return !other || other === u || leaving.includes(other);
+  };
+  let best: Pos[] | null = null;
+  let bestCost = Infinity;
+  const path: Pos[] = [];
+  // Busca em profundidade, a casa mais perto do desenho primeiro: o mesmo jeito sai logo de cara.
+  const walk = (from: Pos, cost: number) => {
+    if (cost >= bestCost) return;
+    const i = path.length;
+    if (i === body.length) {
+      best = [...path];
+      bestCost = cost;
+      return;
+    }
+    const goal = ideal[i]!;
+    const options = DIRS.map((d) => add(from, d))
+      .filter((c) => free(c) && !path.some((p) => same(p, c)))
+      .sort((a, b) => manhattan(a, goal) - manhattan(b, goal));
+    for (const c of options) {
+      path.push(c);
+      walk(c, cost + manhattan(c, goal));
+      path.pop();
+    }
+  };
+  walk(to, 0);
+  return best ? [{ x: to.x, y: to.y }, ...(best as Pos[])] : null;
+}
+
+/** Para onde vai cada um (cabeça primeiro) ao trocar `a` e `b` de lugar; o Dragão ajeita o corpo (`laidOut`). Sem jeito: null. */
+export function swapPlan(s: BattleState, a: Unit, b: Unit): { a: Pos[]; b: Pos[] } | null {
+  if (a.body?.length && b.body?.length) return null;
+  if (b.body?.length) {
+    const flipped = swapPlan(s, b, a);
+    return flipped && { a: flipped.b, b: flipped.a };
+  }
+  const bCells = [{ x: a.x, y: a.y }];
+  const aCells = laidOut(s, a, b, bCells, [b]);
+  return aCells && { a: aCells, b: bCells };
 }
 
 /** As casas da serpente (a ponta que puxa primeiro) depois de a ponta andar por `route` (route[0] = parts[0]). */

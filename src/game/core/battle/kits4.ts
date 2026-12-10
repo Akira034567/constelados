@@ -1,6 +1,6 @@
 import { DIRS, type Dir, type Pos } from "../types";
 import { addShield, applyPoison, damage, heal, makeBlock, moveAlong, push, swap, teleport, type Ctx } from "./effects";
-import { add, alive, cells, dirTo, enemies, heroes, inBounds, isAdjacent, line, manhattan, neighbors, opposite, same, unitAt } from "./grid";
+import { add, alive, cells, dirTo, enemies, heroes, inBounds, isAdjacent, line, manhattan, neighbors, opposite, same, swapPlan, unitAt } from "./grid";
 import {
   adjacentEnemyCells,
   allyAt,
@@ -94,7 +94,7 @@ function rescue(range: number, after: (ctx: Ctx, u: Unit, ally: Unit) => void): 
     steps: 1,
     aim: "cell",
     style: "magic",
-    targets: (s, u) => (stuck(u) ? [] : alliesWithin(s, u, range).filter((a) => canDisplace(s, a, { swap: true })).map(here)),
+    targets: (s, u) => (stuck(u) ? [] : alliesWithin(s, u, range).filter((a) => canDisplace(s, a, { swap: true }) && !!swapPlan(s, u, a)).map(here)),
     resolve(ctx, u, [pick]) {
       const ally = allyAt(ctx.s, pick!);
       if (!ally) return;

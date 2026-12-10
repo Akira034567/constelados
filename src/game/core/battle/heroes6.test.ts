@@ -474,22 +474,57 @@ describe("★6 Nova", () => {
     expect(hp(after, e.id)).toBe(3);
   });
 
-  it("Cassiopeia — Reflexo troca o Dragão inteiro, se o corpo couber", () => {
-    const front = foe("fragmento", 2, 2); // na frente da cabeça: o corpo cairia onde o outro vai parar
-    const low = foe("fragmento", 1, 5); // o corpo sairia do tabuleiro
-    const s = board([hero("cassiopeia", 1, 3), hero("dragao", 2, 3, { body: [{ x: 2, y: 4 }, { x: 2, y: 5 }] }), hero("corvo", 0, 1), front, low]);
-    expect(skillTargets(s, "h:cassiopeia", "skill")).toContainEqual({ x: 2, y: 3 });
-    const partners = skillTargets(s, "h:cassiopeia", "skill", [{ x: 2, y: 3 }]);
-    expect(partners).toContainEqual({ x: 0, y: 1 });
-    expect(partners).not.toContainEqual({ x: 2, y: 2 });
-    expect(partners).not.toContainEqual({ x: 1, y: 5 });
-    const after = run(s, "cassiopeia", { x: 2, y: 3 }, { x: 0, y: 1 });
-    expect(cells(byId(after, "h:dragao")!)).toEqual([
-      { x: 0, y: 1 },
-      { x: 0, y: 2 },
-      { x: 0, y: 3 },
+  it("Cassiopeia — Reflexo troca o Dragão: o corpo vai do mesmo jeito, ou se ajeita onde der", () => {
+    const front = foe("fragmento", 2, 2); // na frente da cabeça: o corpo não pode ir reto
+    const s = board([
+      hero("cassiopeia", 1, 2),
+      hero("dragao", 2, 3, { body: [{ x: 2, y: 4 }, { x: 2, y: 5 }] }),
+      hero("corvo", 0, 0),
+      foe("fragmento", 1, 0),
+      foe("fragmento", 0, 1),
+      front,
     ]);
-    expect(at(after, "h:corvo")).toEqual({ x: 2, y: 3 });
+    const partners = skillTargets(s, "h:cassiopeia", "skill", [{ x: 2, y: 3 }]);
+    // Cabe do mesmo jeito.
+    expect(partners).toContainEqual({ x: 0, y: 1 });
+    // No canto fechado, não há lugar para o corpo.
+    expect(partners).not.toContainEqual({ x: 0, y: 0 });
+    // Na frente: o corpo se ajeita ao lado.
+    expect(partners).toContainEqual({ x: 2, y: 2 });
+    const after = run(s, "cassiopeia", { x: 2, y: 3 }, { x: 2, y: 2 });
+    expect(cells(byId(after, "h:dragao")!)).toEqual([
+      { x: 2, y: 2 },
+      { x: 3, y: 2 },
+      { x: 3, y: 3 },
+    ]);
+    expect(at(after, front.id)).toEqual({ x: 2, y: 3 });
+  });
+
+  it("Dragão — os outros heróis também trocam com ele, e o corpo se ajeita", () => {
+    const dragon = () => hero("dragao", 2, 3, { body: [{ x: 2, y: 4 }, { x: 2, y: 5 }] });
+    // Resgate do Golfinho: perto da borda de baixo, a cauda vira.
+    const g = run(board([hero("golfinho", 4, 4), dragon(), foe("fragmento", 0, 0)]), "golfinho", { x: 2, y: 3 });
+    expect(cells(byId(g, "h:dragao")!)).toEqual([
+      { x: 4, y: 4 },
+      { x: 4, y: 5 },
+      { x: 3, y: 5 },
+    ]);
+    expect(at(g, "h:golfinho")).toEqual({ x: 2, y: 3 });
+    // Astúcia da Raposa: encostada no corpo, troca com o Dragão (ela vai para a cabeça).
+    const r = run(board([hero("raposa", 3, 4), dragon(), foe("fragmento", 0, 0)]), "raposa", { x: 2, y: 4 });
+    expect(at(r, "h:raposa")).toEqual({ x: 2, y: 3 });
+    expect(cells(byId(r, "h:dragao")!)).toEqual([
+      { x: 3, y: 4 },
+      { x: 3, y: 5 },
+      { x: 4, y: 5 },
+    ]);
+    // Reencontro das Plêiades: o Dragão ferido vem para o lado dela, com o corpo junto.
+    const p = runUlt(board([hero("pleiades", 0, 0, { ult: 4 }), hero("dragao", 2, 3, { body: [{ x: 2, y: 4 }, { x: 2, y: 5 }], hp: 3 }), foe("fragmento", 4, 0)]), "pleiades", { x: 0, y: 0 });
+    expect(cells(byId(p, "h:dragao")!)).toEqual([
+      { x: 1, y: 0 },
+      { x: 1, y: 1 },
+      { x: 1, y: 2 },
+    ]);
   });
 
   it("Dragão — Thuban: a cabeça avança 2, a cauda fica, e o Dragão cresce 2 casas e aperta", () => {

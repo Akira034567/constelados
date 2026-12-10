@@ -240,7 +240,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     family: "boreal",
     stats: { hp: 10, atk: 2, move: 3 },
     ultCost: 4,
-    skill: { name: "Reflexo", desc: "Troca de lugar duas unidades a até 3 casas dela (o Dragão vai inteiro, se o corpo couber)." },
+    skill: { name: "Reflexo", desc: "Troca de lugar duas unidades a até 3 casas dela (o Dragão leva o corpo junto, ajeitado onde couber)." },
     passive: { name: "Espelho", desc: "Inimigos deslocados por ela levam 1 de dano." },
     ult: { name: "Trono", desc: "Gira uma área 3×3 em 90°, levando junto a mira dos inimigos." },
     palette: { body: "#7c5cff", accent: "#ffd86b", trim: "#2e2166" },

@@ -1,5 +1,5 @@
 import { addShield, heal, moveAlong, push, swap } from "./effects";
-import { add, neighbors, opposite, unitAt } from "./grid";
+import { add, neighbors, opposite, swapPlan, unitAt } from "./grid";
 import { allyAt, attackFx, freeCell, healOne, here, melee, selfCast, shot, stuck, type Kit } from "./skillkit";
 import { canDisplace, mark } from "./status";
 
@@ -33,7 +33,7 @@ export const KITS3 = {
       targets: (s, u) =>
         stuck(u) ? [] : neighbors(s, u).filter((p) => {
           const other = unitAt(s, p);
-          return !!other && canDisplace(s, other, { swap: true });
+          return !!other && canDisplace(s, other, { swap: true }) && !!swapPlan(s, u, other);
         }),
       resolve(ctx, u, [pick]) {
         const other = unitAt(ctx.s, pick!);

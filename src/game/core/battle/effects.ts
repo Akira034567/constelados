@@ -1,6 +1,6 @@
 import { ENEMIES, enemyStats, type EnemyKind } from "../../data/enemies";
 import { DOWN, type Dir, type Pos } from "../types";
-import { add, alive, backingUp, byId, cells, enemies, face, heroes, inBounds, isAdjacent, key, same, serpentBack, unitAt } from "./grid";
+import { add, alive, backingUp, byId, cells, enemies, face, heroes, inBounds, isAdjacent, key, same, serpentBack, swapPlan, unitAt } from "./grid";
 import { afterDamage, armorOf, ashes, attackBonus, ignoresShield, immunity, onDeath, onKill, takenBonus } from "./passives";
 import { canDisplace, fieldAt, removeField, root, type DisplaceOptions } from "./status";
 import type { BattleEvent, BattleState, Unit } from "./types";
@@ -376,12 +376,23 @@ export function teleport(ctx: Ctx, unit: Unit, to: Pos): void {
   trap(ctx, unit);
 }
 
-/** Troca duas unidades de lugar. */
+/** Põe a peça nas casas `parts` (cabeça primeiro; ver `laidOut`), como num teleporte. */
+export function placeAt(ctx: Ctx, unit: Unit, parts: Pos[]): void {
+  const from = { x: unit.x, y: unit.y };
+  const to = parts[0]!;
+  unit.x = to.x;
+  unit.y = to.y;
+  if (unit.body?.length) unit.body = parts.slice(1);
+  ctx.events.push({ t: "teleport", id: unit.id, from, to });
+  trap(ctx, unit);
+}
+
+/** Troca duas unidades de lugar; o Dragão leva o corpo ajeitado (`swapPlan`). */
 export function swap(ctx: Ctx, a: Unit, b: Unit): void {
-  const pa = { x: a.x, y: a.y };
-  const pb = { x: b.x, y: b.y };
-  teleport(ctx, a, pb);
-  teleport(ctx, b, pa);
+  const plan = swapPlan(ctx.s, a, b);
+  if (!plan) return;
+  placeAt(ctx, a, plan.a);
+  placeAt(ctx, b, plan.b);
 }
 
 /**
