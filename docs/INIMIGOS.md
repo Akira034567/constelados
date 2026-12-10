@@ -214,10 +214,16 @@ O Buraco Negro tem um passo a mais: o Meshy fez a esfera prateada e o anel roxo,
 `node scripts/fix-buraco.mjs` (depois do passo 2) separa a peça em esfera preta sem luz, anel laranja
 aceso e cristais.
 
+O Cometa também foi consertado à mão: o Meshy modelou junto a lua escura do fundo da arte, que no
+tabuleiro aparecia como uma cúpula cinza. A textura dele ganhou transparência (recorte de alfa) onde
+ficava a lua e nos vãos entre as chamas. Se o Cometa for reduzido de novo, o recorte se perde.
+
 Os modelos vieram de arte 2D e são quase chatos: no tabuleiro ficam sempre de frente para a câmera e
 inclinados para trás, em vez de girar com a mira. A exceção é o Pulsar, que é redondo e tem os feixes
-no eixo da mira. O Cometa espelha quando mira para a direita, para a cabeça ir na frente. A Lente
-inclina quase o ângulo todo da câmera: o disco aceso fica fundo no anel, e de cima a borda o esconderia.
+no eixo da mira. O Cometa espelha quando mira para a direita, para a cabeça ir na frente. A Lente e o
+Asteroide inclinam quase o ângulo todo da câmera: o disco aceso da Lente fica fundo no anel, e as
+crateras do Asteroide ficam na frente. O Quasar não inclina: o disco dele é deitado, e inclinar o
+poria de lado para a câmera.
 
 | Inimigo | Modelo | Triângulos | Movimento |
 |---|---|---|---|
@@ -225,7 +231,7 @@ inclina quase o ângulo todo da câmera: o disco aceso fica fundo no anel, e de 
 | Lente | anel de cristal com o disco magenta aceso e um espinho embaixo | 796 | flutua |
 | Buraco Negro | esfera preta com anel laranja aceso e lascas violeta em volta | 784 | flutua |
 | Eclipse | disco negro com a coroa dourada em espinhos e lascas violeta; vermelha na fase 2 | 1600 | flutua, a coroa gira |
-| Cometa | cristal violeta com a cauda ciano, uma placa sem espessura | 691 | flutua |
+| Cometa | cristal violeta com a cauda ciano, uma placa sem espessura; sem a lua da arte | 691 | flutua |
 | Meteoro | rocha vermelha com veios de lava e lascas soltas | 800 | flutua |
 | Labareda | chama magenta em espiral | 798 | flutua e tremula |
 | Pulsar | núcleo com anel e dois feixes de cristal | 798 | flutua e gira com a mira |

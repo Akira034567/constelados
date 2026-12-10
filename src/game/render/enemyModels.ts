@@ -23,7 +23,9 @@ export interface EnemyModel {
   mirrors?: boolean;
   /**
    * Quanto do ângulo da câmera a peça inclina para trás (padrão 0,55). A Lente vai quase toda: o
-   * disco aceso fica fundo dentro do anel, e de cima a borda o esconderia.
+   * disco aceso fica fundo dentro do anel, e de cima a borda o esconderia. O Asteroide também, para
+   * mostrar as crateras, que estão na frente. O Quasar não inclina: o disco dele é deitado, e inclinar
+   * o poria de lado para a câmera.
    */
   lean?: number;
 }
@@ -42,12 +44,12 @@ export const ENEMY_MODELS: Partial<Record<EnemyKind, EnemyModel>> = {
   // Os feixes são metade do comprimento: maior que os outros para o núcleo não sumir.
   pulsar: { size: 1.3, y: 0.55, turns: true },
   // Pesado: fica baixo e não flutua (ver `EnemyFigure`).
-  asteroide: { size: 0.95, y: 0.44 },
+  asteroide: { size: 0.95, y: 0.44, lean: 0.9 },
   ana_branca: { size: 0.86, y: 0.58 },
   magnetar: { size: 0.98, y: 0.56 },
   gigante: { size: 0.96, y: 0.62 },
   espectro: { size: 1.08, y: 0.66 },
-  quasar: { size: 0.98, y: 0.6 },
+  quasar: { size: 0.98, y: 0.6, lean: 0 },
 };
 
 const HOSTED: Record<string, string> = JSON.parse(import.meta.env.VITE_MODEL_URLS ?? "{}");
