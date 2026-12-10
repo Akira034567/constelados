@@ -1676,7 +1676,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     ultCost: 4,
     skill: {
       name: "Enrosco",
-      desc: "O Dragão sacode o corpo sem sair do lugar: todo inimigo colado nele leva dano; o que ficar na curva, colado em 2 partes, leva o dobro e fica preso. Onde se enroscar, você escolhe ao andar (ele anda para a frente, dando a volta no corpo ou de ré).",
+      desc: "O Dragão sacode o corpo sem sair do lugar: todo inimigo colado nele leva o ataque vezes as partes coladas nele, até 4 (na curva, o dobro; abraçado por 3 ou 4, o triplo ou o quádruplo); com 2 partes ou mais, fica preso. Onde se enroscar, você escolhe ao andar: ele anda como qualquer herói, e o corpo vai atrás dele.",
     },
     passive: { name: "Escamas", desc: "Só a cabeça sente o golpe inteiro: o que pega só o corpo fere 1. Raios inimigos param no corpo e ferem 1 por parte." },
     ult: {

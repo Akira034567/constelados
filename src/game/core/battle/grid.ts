@@ -99,14 +99,14 @@ const gatekeepers = (s: BattleState) => s.units.filter((o) => alive(o) && o.side
  * ocupada, e não atravessa inimigos. Devolve o caminho até cada destino.
  *
  * Exceções de regra: quem está preso não anda; Sandálias Aladas (Perseu) e Asas Abertas (Pégaso, 6º
- * Despertar) passam por cima de qualquer unidade; o Dragão anda como cobra (`serpentPaths`); inimigo
- * que entra numa casa colada no Cérbero para ali (Portão).
+ * Despertar) passam por cima de qualquer unidade; o Dragão anda como qualquer herói, sem que o próprio
+ * corpo o atrapalhe, e só vai aonde o corpo cabe atrás dele (`followBody`); inimigo que entra numa casa
+ * colada no Cérbero para ali (Portão).
  */
 export function reachable(s: BattleState, u: Unit, range: number): Map<string, Pos[]> {
   const start = { x: u.x, y: u.y };
   const paths = new Map<string, Pos[]>([[key(start), [start]]]);
   if ((u.rooted ?? 0) > 0) return paths;
-  if (u.body?.length) return serpentPaths(s, u, range);
   const frontier: Pos[][] = [[start]];
   const flies = u.side === "hero" && (u.kind === "perseu" || (u.kind === "pegaso" && (u.awakening ?? 0) >= 6));
   const gates = u.side === "enemy" ? gatekeepers(s) : [];
@@ -131,64 +131,19 @@ export function reachable(s: BattleState, u: Unit, range: number): Map<string, P
     const tip = path[path.length - 1]!;
     const other = unitAt(s, tip);
     if (other && other !== u) paths.delete(k);
+    else if (u.body?.length && path.length > 1 && !followBody(s, u, path)) paths.delete(k);
   }
   return paths;
 }
 
 /**
- * Dragão: todos os caminhos da cabeça até `range` passos, com o corpo seguindo o rastro, do mais curto
- * para o mais longo (o primeiro é ficar parado). A cabeça não entra no próprio corpo, mas entra nas
- * casas que ele já deixou: dá a volta e se enrola. Atravessa aliados como todo herói, mas nem a cabeça
- * nem o corpo terminam em cima de outra peça. `parts`: as casas, a ponta que puxa primeiro (de ré, a
- * cauda puxa; ver `serpentBack`).
- */
-export function serpentRoutes(s: BattleState, u: Unit, range: number, parts: Pos[] = cells(u)): Pos[][] {
-  const size = parts.length - 1;
-  const tailFirst = parts.slice(1).reverse();
-  const start = parts[0]!;
-  const free = (c: Pos) => {
-    const other = unitAt(s, c);
-    return !other || other === u;
-  };
-  const out: Pos[][] = [[start]];
-  const seen = new Set<string>();
-  let frontier: Pos[][] = [[start]];
-  for (let step = 0; step < range; step++) {
-    const next: Pos[][] = [];
-    for (const path of frontier) {
-      const trail = [...tailFirst, ...path];
-      // Ao andar, a cauda sai da casa dela; a cabeça e o resto do corpo continuam ocupando.
-      const staying = size > 0 ? trail.slice(-size) : [];
-      const tip = path[path.length - 1]!;
-      for (const d of DIRS) {
-        const n = add(tip, d);
-        if (!inBounds(s, n) || staying.some((c) => c.x === n.x && c.y === n.y)) continue;
-        const other = unitAt(s, n);
-        if (other && other !== u && other.side !== u.side) continue;
-        const moved = [...path, n];
-        const now = [...trail, n].slice(-size - 1);
-        const state = now.map(key).join("|");
-        if (seen.has(state)) continue;
-        seen.add(state);
-        next.push(moved);
-        if (now.every(free)) out.push(moved);
-      }
-    }
-    frontier = next;
-  }
-  return out;
-}
-
-/**
- * As casas da peça (cabeça primeiro) com a cabeça em `to`, numa troca de lugar ou teleporte. O corpo do
- * Dragão vai do mesmo jeito, se couber; senão, ajeita-se nas casas livres, cada parte o mais perto
+ * As casas do Dragão (cabeça primeiro) com a cabeça em `to` e o corpo o mais perto possível de `ideal`
+ * (uma casa por parte): igual, se couber; senão, ajeitado nas casas livres, cada parte o mais perto
  * possível de onde iria. `keepOut`: casas que outra peça vai ocupar; `leaving`: peças que saem do lugar
  * (as casas delas contam como livres). Sem lugar para o corpo inteiro: null.
  */
-export function laidOut(s: BattleState, u: Unit, to: Pos, keepOut: Pos[] = [], leaving: Unit[] = []): Pos[] | null {
-  const body = u.body ?? [];
-  if (body.length === 0) return [{ x: to.x, y: to.y }];
-  const ideal = body.map((b) => ({ x: b.x + to.x - u.x, y: b.y + to.y - u.y }));
+function layBody(s: BattleState, u: Unit, to: Pos, ideal: Pos[], keepOut: Pos[] = [], leaving: Unit[] = []): Pos[] | null {
+  const body = ideal;
   const blocked = new Set([...keepOut, to].map(key));
   const free = (c: Pos) => {
     if (!inBounds(s, c) || blocked.has(key(c))) return false;
@@ -221,6 +176,22 @@ export function laidOut(s: BattleState, u: Unit, to: Pos, keepOut: Pos[] = [], l
   return best ? [{ x: to.x, y: to.y }, ...(best as Pos[])] : null;
 }
 
+/** Numa troca de lugar ou teleporte: a cabeça em `to` e o corpo do mesmo jeito, ou ajeitado (`layBody`). */
+export function laidOut(s: BattleState, u: Unit, to: Pos, keepOut: Pos[] = [], leaving: Unit[] = []): Pos[] | null {
+  if (!u.body?.length) return [{ x: to.x, y: to.y }];
+  return layBody(s, u, to, u.body.map((b) => ({ x: b.x + to.x - u.x, y: b.y + to.y - u.y })), keepOut, leaving);
+}
+
+/**
+ * Dragão: as casas (cabeça primeiro) depois de a cabeça andar por `path` como qualquer herói. O corpo vai
+ * atrás dela, pelo rastro; onde o rastro não serve (passou por cima do próprio corpo), ajeita-se nas casas
+ * livres mais perto dele (`layBody`). Sem lugar para o corpo: null.
+ */
+export function followBody(s: BattleState, u: Unit, path: Pos[]): Pos[] | null {
+  const trail = slide(cells(u), path);
+  return layBody(s, u, trail[0]!, trail.slice(1));
+}
+
 /** Para onde vai cada um (cabeça primeiro) ao trocar `a` e `b` de lugar; o Dragão ajeita o corpo (`laidOut`). Sem jeito: null. */
 export function swapPlan(s: BattleState, a: Unit, b: Unit): { a: Pos[]; b: Pos[] } | null {
   if (a.body?.length && b.body?.length) return null;
@@ -233,68 +204,10 @@ export function swapPlan(s: BattleState, a: Unit, b: Unit): { a: Pos[]; b: Pos[]
   return aCells && { a: aCells, b: bCells };
 }
 
-/** As casas da serpente (a ponta que puxa primeiro) depois de a ponta andar por `route` (route[0] = parts[0]). */
+/** As casas da serpente (cabeça primeiro) se o corpo seguir o rastro da cabeça por `route` (route[0] = parts[0]); pode cair em cima dele mesmo. */
 export function slide(parts: Pos[], route: Pos[]): Pos[] {
   const trail = [...parts.slice(1).reverse(), ...route];
   return [route[route.length - 1]!, ...trail.slice(-parts.length, -1).reverse()];
-}
-
-/** Quantas vezes o caminho muda de direção. */
-function turns(path: Pos[]): number {
-  let out = 0;
-  for (let i = 2; i < path.length; i++) {
-    const a = path[i - 1]!;
-    const b = path[i - 2]!;
-    const c = path[i]!;
-    if (c.x - a.x !== a.x - b.x || c.y - a.y !== a.y - b.y) out++;
-  }
-  return out;
-}
-
-/**
- * Dragão de ré: a cauda puxa para casas livres e a cabeça recua por cima do próprio corpo (é como ele sai
- * de um canto). Para cada número de passos, um só jeito, o da cauda mais reta: `head` é o caminho da
- * cabeça, casa a casa, e `parts` as casas no fim (cabeça primeiro).
- */
-export function serpentBack(s: BattleState, u: Unit, range: number): { head: Pos[]; parts: Pos[] }[] {
-  const parts = cells(u);
-  if (parts.length < 3 || (u.rooted ?? 0) > 0) return [];
-  const back = [...parts].reverse();
-  const best = new Map<number, Pos[]>();
-  for (const route of serpentRoutes(s, u, range, back)) {
-    const k = route.length - 1;
-    if (k === 0) continue;
-    const old = best.get(k);
-    if (!old || turns([back[1]!, ...route]) < turns([back[1]!, ...old])) best.set(k, route);
-  }
-  return [...best.entries()]
-    .sort(([a], [b]) => a - b)
-    .map(([, route]) => {
-      const head = [parts[0]!];
-      for (let i = 1; i < route.length; i++) head.push(slide(back, route.slice(0, i + 1)).at(-1)!);
-      return { head, parts: slide(back, route).reverse() };
-    });
-}
-
-/** O passo é de ré: a cabeça entra primeiro na casa do pescoço. */
-export const backingUp = (u: Unit, head: Pos[]) => (u.body?.length ?? 0) >= 2 && head.length > 1 && same(head[1]!, u.body![0]!);
-
-/**
- * Dragão: o caminho mais curto da cabeça até cada casa aonde ele pode ir, andando para a frente (ver
- * `serpentRoutes`) ou de ré (`serpentBack`); no empate, para a frente.
- */
-export function serpentPaths(s: BattleState, u: Unit, range: number): Map<string, Pos[]> {
-  const paths = new Map<string, Pos[]>();
-  for (const route of serpentRoutes(s, u, range)) {
-    const k = key(route[route.length - 1]!);
-    if (!paths.has(k)) paths.set(k, route);
-  }
-  for (const { head } of serpentBack(s, u, range)) {
-    const k = key(head[head.length - 1]!);
-    const old = paths.get(k);
-    if (!old || head.length < old.length) paths.set(k, head);
-  }
-  return paths;
 }
 
 /** Casas em linha reta a partir de `from` (exclusive), até a borda ou `max` casas. */

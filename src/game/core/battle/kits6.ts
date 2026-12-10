@@ -1,7 +1,7 @@
 import { DIRS, type Dir, type Pos } from "../types";
 import { addShield, aw, damage, freeAround, heal, moveAlong, proc, push, setHp, shiftAll, swap, teleport, type Ctx } from "./effects";
 import { intentDamage } from "./enemyAi";
-import { add, alive, byId, cells, enemies, heroes, inBounds, isAdjacent, key, line, manhattan, opposite, same, serpentRoutes, slide, unitAt, unitsOn } from "./grid";
+import { add, alive, byId, cells, enemies, followBody, heroes, inBounds, isAdjacent, key, line, manhattan, opposite, reachable, same, unitAt, unitsOn } from "./grid";
 import { lasso } from "./kits5";
 import {
   adjacentEnemyCells,
@@ -795,11 +795,11 @@ const cruzeiroUlt = selfCast(
  */
 const maxBody = (u: Unit) => (aw(u, 5) ? 8 : 6);
 
-/**
- * Quanto o aperto multiplica o ataque contra um inimigo colado em `n` partes: 1 encostado, 2 na curva.
- * Eltanin (6º Despertar): uma vez por parte colada, até 4.
- */
-const coilFactor = (u: Unit, n: number) => (n === 0 ? 0 : aw(u, 6) ? Math.min(n, 4) : n >= 2 ? 2 : 1);
+/** Até quantas partes coladas contam no aperto. */
+const MAX_COIL = 4;
+
+/** Quanto o aperto multiplica o ataque contra um inimigo colado em `n` partes: uma vez por parte, até 4. */
+const coilFactor = (n: number) => Math.min(n, MAX_COIL);
 
 /** Um jeito de o Dragão andar: o caminho da cabeça e as casas no fim (cabeça primeiro). */
 interface Slither {
@@ -807,26 +807,18 @@ interface Slither {
   parts: Pos[];
 }
 
-/** As casas do Dragão (cabeça primeiro) depois de a cabeça andar pelo caminho; `grow`: a cauda fica. */
-function partsAfter(u: Unit, route: Pos[], grow: boolean): Pos[] {
-  if (grow) return [route[route.length - 1]!, ...route.slice(0, -1).reverse(), ...(u.body ?? [])];
-  return slide(cells(u), route);
-}
-
-
-
 /** Partes do Dragão (casas `parts`) coladas num inimigo. */
 const coils = (parts: Pos[], e: Unit) => parts.filter((part) => cells(e).some((c) => manhattan(c, part) === 1)).length;
 
 /** Quanto um aperto rende: a soma do multiplicador de cada inimigo colado (`coilFactor`). */
-const squeezeValue = (s: BattleState, u: Unit, parts: Pos[]) => enemies(s).reduce((sum, e) => sum + coilFactor(u, coils(parts, e)), 0);
+const squeezeValue = (s: BattleState, parts: Pos[]) => enemies(s).reduce((sum, e) => sum + coilFactor(coils(parts, e)), 0);
 
 /** Para cada casa aonde a cabeça chega, o jeito que aperta mais (no empate, o mais curto). */
-function bestRoutes(s: BattleState, u: Unit, options: Slither[]): Map<string, Slither & { value: number }> {
+function bestRoutes(s: BattleState, options: Slither[]): Map<string, Slither & { value: number }> {
   const best = new Map<string, Slither & { value: number }>();
   for (const option of options) {
     const k = key(option.head[option.head.length - 1]!);
-    const value = squeezeValue(s, u, option.parts);
+    const value = squeezeValue(s, option.parts);
     const old = best.get(k);
     if (!old || value > old.value || (value === old.value && option.head.length < old.head.length)) best.set(k, { ...option, value });
   }
@@ -834,17 +826,21 @@ function bestRoutes(s: BattleState, u: Unit, options: Slither[]): Map<string, Sl
 }
 
 /**
- * Aperto: todo inimigo encostado no Dragão leva o ataque; o que fica na curva leva o dobro e fica preso.
- * Rastaban (3º Despertar): na curva, também fica atordoado. Eltanin (6º): o ataque vezes as partes
- * coladas, até 4. `bonus`: dano a mais em cada inimigo apertado.
+ * Aperto: todo inimigo colado no Dragão leva o ataque vezes as partes coladas nele (até 4: na curva, o
+ * dobro; abraçado por 3 ou 4 partes, o triplo ou o quádruplo); com 2 ou mais, fica preso. Rastaban (3º
+ * Despertar): com 2 ou mais, também fica atordoado. Eltanin (6º): +1 por parte colada. `bonus`: dano a
+ * mais em cada inimigo apertado.
  */
 function squeeze(ctx: Ctx, u: Unit, style: "magic" | "gold", bonus = 0): void {
   const parts = cells(u);
-  for (const e of enemies(ctx.s)) {
-    const n = coils(parts, e);
-    if (n === 0 || !alive(e)) continue;
+  const coiled = enemies(ctx.s)
+    .filter(alive)
+    .map((e) => ({ e, n: coils(parts, e) }))
+    .filter(({ n }) => n > 0);
+  if (aw(u, 6) && coiled.length > 0) proc(ctx, u, 6);
+  for (const { e, n } of coiled) {
+    if (!alive(e)) continue;
     attackFx(ctx, u, here(e), style);
-    if (n >= 3 && aw(u, 6)) proc(ctx, u, 6);
     if (n >= 2) {
       root(ctx, e);
       if (aw(u, 3)) {
@@ -852,19 +848,20 @@ function squeeze(ctx: Ctx, u: Unit, style: "magic" | "gold", bonus = 0): void {
         stun(ctx, e);
       }
     }
-    damage(ctx, e, u.atk * coilFactor(u, n) + bonus, { source: u });
+    const rings = aw(u, 6) ? Math.min(n, MAX_COIL) : 0;
+    damage(ctx, e, u.atk * coilFactor(n) + rings + bonus, { source: u });
   }
 }
 
 /**
  * Enrosco: o Dragão sacode o corpo sem sair do lugar e aperta (`squeeze`). Onde ele se enrosca, quem
- * escolhe é o andar (para a frente, dando a volta no corpo ou de ré). Mira a própria cabeça.
+ * escolhe é o andar (ele anda como qualquer herói e o corpo vai atrás; ver `followBody`). Mira a própria cabeça.
  */
 const dragao: SkillLogic = {
   steps: 1,
   aim: "cell",
   style: "magic",
-  targets: (s, u) => (squeezeValue(s, u, cells(u)) > 0 ? [{ x: u.x, y: u.y }] : []),
+  targets: (s, u) => (squeezeValue(s, cells(u)) > 0 ? [{ x: u.x, y: u.y }] : []),
   resolve(ctx, u) {
     squeeze(ctx, u, "magic");
   },
@@ -885,9 +882,20 @@ function growRoutes(s: BattleState, u: Unit): Pos[][] {
 /** O Dragão ainda tem espaço para crescer. */
 const canGrow = (u: Unit) => (u.body?.length ?? 0) < maxBody(u);
 
-/** Os caminhos do Thuban: crescendo, ou, já do tamanho máximo, andando 2 como cobra. */
-const thubanRoutes = (s: BattleState, u: Unit) => (stuck(u) ? [] : canGrow(u) ? growRoutes(s, u) : serpentRoutes(s, u, 2).filter((r) => r.length > 1));
-const thubanOptions = (s: BattleState, u: Unit): Slither[] => thubanRoutes(s, u).map((head) => ({ head, parts: partsAfter(u, head, canGrow(u)) }));
+/**
+ * Os jeitos do Thuban: crescendo (a cauda fica e cada passo vira corpo), ou, já do tamanho máximo, andando
+ * 1 ou 2 casas como no andar (o corpo vai atrás).
+ */
+function thubanOptions(s: BattleState, u: Unit): Slither[] {
+  if (stuck(u)) return [];
+  if (canGrow(u)) return growRoutes(s, u).map((head) => ({ head, parts: [head[head.length - 1]!, ...head.slice(0, -1).reverse(), ...(u.body ?? [])] }));
+  return [...reachable(s, u, 2).values()]
+    .filter((head) => head.length > 1)
+    .flatMap((head) => {
+      const parts = followBody(s, u, head);
+      return parts ? [{ head, parts }] : [];
+    });
+}
 
 /**
  * Thuban (a regra quebrada: toda peça cabe numa casa): a cabeça avança 2 casas e a cauda fica, então o
@@ -898,10 +906,10 @@ const dragaoUlt: SkillLogic = {
   steps: 1,
   aim: "cell",
   style: "gold",
-  targets: (s, u) => [...bestRoutes(s, u, thubanOptions(s, u)).values()].map(({ head }) => head[head.length - 1]!),
+  targets: (s, u) => [...bestRoutes(s, thubanOptions(s, u)).values()].map(({ head }) => head[head.length - 1]!),
   resolve(ctx, u, [pick]) {
     const grow = canGrow(u);
-    const best = bestRoutes(ctx.s, u, thubanOptions(ctx.s, u)).get(key(pick!));
+    const best = bestRoutes(ctx.s, thubanOptions(ctx.s, u)).get(key(pick!));
     if (!best) return;
     moveAlong(ctx, u, best.head, { carried: true, grow });
     if (grow) {

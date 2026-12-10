@@ -495,7 +495,7 @@ export function tapCell(p: Pos): void {
     if (mode === "confirm" && last && same(last, p)) return confirmSkill();
     return pick(p);
   }
-  // O Dragão selecionado anda de ré tocando no próprio corpo.
+  // O Dragão selecionado também anda para as casas do próprio corpo (o corpo vai para trás dele).
   if (unit && unit.id === selectedId && !same(unit, p) && moveSelected(p)) return;
   if (unit && unit.side === "hero") return select(unit.id);
   if (selectedId && moveSelected(p)) return;

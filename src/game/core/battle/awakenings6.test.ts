@@ -489,7 +489,7 @@ describe("Dragão", () => {
     expect(hp(s, f.id)).toBe(20 - 2 - 1);
   });
 
-  it("Eltanin: o aperto fere o ataque vezes as partes coladas", () => {
+  it("Eltanin: o aperto fere +1 por parte colada", () => {
     // O inimigo em (1,2) fica colado na cabeça e em duas partes do corpo: 3 partes.
     const coil = (awakening: number) => {
       const f = tank(1, 2);
@@ -502,9 +502,10 @@ describe("Dragão", () => {
       const { state, events } = play(board([hero("dragao", 2, 2, { body, awakening }), f]), "dragao", { x: 2, y: 2 });
       return { dealt: 20 - hp(state, f.id), events };
     };
-    expect(coil(5).dealt).toBe(4);
+    // Sem o Eltanin: o ataque (2) vezes 3 partes.
+    expect(coil(5).dealt).toBe(6);
     const full = coil(6);
-    expect(full.dealt).toBe(6);
+    expect(full.dealt).toBe(6 + 3);
     expect(procs(full.events)).toContain(6);
   });
 });

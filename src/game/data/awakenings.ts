@@ -165,13 +165,13 @@ const SPECIAL: Partial<Record<HeroId, Special[]>> = {
       name: "Escamas de Ferro",
       desc: "Golpe inimigo que pega só o corpo não fere, e raio que para no corpo fere 1, não importa quantas partes atinja.",
     },
-    { star: "Rastaban", name: "Estrangular", desc: "Inimigo apertado na curva também fica atordoado." },
+    { star: "Rastaban", name: "Estrangular", desc: "Inimigo apertado por 2 partes ou mais também fica atordoado." },
     { star: "Altais", name: "Polo Ligeiro", desc: "O Thuban custa 3 cargas." },
     { star: "Aldhibah", name: "Serpente Antiga", desc: "O Dragão cresce até 9 casas, e o aperto do Thuban fere +1." },
     {
       star: "Eltanin",
       name: "Anéis do Dragão",
-      desc: "O aperto fere o ataque vezes o número de partes coladas no inimigo, até 4 vezes.",
+      desc: "O aperto fere +1 por parte colada no inimigo (até +4).",
     },
   ],
 

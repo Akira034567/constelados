@@ -7,7 +7,7 @@ import { DOWN, LEFT, UP } from "../types";
 import { applyCommand, createBattle, moveOptions, skillLogic, skillTargets } from "./battle";
 import { addShield, damage, heal, type Ctx } from "./effects";
 import { intentDamage } from "./enemyAi";
-import { byId, cells, serpentRoutes } from "./grid";
+import { byId, cells } from "./grid";
 import { markAimers, moveBonus, startPlayerTurn, takenBonus } from "./passives";
 import { canDisplace } from "./status";
 import { at, board, enemyPhase, foe, hero, hp, skill, ult } from "./testkit";
@@ -384,45 +384,34 @@ describe("★6 Nova", () => {
     ]);
   });
 
-  it("Dragão — anda como cobra: dá a volta no próprio corpo e entra onde a cauda estava", () => {
-    const s = board([hero("dragao", 0, 1, { body: [{ x: 0, y: 2 }, { x: 0, y: 3 }] }), foe("fragmento", 4, 5)]);
-    const loop = serpentRoutes(s, byId(s, "h:dragao")!, 3).find((r) => r.length === 4 && r[3]!.x === 0 && r[3]!.y === 2);
-    expect(loop).toEqual([
-      { x: 0, y: 1 },
-      { x: 1, y: 1 },
-      { x: 1, y: 2 },
-      { x: 0, y: 2 },
-    ]);
-  });
-
-  it("Dragão — de ré: a cauda puxa e a cabeça recua pelo corpo, e assim ele sai do canto", () => {
-    // Cabeça no canto, corpo pela borda e um inimigo do lado: para a frente, não há saída.
+  it("Dragão — anda como qualquer herói: o corpo não atrapalha, e depois vai atrás dele", () => {
+    // Cabeça no canto, corpo pela borda e um inimigo do lado: ele passa por cima do próprio corpo.
     const s = board([hero("dragao", 0, 0, { body: [{ x: 0, y: 1 }, { x: 0, y: 2 }] }), foe("fragmento", 1, 0)]);
     const options = moveOptions(s, "h:dragao");
-    expect([...options.keys()].sort()).toEqual(["0,0", "0,1", "0,2", "0,3"]);
-    const back = applyCommand(s, { type: "move", unitId: "h:dragao", to: { x: 0, y: 2 } });
-    // A cauda segue reto, e a cabeça olha para longe do corpo.
-    expect(cells(byId(back.state, "h:dragao")!)).toEqual([
+    for (const k of ["0,1", "0,2", "0,3", "1,1", "1,2"]) expect(options.has(k)).toBe(true);
+    // Desce pelo corpo: o corpo dobra para trás dele.
+    const down = applyCommand(s, { type: "move", unitId: "h:dragao", to: { x: 0, y: 2 } }).state;
+    expect(cells(byId(down, "h:dragao")!)).toEqual([
       { x: 0, y: 2 },
-      { x: 0, y: 3 },
-      { x: 0, y: 4 },
+      { x: 0, y: 1 },
+      { x: 0, y: 0 },
     ]);
-    expect(byId(back.state, "h:dragao")!.facing).toBe(UP);
-    expect(byId(back.state, "h:dragao")!.mp).toBe(1);
-    // Mais passos que o corpo: a cabeça passa da casa da cauda e segue o caminho dela.
-    expect(cells(byId(applyCommand(s, { type: "move", unitId: "h:dragao", to: { x: 0, y: 3 } }).state, "h:dragao")!)).toEqual([
-      { x: 0, y: 3 },
-      { x: 0, y: 4 },
-      { x: 0, y: 5 },
+    expect(byId(down, "h:dragao")!.facing).toBe(DOWN);
+    // Daí, para o lado: o corpo segue o rastro.
+    const right = applyCommand(down, { type: "move", unitId: "h:dragao", to: { x: 1, y: 2 } }).state;
+    expect(cells(byId(right, "h:dragao")!)).toEqual([
+      { x: 1, y: 2 },
+      { x: 0, y: 2 },
+      { x: 0, y: 1 },
     ]);
-    // Na borda de baixo, a cauda vira.
-    const low = board([hero("dragao", 0, 3, { body: [{ x: 0, y: 4 }, { x: 0, y: 5 }] }), foe("fragmento", 4, 0)]);
-    expect(cells(byId(applyCommand(low, { type: "move", unitId: "h:dragao", to: { x: 0, y: 4 } }).state, "h:dragao")!)).toEqual([
-      { x: 0, y: 4 },
-      { x: 0, y: 5 },
-      { x: 1, y: 5 },
+    // Onde o rastro não cabe (só 1 casa atrás, no canto), o corpo se ajeita ao lado.
+    const neck = applyCommand(s, { type: "move", unitId: "h:dragao", to: { x: 0, y: 1 } }).state;
+    expect(cells(byId(neck, "h:dragao")!)).toEqual([
+      { x: 0, y: 1 },
+      { x: 1, y: 1 },
+      { x: 2, y: 1 },
     ]);
-    // Preso, nem de ré.
+    // Preso, não anda.
     const rooted = board([hero("dragao", 0, 0, { body: [{ x: 0, y: 1 }, { x: 0, y: 2 }], rooted: 1 }), foe("fragmento", 1, 0)]);
     expect([...moveOptions(rooted, "h:dragao").keys()]).toEqual(["0,0"]);
   });
@@ -460,6 +449,27 @@ describe("★6 Nova", () => {
     const stuck = board([hero("dragao", 1, 3, { body: [{ x: 1, y: 4 }, { x: 1, y: 5 }], rooted: 1 }), g]);
     expect(skillTargets(stuck, "h:dragao", "skill")).toEqual([{ x: 1, y: 3 }]);
     expect(hp(run(stuck, "dragao", { x: 1, y: 3 }), g.id)).toBe(3);
+  });
+
+  it("Dragão — quanto mais partes coladas, mais dano: 3 partes, o triplo; 4, o quádruplo", () => {
+    // Abraçado por cima, pelos lados e por baixo: cabeça (1,2), corpo (1,1) (2,1) (3,1) (3,2) (3,3) (2,3).
+    const ring = [
+      { x: 1, y: 1 },
+      { x: 2, y: 1 },
+      { x: 3, y: 1 },
+      { x: 3, y: 2 },
+      { x: 3, y: 3 },
+      { x: 2, y: 3 },
+    ];
+    const squeezed = (body: { x: number; y: number }[]) => {
+      const e = foe("fragmento", 2, 2, { hp: 20, maxHp: 20 });
+      const s = run(board([hero("dragao", 1, 2, { body }), e]), "dragao", { x: 1, y: 2 });
+      return { dealt: 20 - hp(s, e.id), rooted: byId(s, e.id)!.rooted ?? 0 };
+    };
+    const atk = HEROES.dragao.stats.atk;
+    // Sem a última parte, (2,3): cabeça, (2,1) e (3,2) colados.
+    expect(squeezed(ring.slice(0, 5))).toEqual({ dealt: atk * 3, rooted: 2 });
+    expect(squeezed(ring)).toEqual({ dealt: atk * 4, rooted: 2 });
   });
 
   it("Dragão — Enrosco não anda: quem escolhe onde ele se enrosca é o jogador, ao andar", () => {
