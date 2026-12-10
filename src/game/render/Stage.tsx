@@ -78,16 +78,19 @@ function watchContext(canvas: HTMLCanvasElement, remount: () => void) {
 }
 
 /**
- * Quadros num ritmo fixo de 60 por segundo, em qualquer monitor. Num monitor de 144/240 Hz com
- * G-Sync ou FreeSync, o canvas mandava quadros no ritmo que conseguia (240 por segundo, com engasgos
- * ao carregar uma cena), o monitor mudava de frequência junto e a tela inteira piscava. No ritmo fixo a
- * frequência fica parada; no celular (60 Hz) nada muda.
+ * O ritmo dos quadros do canvas. No celular, 60 fixos: poupa bateria nas telas de 90/120 Hz.
+ *
+ * No PC, um quadro a cada atualização do monitor (`fps` nulo). Num monitor de 144/240 Hz com G-Sync
+ * ou FreeSync, o monitor acompanha o ritmo da página: com o canvas preso a 60 e o resto da página
+ * (animações da interface) a 240, ele trocava de frequência o tempo todo, e um painel VA muda de
+ * brilho a cada troca: em cena escura, a tela piscava preta. Desenhar o céu custa menos de 1 ms por
+ * quadro, então o canvas acompanha o monitor e a frequência fica parada.
  */
-function FrameCap({ fps }: { fps: number }) {
+function FrameCap({ fps }: { fps: number | null }) {
   const advance = useThree((s) => s.advance);
   const clock = useThree((s) => s.clock);
   useEffect(() => {
-    const step = 1000 / fps;
+    const step = fps ? 1000 / fps : 0;
     let last = performance.now();
     let prev = last;
     let time = clock.elapsedTime;
@@ -95,7 +98,7 @@ function FrameCap({ fps }: { fps: number }) {
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
       // 2 ms de folga: o requestAnimationFrame oscila um pouco em volta do vsync.
-      if (t - last < step - 2) return;
+      if (step && t - last < step - 2) return;
       last = t - last > step * 2 ? t : last + step;
       // Depois de um engasgo, a animação anda no máximo 0,1 s (nada pula de lugar).
       time += Math.min(t - prev, 100) / 1000;
@@ -119,6 +122,8 @@ export default function Stage() {
   const level = useMeta((s) => s.save.settings.quality);
   const reduced = useReducedMotion();
   const [dprCap, setDprCap] = useState(quality.dpr[1]);
+  // Marcado no index.html antes de tudo: celular e tablet.
+  const touch = document.documentElement.classList.contains("is-touch");
   return (
     <Canvas
       key={generation}
@@ -130,7 +135,7 @@ export default function Stage() {
       gl={{ antialias: quality.antialias, powerPreference: "high-performance" }}
       camera={{ fov: 40, position: [0, 2, 9], near: 0.1, far: 200 }}
     >
-      <FrameCap fps={60} />
+      <FrameCap fps={touch ? 60 : null} />
       {/* Celular sofrendo: baixa a resolução antes de perder quadros. Depois de 3 idas e vindas fica
           na resolução baixa: cada troca redimensiona o canvas, e trocar sem parar pisca a tela. */}
       <PerformanceMonitor flipflops={3} onDecline={() => setDprCap(1)} onIncline={() => setDprCap(quality.dpr[1])} onFallback={() => setDprCap(1)} />
