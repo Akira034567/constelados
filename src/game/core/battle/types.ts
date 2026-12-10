@@ -34,7 +34,7 @@ export interface Unit {
   cycle: number;
   /** Despertares do herói (0–6). Ausente em lutas salvas antes dos Despertares especiais: vale 0. */
   awakening?: number;
-  /** A Supernova do Órion (6º Despertar) já foi usada nesta luta. */
+  /** A Supernova do Órion ou o Renascer da Fênix (6º Despertar) já foram usados nesta luta. */
   novaUsed?: boolean;
   /** Nível (heróis e inimigos). Ausente em lutas salvas antes dos níveis: vale 1. */
   level?: number;

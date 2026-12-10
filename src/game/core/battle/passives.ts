@@ -2,7 +2,7 @@ import { DIRS, type Pos } from "../types";
 import { addShield, applyPoison, aw, damage, heal, moveAlong, proc, push, venomTurns, type Ctx, type Via } from "./effects";
 import { intentCells, threatens } from "./enemyAi";
 import { add, alive, byId, cells, dirToward, enemies, face, heroes, inBounds, isAdjacent, manhattan, opposite, unitAt } from "./grid";
-import { cleanse, fieldsOf, hasFlag, isMarked, isRooted, mark, setFlag, STATUS_TURNS } from "./status";
+import { cleanse, fieldsOf, hasFlag, isMarked, isRooted, mark, setFlag, STATUS_TURNS, stun, weaken } from "./status";
 import type { BattleState, Unit } from "./types";
 
 /**
@@ -24,8 +24,8 @@ export function immunity(ctx: Ctx, target: Unit, source: Unit | undefined, via: 
   if (target.side !== "hero") return null;
   switch (target.kind) {
     case "leao":
-      // Pele de Nemeia: só golpes colados e colisões ferem o Leão.
-      return via === "melee" || via === "collision" || via === "pure" ? null : "Pele de Nemeia";
+      // Pele de Nemeia: só golpes colados ferem o Leão (nem colisão, nem veneno, nem nada de longe).
+      return via === "melee" || via === "pure" ? null : "Pele de Nemeia";
     case "cancer":
       // Carapaça (a regra quebrada): o que vem pela frente é zerado.
       if (source && source !== target && via !== "collision" && via !== "poison" && via !== "pure" && fromFront(target, source)) return "Carapaça";
@@ -56,10 +56,14 @@ export function fromFront(u: Unit, source: Unit): boolean {
   return dirToward(u, from) === (u.facing ?? 2);
 }
 
-/** Dano a mais que o alvo leva, de qualquer fonte: Marcado e Laço Fraterno. */
+/** Dano a mais que o alvo leva, de qualquer fonte: Marcado, Laço Fraterno e Correntes do Mar. */
 export function takenBonus(s: BattleState, target: Unit, _via: Via): number {
   let bonus = isMarked(target) ? 1 : 0;
-  if (target.side === "enemy" && betweenTwins(s, target)) bonus += 1;
+  if (target.side !== "enemy") return bonus;
+  // Laço Fraterno (Mebsuta, 3º Despertar dos Gêmeos: +2).
+  if (betweenTwins(s, target)) bonus += living(s, "gemeos").some((g) => aw(g, 3)) ? 2 : 1;
+  // Correntes do Mar (6º Despertar da Andrômeda): inimigo preso leva +1.
+  if (isRooted(target) && living(s, "andromeda").some((a) => aw(a, 6))) bonus += 1;
   return bonus;
 }
 
@@ -78,16 +82,21 @@ export function betweenTwins(s: BattleState, target: Unit): boolean {
 export function attackBonus(s: BattleState, source: Unit, target: Unit): number {
   if (source.side !== "hero" || target.side === "hero") return 0;
   let bonus = 0;
-  // Ponteiros (Centauro): aliados na mesma linha ou coluna que ele causam +1.
-  if (living(s, "centauro").some((c) => c !== source && (c.x === source.x || c.y === source.y))) bonus += 1;
+  // Ponteiros (Centauro): aliados na mesma linha ou coluna que ele causam +1 (Rigil Kentaurus, 6º
+  // Despertar: +2). Alnair (3º): o próprio Centauro também, quando um aliado está alinhado com ele.
+  const aligned = (a: Unit, b: Unit) => a !== b && (a.x === b.x || a.y === b.y);
+  const pointer = living(s, "centauro").find((c) => aligned(c, source) || (c === source && aw(c, 3) && heroes(s).some((h) => aligned(h, c))));
+  if (pointer) bonus += aw(pointer, 6) ? 2 : 1;
   // Gemma (Coroa Boreal): enquanto tiver o escudo dela.
   if (hasFlag(source, "gemma") && source.shield > 0) bonus += 1;
+  // Luz do Sul (6º Despertar do Cruzeiro do Sul): enquanto tiver o escudo da Cruz de Luz.
+  if (hasFlag(source, "cruz") && source.shield > 0) bonus += 1;
   // Rastro (Popa): aliado logo à frente dela (acima, na mesma coluna).
   if (living(s, "popa").some((p) => p !== source && p.x === source.x && p.y === source.y + 1)) bonus += 1;
   switch (source.kind) {
     case "baleia":
-      // Mira: nas rodadas pares, +1 de dano.
-      if (s.turn % 2 === 0) bonus += 1;
+      // Mira: nas rodadas pares, +1 de dano (Mira Variável, 6º Despertar: em todas).
+      if (s.turn % 2 === 0 || aw(source, 6)) bonus += 1;
       break;
     case "aguia":
       // Altitude: na fileira de trás, +1 de ataque.
@@ -123,10 +132,12 @@ export function armorOf(s: BattleState, u: Unit): number {
       armor += Math.min(2, adjacentOf(s, u, "hero").length);
       break;
     case "baleia":
-      // Mira: nas rodadas ímpares, armadura 2.
-      if (s.turn % 2 === 1) armor = Math.max(armor, 2);
+      // Mira: nas rodadas ímpares, armadura 2 (Mira Variável, 6º Despertar: em todas).
+      if (s.turn % 2 === 1 || aw(u, 6)) armor = Math.max(armor, 2);
       break;
   }
+  // Estrela-Guia (Canopus, 6º Despertar da Argo Navis): aliados colados nela ganham +1.
+  if (living(s, "argo_navis").some((a) => a !== u && aw(a, 6) && isAdjacent(a, u))) armor += 1;
   return armor;
 }
 
@@ -145,10 +156,12 @@ export function afterDamage(ctx: Ctx, target: Unit, source: Unit | undefined, de
   if (target.side !== "hero" || !alive(target)) return;
   const s = ctx.s;
   if (hasFlag(target, "gemma") && target.shield === 0) setFlag(target, "gemma", false);
+  if (hasFlag(target, "cruz") && target.shield === 0) setFlag(target, "cruz", false);
   switch (target.kind) {
     case "hidra":
-      // Cabeças: cada golpe de 3 ou mais dá +1 de ataque até o fim da luta.
-      if (gross >= 3) {
+      // Cabeças: cada golpe de 3 ou mais (Minchir, 3º Despertar: 2 ou mais) dá +1 de ataque até o fim da luta.
+      if (gross >= (aw(target, 3) ? 2 : 3)) {
+        if (gross < 3) proc(ctx, target, 3);
         target.atk += 1;
         target.stacks = (target.stacks ?? 0) + 1;
         ctx.events.push({ t: "buff", id: target.id, label: "+1 ataque" });
@@ -158,8 +171,14 @@ export function afterDamage(ctx: Ctx, target: Unit, source: Unit | undefined, de
       // Hibernação: uma vez por luta, com 30% do HP ou menos, ganha 3 de escudo.
       if (target.hp <= Math.floor(target.maxHp * 0.3) && !hasFlag(target, "hibernou")) {
         setFlag(target, "hibernou");
-        addShield(ctx, target, 3);
+        // Hibernação Funda (Merak, 3º Despertar): 6 de escudo.
+        if (aw(target, 3)) proc(ctx, target, 3);
+        addShield(ctx, target, aw(target, 3) ? 6 : 3);
       }
+      break;
+    case "touro":
+      // Fúria Rubra (Aldebaran, 6º Despertar): cada golpe inimigo soma +1 à próxima Chifrada (até +3).
+      if (aw(target, 6) && source?.side === "enemy" && via !== "poison") target.stacks = Math.min(3, (target.stacks ?? 0) + 1);
       break;
     case "peixe_voador": {
       // Escape: uma vez por rodada, depois de levar dano, anda 1 casa para longe do atacante.
@@ -195,15 +214,24 @@ function nearestCell(of: Unit, from: Pos): Pos {
 
 // ------------------------------------------------------------------ queda e abate
 
+/**
+ * Cinzas (Fênix): 3 de dano nos inimigos colados e 2 de cura nos aliados colados (γ Phe, 2º
+ * Despertar: 4 e 3). Também na volta do Renascer (6º), em `supernova`.
+ */
+export function ashes(ctx: Ctx, fenix: Unit): void {
+  const s = ctx.s;
+  const hot = aw(fenix, 2);
+  if (hot) proc(ctx, fenix, 2);
+  for (const e of enemies(s)) if (isAdjacent(e, fenix)) damage(ctx, e, hot ? 4 : 3, { source: fenix, via: "pure" });
+  for (const h of heroes(s)) if (h !== fenix && isAdjacent(h, fenix)) heal(ctx, h, hot ? 3 : 2, { source: fenix });
+}
+
 /** Alguém caiu (herói, inimigo ou bloco). */
 export function onDeath(ctx: Ctx, victim: Unit, source: Unit | undefined): void {
   const s = ctx.s;
   if (victim.side === "hero") {
     // Cinzas (Fênix): ao cair, explode.
-    if (victim.kind === "fenix") {
-      for (const e of enemies(s)) if (isAdjacent(e, victim)) damage(ctx, e, 3, { source: victim, via: "pure" });
-      for (const h of heroes(s)) if (isAdjacent(h, victim)) heal(ctx, h, 2, { source: victim });
-    }
+    if (victim.kind === "fenix") ashes(ctx, victim);
     // Promessa (Cabeleira de Berenice): quando um aliado cai, as curas dela ganham +2.
     for (const c of living(s, "cabeleira_de_berenice")) {
       if (c === victim || hasFlag(c, "promessa")) continue;
@@ -242,11 +270,20 @@ export function onKill(ctx: Ctx, source: Unit, victim: Unit): void {
       ctx.events.push({ t: "buff", id: source.id, label: "+2 carga" });
     }
   }
-  // Trabalhos: cada abate do Hércules dá +1 de ataque (até +3).
-  if (source.kind === "hercules" && alive(source) && (source.stacks ?? 0) < 3) {
-    source.stacks = (source.stacks ?? 0) + 1;
-    source.atk += 1;
-    ctx.events.push({ t: "buff", id: source.id, label: "+1 ataque" });
+  if (source.kind === "hercules" && alive(source)) {
+    // Pele do Leão (Rutilicus, 2º Despertar): 2 de escudo por abate.
+    if (aw(source, 2)) {
+      proc(ctx, source, 2);
+      addShield(ctx, source, 2);
+    }
+    // Trabalhos: cada abate dá +1 de ataque, até +3 (Rasalgethi, 3º Despertar: +5).
+    const labors = source.stacks ?? 0;
+    if (labors < (aw(source, 3) ? 5 : 3)) {
+      if (labors >= 3) proc(ctx, source, 3);
+      source.stacks = labors + 1;
+      source.atk += 1;
+      ctx.events.push({ t: "buff", id: source.id, label: "+1 ataque" });
+    }
   }
 }
 
@@ -286,15 +323,20 @@ export function applySquadBonuses(s: BattleState): void {
 /** Movimento a mais no início do turno. */
 export function moveBonus(s: BattleState, u: Unit): number {
   let bonus = 0;
-  // Rumo Sul (Cruzeiro do Sul): aliados que começam o turno na mesma coluna dele.
-  if (living(s, "cruzeiro_do_sul").some((c) => c !== u && c.x === u.x)) bonus += 1;
+  // Rumo Sul (Cruzeiro do Sul): aliados que começam o turno na mesma coluna dele (Gacrux, 3º Despertar: +2).
+  const guide = living(s, "cruzeiro_do_sul").find((c) => c !== u && c.x === u.x);
+  if (guide) bonus += aw(guide, 3) ? 2 : 1;
   const foes = enemies(s);
   switch (u.kind) {
-    case "cao_maior": // Faro: +1 por inimigo ferido (até +2)
-      bonus += Math.min(2, foes.filter((e) => e.hp < e.maxHp).length);
+    case "cao_maior": // Faro: +1 por inimigo ferido (até +2; Mirzam, 1º Despertar: até +3)
+      bonus += Math.min(aw(u, 1) ? 3 : 2, foes.filter((e) => e.hp < e.maxHp).length);
       break;
-    case "ema": // Pernas Longas
-      if (adjacentOf(s, u, "enemy").length === 0) bonus += 2;
+    case "ema": // Pernas Longas (Choo, 1º Despertar: +3)
+      if (adjacentOf(s, u, "enemy").length === 0) bonus += aw(u, 1) ? 3 : 2;
+      break;
+    case "gemeos": // Passo Gêmeo (Alzirr, 1º Despertar)
+    case "pegaso": // Casco Ligeiro (Algenib, 3º Despertar)
+      if (aw(u, u.kind === "gemeos" ? 1 : 3)) bonus += 1;
       break;
     case "indio": // Mata Fechada
       if (adjacentOf(s, u, "hero").length === 0) bonus += 1;
@@ -320,15 +362,24 @@ export function aimsAt(s: BattleState, enemyId: string, u: Unit): boolean {
   return hit.some((c) => cells(u).some((p) => p.x === c.x && p.y === c.y));
 }
 
-/** Olho de Aldebaran (Touro) e Olhos de Argos (Pavão): quem os mira fica marcado. */
+/**
+ * Olho de Aldebaran (Touro) e Olhos de Argos (Pavão): quem os mira fica marcado. Olhar Feroz (Elnath,
+ * 2º Despertar do Touro): quem mira o Touro também fica enfraquecido.
+ */
 export function markAimers(ctx: Ctx): void {
   const s = ctx.s;
   const watchers = heroes(s).filter((h) => h.kind === "touro" || h.kind === "pavao");
   if (watchers.length === 0) return;
   for (const e of enemies(s)) {
-    if ((e.marked ?? 0) >= STATUS_TURNS) continue;
-    const by = watchers.find((w) => aimsAt(s, e.id, w));
-    if (by) mark(ctx, e, by);
+    if ((e.marked ?? 0) < STATUS_TURNS) {
+      const by = watchers.find((w) => aimsAt(s, e.id, w));
+      if (by) mark(ctx, e, by);
+    }
+    if ((e.weak ?? 0) > 0) continue;
+    const bull = watchers.find((w) => w.kind === "touro" && aw(w, 2) && aimsAt(s, e.id, w));
+    if (!bull) continue;
+    proc(ctx, bull, 2);
+    weaken(ctx, e);
   }
 }
 
@@ -351,6 +402,8 @@ export function startPlayerTurn(ctx: Ctx): void {
     u.acted = false;
     u.anchored = false;
     u.walked = 0;
+    // Capacete de Hades (Perseu): o sumiço vale só para a rodada que os inimigos já planejaram.
+    if (u.kind === "perseu") u.hidden = false;
     u.mp = u.move + moveBonus(s, u);
     if (u.stunned === 2) {
       u.acted = true;
@@ -360,25 +413,52 @@ export function startPlayerTurn(ctx: Ctx): void {
   for (const u of team) {
     switch (u.kind) {
       case "cancer": {
-        // Colmeia: aliado logo atrás do Câncer ganha 1 de escudo.
+        // Colmeia: aliado logo atrás do Câncer ganha 1 de escudo (Asellus Borealis, 1º Despertar: 2).
         const behind = unitAt(s, add(u, opposite(u.facing ?? 2)));
-        if (isHero(behind) && behind !== u) addShield(ctx, behind, 1);
+        if (isHero(behind) && behind !== u) addShield(ctx, behind, aw(u, 1) ? 2 : 1);
         break;
       }
       case "boieiro": {
-        // Arcturo: 1 de escudo por inimigo que o mira.
-        const aiming = enemies(s).filter((e) => aimsAt(s, e.id, u)).length;
-        if (aiming > 0) addShield(ctx, u, aiming);
+        // Arcturo: 1 de escudo por inimigo que o mira. Arcturus (6º Despertar): os aliados colados
+        // ganham o escudo das miras que recebem.
+        const guarded = aw(u, 6) ? [u, ...adjacentOf(s, u, "hero")] : [u];
+        for (const h of guarded) {
+          const aiming = enemies(s).filter((e) => aimsAt(s, e.id, h)).length;
+          if (aiming === 0) continue;
+          if (h !== u) proc(ctx, u, 6);
+          addShield(ctx, h, aiming);
+        }
         break;
       }
       case "homem_velho": {
-        // Verão: o aliado mais ferido ganha 1 de escudo.
+        // Verão: o aliado mais ferido ganha 1 de escudo (Alcyone, 2º Despertar: 2). Rigel (6º): todos
+        // os feridos.
         const hurt = heroes(s)
           .filter((h) => h.hp < h.maxHp)
-          .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
-        if (hurt) addShield(ctx, hurt, 1);
+          .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp);
+        const warmed = aw(u, 6) ? hurt : hurt.slice(0, 1);
+        if (warmed.length > 1) proc(ctx, u, 6);
+        for (const h of warmed) addShield(ctx, h, aw(u, 2) ? 2 : 1);
         break;
       }
+      case "aguia":
+        // Ninho Alto (Alshain, 2º Despertar): na fileira de trás, 1 de escudo.
+        if (aw(u, 2) && u.y === s.h - 1) {
+          proc(ctx, u, 2);
+          addShield(ctx, u, 1);
+        }
+        break;
+      case "hidra":
+        // Regeneração (Zhang, 2º Despertar).
+        if (aw(u, 2) && u.hp < u.maxHp) {
+          proc(ctx, u, 2);
+          heal(ctx, u, 2, { source: u });
+        }
+        break;
+      case "perseu":
+        // Escudo de Atena (Atik, 2º Despertar).
+        if (aw(u, 2)) addShield(ctx, u, 1);
+        break;
       case "grou":
         // Vigília: sem inimigo colado, 1 de escudo.
         if (adjacentOf(s, u, "enemy").length === 0) addShield(ctx, u, 1);
@@ -422,13 +502,25 @@ export function endPlayerTurn(ctx: Ctx): void {
         break;
     }
   }
-  // Fonte do Pégaso: aliado que termina o turno nela se cura.
+  // Fonte do Pégaso: aliado que termina o turno nela se cura (Matar, 2º Despertar: e ganha 1 de escudo).
   for (const f of fieldsOf(s, "fonte")) {
     for (const c of f.cells) {
       const ally = unitAt(s, c);
       const owner = byId(s, f.owner);
-      if (isHero(ally)) heal(ctx, ally, f.power ?? 3, { source: owner && alive(owner) ? owner : undefined });
+      const live = owner && alive(owner) ? owner : undefined;
+      if (!isHero(ally)) continue;
+      heal(ctx, ally, f.power ?? 3, { source: live });
+      if (!live || !aw(live, 2)) continue;
+      proc(ctx, live, 2);
+      addShield(ctx, ally, 1);
     }
+  }
+  // Abraço Imortal (Pollux, 6º Despertar dos Gêmeos): quem fica entre os irmãos perde o ataque.
+  const twins = living(s, "gemeos");
+  if (twins.length === 2 && aw(twins[0]!, 6)) {
+    const caught = enemies(s).filter((e) => betweenTwins(s, e));
+    if (caught.length > 0) proc(ctx, twins[0]!, 6);
+    for (const e of caught) stun(ctx, e);
   }
 }
 

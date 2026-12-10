@@ -1,6 +1,6 @@
 import { Rng } from "../rng";
 import { DIRS, DOWN, type Dir, type Pos } from "../types";
-import { addShield, aw, damage, moveAlong, push, teleport, type Ctx, type Via } from "./effects";
+import { addShield, aw, damage, moveAlong, proc, push, scaledDamage, teleport, type Ctx, type Via } from "./effects";
 import { add, alive, cells, enemies, heroes, inBounds, key, line, manhattan, neighbors, opposite, rotateCw, same, unitAt, unitsOn, reachable } from "./grid";
 import { markAimers, targetable } from "./passives";
 import { fieldAt, fieldsOf, hasFlag, setFlag } from "./status";
@@ -37,8 +37,8 @@ export function stopsBeams(s: BattleState, p: Pos): boolean {
   return !!other && ((other.side === "neutral" && other.kind === "bloco") || (other.side === "hero" && other.kind === "dragao"));
 }
 
-/** Escamas: o raio que acerta o Dragão fere só 1 por parte atingida. */
-const scaled = (u: Unit) => u.side === "hero" && u.kind === "dragao";
+/** Intenções que ferem como raio: param no corpo do Dragão e ferem 1 por parte (Escamas). */
+export const BEAMED: ReadonlySet<IntentKind> = new Set<IntentKind>(["beam", "twin", "umbra", "wide"]);
 
 /** Intenções que miram uma direção: a Provocação (Lince, Cão Menor...) vira a mira delas. */
 export const AIMED: ReadonlySet<IntentKind> = new Set<IntentKind>(["strike", "beam", "charge", "twin", "flare", "bash", "wide"]);
@@ -162,18 +162,21 @@ const DIR_STEP: Record<Dir, Pos> = { 0: { x: 0, y: -1 }, 1: { x: 1, y: 0 }, 2: {
 
 // ------------------------------------------------------------------ execução
 
-/** Golpe de intenção: Agulha (Bússola) faz o inimigo virado ferir +1 outro inimigo. */
-function hit(ctx: Ctx, u: Unit, target: Unit, dmg: number, via: Via, parts = 1): void {
-  if (scaled(target) && via === "beam") {
-    damage(ctx, target, parts, { source: u, via });
+/**
+ * Golpe de intenção nas casas `area`. Agulha (Bússola) faz o inimigo virado ferir +1 outro inimigo;
+ * as Escamas do Dragão reduzem o que pega o corpo.
+ */
+function hit(ctx: Ctx, u: Unit, target: Unit, dmg: number, via: Via, area: Pos[]): void {
+  const needle = target.side === "enemy" && hasFlag(u, "agulha") ? 1 : 0;
+  const taken = scaledDamage(target, dmg + needle, area, via === "beam");
+  if (taken <= 0 && dmg + needle > 0) {
+    // Escamas de Ferro (Edasich, 2º Despertar do Dragão): o golpe pegou só o corpo.
+    proc(ctx, target, 2);
+    ctx.events.push({ t: "immune", id: target.id, label: "Escamas" });
     return;
   }
-  const needle = target.side === "enemy" && hasFlag(u, "agulha") ? 1 : 0;
-  damage(ctx, target, dmg + needle, { source: u, via });
+  damage(ctx, target, taken, { source: u, via });
 }
-
-/** Quantas casas da unidade estão na área. */
-const partsIn = (target: Unit, area: Pos[]) => cells(target).filter((c) => area.some((p) => p.x === c.x && p.y === c.y)).length;
 
 export function executeIntent(ctx: Ctx, u: Unit, intent: Intent): void {
   const s = ctx.s;
@@ -184,7 +187,7 @@ export function executeIntent(ctx: Ctx, u: Unit, intent: Intent): void {
       if (!p) break;
       ctx.events.push({ t: "attack", id: u.id, to: p, style: "dark" });
       const target = unitAt(s, p);
-      if (target) hit(ctx, u, target, dmg, "melee");
+      if (target) hit(ctx, u, target, dmg, "melee", [p]);
       break;
     }
     case "beam": {
@@ -192,7 +195,7 @@ export function executeIntent(ctx: Ctx, u: Unit, intent: Intent): void {
       if (ray.length === 0) break;
       ctx.events.push({ t: "attack", id: u.id, to: ray[0]!, style: "dark" });
       ctx.events.push({ t: "beam", from: { x: u.x, y: u.y }, to: ray[ray.length - 1]!, style: "dark" });
-      for (const target of unitsOn(s, ray)) hit(ctx, u, target, dmg, "beam", partsIn(target, ray));
+      for (const target of unitsOn(s, ray)) hit(ctx, u, target, dmg, "beam", ray);
       break;
     }
     case "pull": {
@@ -203,10 +206,9 @@ export function executeIntent(ctx: Ctx, u: Unit, intent: Intent): void {
           if (manhattan(target, u) >= 2) push(ctx, target, opposite(d), { source: u });
         }
       }
-      for (const p of neighbors(s, u)) {
-        const target = unitAt(s, p);
-        if (target && target !== u) hit(ctx, u, target, dmg, "pull");
-      }
+      // Uma vez por peça: o Dragão pode estar colado com duas partes.
+      const around = neighbors(s, u);
+      for (const target of unitsOn(s, around)) if (target !== u) hit(ctx, u, target, dmg, "pull", around);
       break;
     }
     case "umbra": {
@@ -220,12 +222,13 @@ export function executeIntent(ctx: Ctx, u: Unit, intent: Intent): void {
         lanes.set(lane, [...(lanes.get(lane) ?? []), p]);
       }
       for (const lane of lanes.values()) ctx.events.push({ t: "beam", from: add(lane[0]!, opposite(intent.dir)), to: lane[lane.length - 1]!, style: "dark" });
-      for (const target of unitsOn(s, area)) hit(ctx, u, target, dmg, "beam", partsIn(target, area));
+      for (const target of unitsOn(s, area)) hit(ctx, u, target, dmg, "beam", area);
       break;
     }
     case "corona": {
       ctx.events.push({ t: "attack", id: u.id, to: { x: u.x, y: u.y }, style: "dark" });
-      for (const target of unitsOn(s, neighbors(s, u))) hit(ctx, u, target, dmg, "melee");
+      const ring = neighbors(s, u);
+      for (const target of unitsOn(s, ring)) hit(ctx, u, target, dmg, "melee", ring);
       break;
     }
     case "charge": {
@@ -236,7 +239,7 @@ export function executeIntent(ctx: Ctx, u: Unit, intent: Intent): void {
       const at = run.cells[run.cells.length - 1];
       if (!run.target || !at || !alive(u) || !same(add(u, intent.dir), at)) break;
       ctx.events.push({ t: "attack", id: u.id, to: at, style: "dark" });
-      hit(ctx, u, run.target, dmg, "melee");
+      hit(ctx, u, run.target, dmg, "melee", [at]);
       if (alive(run.target)) push(ctx, run.target, intent.dir, { source: u });
       break;
     }
@@ -245,7 +248,7 @@ export function executeIntent(ctx: Ctx, u: Unit, intent: Intent): void {
       if (!p) break;
       ctx.events.push({ t: "attack", id: u.id, to: p, style: "dark" });
       const target = unitAt(s, p);
-      if (target && target !== u) hit(ctx, u, target, dmg, "ranged");
+      if (target && target !== u) hit(ctx, u, target, dmg, "ranged", [p]);
       // O impacto espalha: quem está colado na casa atingida vai 1 casa para fora.
       for (const d of DIRS) {
         const other = unitAt(s, add(p, d));
@@ -259,7 +262,7 @@ export function executeIntent(ctx: Ctx, u: Unit, intent: Intent): void {
         if (ray.length === 0) continue;
         ctx.events.push({ t: "attack", id: u.id, to: ray[0]!, style: "dark" });
         ctx.events.push({ t: "beam", from: { x: u.x, y: u.y }, to: ray[ray.length - 1]!, style: "dark" });
-        for (const target of unitsOn(s, ray)) hit(ctx, u, target, dmg, "beam", partsIn(target, ray));
+        for (const target of unitsOn(s, ray)) hit(ctx, u, target, dmg, "beam", ray);
       }
       break;
     }
@@ -284,7 +287,7 @@ export function executeIntent(ctx: Ctx, u: Unit, intent: Intent): void {
       const area = cellsFor(s, u, "flare", intent.dir);
       if (area.length === 0) break;
       ctx.events.push({ t: "attack", id: u.id, to: area[0]!, style: "dark" });
-      for (const target of unitsOn(s, area)) if (target !== u) hit(ctx, u, target, dmg, "ranged", partsIn(target, area));
+      for (const target of unitsOn(s, area)) if (target !== u) hit(ctx, u, target, dmg, "ranged", area);
       break;
     }
     case "bash": {
@@ -293,7 +296,7 @@ export function executeIntent(ctx: Ctx, u: Unit, intent: Intent): void {
       ctx.events.push({ t: "attack", id: u.id, to: p, style: "dark" });
       const target = unitAt(s, p);
       if (!target) break;
-      hit(ctx, u, target, dmg, "melee");
+      hit(ctx, u, target, dmg, "melee", [p]);
       if (alive(target)) push(ctx, target, intent.dir, { source: u });
       break;
     }
@@ -303,7 +306,7 @@ export function executeIntent(ctx: Ctx, u: Unit, intent: Intent): void {
       const area = lanes.flat();
       ctx.events.push({ t: "attack", id: u.id, to: add(u, intent.dir), style: "dark" });
       for (const lane of lanes) ctx.events.push({ t: "beam", from: add(lane[0]!, opposite(intent.dir)), to: lane[lane.length - 1]!, style: "dark" });
-      for (const target of unitsOn(s, area)) if (target !== u) hit(ctx, u, target, dmg, "beam", partsIn(target, area));
+      for (const target of unitsOn(s, area)) if (target !== u) hit(ctx, u, target, dmg, "beam", area);
       break;
     }
   }
@@ -344,12 +347,17 @@ function score(s: BattleState, u: Unit, kind: IntentKind, dir: Intent["dir"]): n
   if (kind !== "pull" && kind !== "repel" && kind !== "umbra" && kind !== "corona" && kind !== "strike" && kind !== "beam") {
     total += extraScore(s, u, kind, dir, area, dmg);
   }
-  const hitList = kind === "pull" ? unitsOn(s, neighbors(s, u)) : kind === "repel" ? [] : unitsOn(s, area);
+  const hitArea = kind === "pull" ? neighbors(s, u) : area;
+  const hitList = kind === "repel" ? [] : unitsOn(s, hitArea);
   for (const target of hitList) {
     if (target === u || target.side === "neutral") continue;
     if (target.side === "hero" && !targetable(s, target)) continue;
-    if (target.side === "hero") total += 10 + (dmg >= target.hp ? 6 : 0) + (target.maxHp - target.hp) * 0.2;
-    else total -= 6;
+    if (target.side === "hero") {
+      // Escamas: golpe que pega só o corpo do Dragão rende pouco; a cabeça é o alvo.
+      const taken = scaledDamage(target, dmg, hitArea, BEAMED.has(kind));
+      if (taken <= 0) continue;
+      total += (taken < dmg ? 4 : 10) + (taken >= target.hp ? 6 : 0) + (target.maxHp - target.hp) * 0.2;
+    } else total -= 6;
   }
   if (kind === "pull") total += unitsOn(s, area).filter((t) => t.side === "hero" && targetable(s, t)).length * 4;
   if (kind === "repel") {

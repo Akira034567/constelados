@@ -3,11 +3,11 @@ import type { EncounterDef } from "../../data/encounters";
 import { familiesOf, familyCounts, HEROES, type HeroId } from "../../data/heroes";
 import { seedState, type RngState } from "../rng";
 import { DOWN, UP, type Dir, type Pos } from "../types";
-import { damage, makeEnemy, moveAlong, type Ctx } from "./effects";
+import { addShield, aw, damage, makeEnemy, moveAlong, proc, type Ctx } from "./effects";
 import { executeIntent, planEnemies } from "./enemyAi";
 import { add, alive, byId, cells, dirTo, enemies, face, heroes, inBounds, key, manhattan, reachable, same } from "./grid";
 import { applySquadBonuses, endPlayerTurn, markAimers, startPlayerTurn } from "./passives";
-import { tickRound } from "./status";
+import { hasFlag, tickRound } from "./status";
 import { logicFor, type SkillLogic } from "./skills";
 import type { BattleState, Command, EnemyBoost, SkillSlot, StepResult, Unit } from "./types";
 
@@ -121,6 +121,11 @@ export function createBattle(setup: BattleSetup): StepResult {
   for (const u of [...s.units]) {
     if (u.kind === "gemeos") placeTwin(s, u, blocked);
     if (u.kind === "dragao") placeSerpent(s, u, blocked);
+    // Cabra-Peixe (Deneb Algedi, 6º Despertar): a Cabra já começa com o movimento do Peixe.
+    if (u.kind === "capricornio" && aw(u, 6)) {
+      u.move += 2;
+      u.mp += 2;
+    }
   }
   applySquadBonuses(s);
   for (const e of setup.encounter.enemies) s.units.push(makeEnemy(s, e.kind, e.at, setup.enemyLevel ?? 1));
@@ -240,10 +245,10 @@ export function applyCommand(state: BattleState, cmd: Command): StepResult {
       const options = skillTargets(s, u.id, cmd.slot, cmd.picks.slice(0, i));
       if (!options.some((p) => same(p, pick))) throw new Error(`alvo inválido para ${u.id}`);
     });
-    // Agir encerra o movimento (salvo o Galope do Sagitário). Marcado ANTES de resolver: a Caçada do
-    // Órion pode devolver a ação. Os Gêmeos dividem a ação.
+    // Agir encerra o movimento (salvo o Galope do Sagitário e a Fuga da Ema, 3º Despertar). Marcado
+    // ANTES de resolver: a Caçada do Órion pode devolver a ação. Os Gêmeos dividem a ação.
     u.acted = true;
-    if (u.kind !== "sagitario") u.mp = 0;
+    if (!keepsMove(u)) u.mp = 0;
     const twin = u.twin ? byId(s, u.twin) : undefined;
     if (twin) {
       twin.acted = true;
@@ -280,6 +285,9 @@ export function applyCommand(state: BattleState, cmd: Command): StepResult {
   return { state: s, events: ctx.events };
 }
 
+/** Agir não encerra o movimento: Galope do Sagitário e Fuga da Ema (Sargas, 3º Despertar). */
+const keepsMove = (u: Unit) => u.kind === "sagitario" || (u.kind === "ema" && aw(u, 3));
+
 /** Duas Naturezas (Capricórnio): pode trocar de forma no turno do jogador, sem gastar ação. */
 export function canTransform(s: BattleState, unitId: string): boolean {
   const u = byId(s, unitId);
@@ -293,10 +301,19 @@ export function canTransform(s: BattleState, unitId: string): boolean {
 function transform(ctx: Ctx, u: Unit): void {
   const toFish = (u.form ?? "cabra") === "cabra";
   u.form = toFish ? "peixe" : "cabra";
-  u.armor += toFish ? -1 : 1;
-  u.move += toFish ? 2 : -2;
-  u.mp = toFish ? (u.acted ? u.mp : u.mp + 2) : Math.max(0, u.mp - 2);
+  // Cabra-Peixe (Deneb Algedi, 6º Despertar): as duas naturezas valem sempre; só a habilidade troca.
+  if (!aw(u, 6)) {
+    u.armor += toFish ? -1 : 1;
+    u.move += toFish ? 2 : -2;
+    u.mp = toFish ? (u.acted ? u.mp : u.mp + 2) : Math.max(0, u.mp - 2);
+  }
   ctx.events.push({ t: "form", id: u.id, form: u.form });
+  // Muda (Nashira, 3º Despertar): 1 de escudo na troca, uma vez por turno.
+  const tag = `muda@${ctx.s.turn}`;
+  if (!aw(u, 3) || hasFlag(u, tag)) return;
+  u.flags = [...(u.flags ?? []).filter((f) => !f.startsWith("muda@")), tag];
+  proc(ctx, u, 3);
+  addShield(ctx, u, 1);
 }
 
 /**
@@ -318,9 +335,11 @@ export function advanceEnemyPhase(state: BattleState): StepResult {
     return { state: s, events: ctx.events };
   }
 
+  // Peçonha Viva (Yed Posterior, 3º Despertar do Ofiúco): o veneno nos inimigos fere 3.
+  const potent = heroes(s).some((h) => h.kind === "ofiuco" && aw(h, 3));
   for (const u of s.units) {
     if (!alive(u) || u.poison <= 0) continue;
-    damage(ctx, u, 2, { via: "poison" });
+    damage(ctx, u, potent && u.side === "enemy" ? 3 : 2, { via: "poison" });
     u.poison--;
   }
   settle(ctx);

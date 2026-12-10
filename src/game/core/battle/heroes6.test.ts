@@ -159,13 +159,12 @@ describe("★6 Nova", () => {
     expect(byId(tide, "h:cancer")!.facing).toBe(UP);
   });
 
-  it("Leão — regra quebrada: tiros, raios e puxões não ferem; golpes e colisões sim", () => {
+  it("Leão — regra quebrada: tiros, raios, puxões, colisões e veneno não ferem; golpes colados sim", () => {
     const lente = foe("lente", 2, 0);
     const s = board([hero("leao", 2, 4), lente]);
     const leao = byId(s, "h:leao")!;
-    for (const via of ["ranged", "beam", "pull"] as const) expect(damage(ctxOf(s), leao, 3, { source: lente, via })).toBe(0);
+    for (const via of ["ranged", "beam", "pull", "collision", "poison"] as const) expect(damage(ctxOf(s), leao, 3, { source: lente, via })).toBe(0);
     expect(damage(ctxOf(s), leao, 3, { source: lente, via: "melee" })).toBe(3);
-    expect(damage(ctxOf(s), leao, 1, { via: "collision" })).toBe(1);
   });
 
   it("Leão — Garra ruge ao abater; Salto Real golpeia todos os colados", () => {
@@ -385,34 +384,81 @@ describe("★6 Nova", () => {
     ]);
   });
 
-  it("Dragão — Escamas: o raio para no corpo e cada parte leva só 1", () => {
+  it("Dragão — anda como cobra: dá a volta no próprio corpo e entra onde a cauda estava", () => {
+    const s = board([hero("dragao", 0, 1, { body: [{ x: 0, y: 2 }, { x: 0, y: 3 }] }), foe("fragmento", 4, 5)]);
+    expect(moveOptions(s, "h:dragao").has("0,2")).toBe(true);
+    const moved = applyCommand(s, { type: "move", unitId: "h:dragao", to: { x: 0, y: 2 } }).state;
+    expect(cells(byId(moved, "h:dragao")!)).toEqual([
+      { x: 0, y: 2 },
+      { x: 1, y: 2 },
+      { x: 1, y: 1 },
+    ]);
+  });
+
+  it("Dragão — Escamas: só a cabeça sente o golpe inteiro; o raio para no corpo e fere 1", () => {
     const lente = foe("lente", 4, 3);
+    const frag = foe("fragmento", 3, 4);
     const s = enemyPhase(
-      board([hero("dragao", 2, 2, { body: [{ x: 2, y: 3 }, { x: 2, y: 4 }] }), hero("corvo", 0, 3), lente], [{ unitId: lente.id, kind: "beam", dir: LEFT }]),
+      board([hero("dragao", 2, 2, { body: [{ x: 2, y: 3 }, { x: 2, y: 4 }] }), hero("corvo", 0, 3), lente, frag], [
+        { unitId: lente.id, kind: "beam", dir: LEFT },
+        { unitId: frag.id, kind: "strike", dir: LEFT },
+      ]),
     );
-    expect(hp(s, "h:dragao")).toBe(HEROES.dragao.stats.hp - 1);
+    expect(hp(s, "h:dragao")).toBe(HEROES.dragao.stats.hp - 2);
     expect(hp(s, "h:corvo")).toBe(CORVO);
   });
 
-  it("Dragão — Enrosco prende e fere quem fica cercado; Thuban inverte e cospe fogo", () => {
+  it("Dragão — Enrosco: quem encosta leva o ataque; quem fica na curva leva o dobro e fica preso", () => {
     const e = foe("fragmento", 2, 2);
-    const s = run(board([hero("dragao", 1, 3, { body: [{ x: 1, y: 4 }, { x: 1, y: 5 }] }), e]), "dragao", { x: 3, y: 2 });
+    const f = foe("fragmento", 4, 3);
+    const s = run(board([hero("dragao", 1, 3, { body: [{ x: 1, y: 4 }, { x: 1, y: 5 }] }), e, f]), "dragao", { x: 3, y: 2 });
     expect(cells(byId(s, "h:dragao")!)).toEqual([
       { x: 3, y: 2 },
       { x: 3, y: 3 },
       { x: 2, y: 3 },
     ]);
+    expect(hp(s, e.id)).toBe(1);
     expect(byId(s, e.id)!.rooted).toBe(2);
-    expect(hp(s, e.id)).toBe(3);
-    const f = foe("fragmento", 0, 4);
-    const t = runUlt(board([hero("dragao", 2, 2, { body: [{ x: 2, y: 3 }, { x: 2, y: 4 }], ult: 4 }), f]), "dragao", { x: 1, y: 4 });
-    expect(cells(byId(t, "h:dragao")!)).toEqual([
-      { x: 2, y: 4 },
-      { x: 2, y: 3 },
+    expect(hp(s, f.id)).toBe(3);
+    expect(byId(s, f.id)!.rooted ?? 0).toBe(0);
+    // Preso, aperta sem sair do lugar.
+    const g = foe("fragmento", 2, 4);
+    const stuck = board([hero("dragao", 1, 3, { body: [{ x: 1, y: 4 }, { x: 1, y: 5 }], rooted: 1 }), g]);
+    expect(skillTargets(stuck, "h:dragao", "skill")).toEqual([{ x: 1, y: 3 }]);
+    expect(hp(run(stuck, "dragao", { x: 1, y: 3 }), g.id)).toBe(3);
+  });
+
+  it("Dragão — Thuban: a cabeça avança 2, a cauda fica, e o Dragão cresce 2 casas e aperta", () => {
+    const e = foe("fragmento", 3, 3);
+    const s = runUlt(board([hero("dragao", 2, 3, { body: [{ x: 2, y: 4 }, { x: 2, y: 5 }], ult: 4 }), e]), "dragao", { x: 3, y: 2 });
+    expect(cells(byId(s, "h:dragao")!)).toEqual([
+      { x: 3, y: 2 },
       { x: 2, y: 2 },
+      { x: 2, y: 3 },
+      { x: 2, y: 4 },
+      { x: 2, y: 5 },
     ]);
-    expect(hp(t, f.id)).toBe(3);
-    expect(byId(t, "h:dragao")!.facing).toBe(LEFT);
+    expect(hp(s, e.id)).toBe(1);
+    expect(byId(s, e.id)!.rooted).toBe(2);
+    // Com 7 casas ele não cresce mais: a cabeça anda 2 e o corpo segue.
+    const body = [
+      { x: 0, y: 1 },
+      { x: 0, y: 2 },
+      { x: 0, y: 3 },
+      { x: 0, y: 4 },
+      { x: 0, y: 5 },
+      { x: 1, y: 5 },
+    ];
+    const t = runUlt(board([hero("dragao", 0, 0, { body, ult: 4 }), foe("fragmento", 4, 4)]), "dragao", { x: 2, y: 0 });
+    expect(cells(byId(t, "h:dragao")!)).toEqual([
+      { x: 2, y: 0 },
+      { x: 1, y: 0 },
+      { x: 0, y: 0 },
+      { x: 0, y: 1 },
+      { x: 0, y: 2 },
+      { x: 0, y: 3 },
+      { x: 0, y: 4 },
+    ]);
   });
 
   it("toda ★5/★6 tem habilidade e ultimate", () => {

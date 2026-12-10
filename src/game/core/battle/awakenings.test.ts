@@ -18,7 +18,6 @@ describe("dados dos Despertares", () => {
   it("todo herói tem 6 nós; só as ★5/★6 têm poderes", () => {
     for (const id of HERO_IDS) {
       expect(AWAKENINGS[id]).toHaveLength(6);
-      // Os poderes vêm desenhados um a um; o ELENCO ainda não traz os das ★5/★6 novas.
       const special = AWAKENINGS[id][0]!.special;
       expect(AWAKENINGS[id].every((n) => n.special === special)).toBe(true);
       if (special) expect(HEROES[id].rarity).toBeGreaterThanOrEqual(5);
@@ -26,11 +25,22 @@ describe("dados dos Despertares", () => {
     for (const id of ["escorpiao", "cassiopeia", "orion"] as HeroId[]) expect(AWAKENINGS[id].every((n) => n.special)).toBe(true);
   });
 
-  it("cada poder leva o nome de uma estrela real da constelação do herói", () => {
-    for (const id of ["escorpiao", "cassiopeia", "orion"] as HeroId[]) {
+  it("toda ★5/★6 tem poderes", () => {
+    const missing = HERO_IDS.filter((id) => HEROES[id].rarity >= 5 && !AWAKENINGS[id][0]!.special);
+    expect(missing).toEqual([]);
+  });
+
+  it("cada poder leva o nome de uma estrela real da constelação do herói (ou a designação de Bayer dela)", () => {
+    for (const id of HERO_IDS.filter((h) => AWAKENINGS[h][0]!.special)) {
+      const c = CONSTELLATIONS[id]!;
       for (const node of AWAKENINGS[id]) {
-        if (node.star) expect(findStar(CONSTELLATIONS[id]!, node.star), `${id}: ${node.star}`).toBeDefined();
+        if (!node.star) continue;
+        const bayer = c.stars.some((s) => s.desig && `${s.desig} ${c.code}` === node.star);
+        expect(findStar(c, node.star) ?? (bayer || undefined), `${id}: ${node.star}`).toBeDefined();
       }
+      // Nomes repetidos confundem a ficha: cada nó, uma estrela.
+      const stars = AWAKENINGS[id].flatMap((n) => (n.star ? [n.star] : []));
+      expect(new Set(stars).size, id).toBe(stars.length);
     }
   });
 
@@ -40,6 +50,10 @@ describe("dados dos Despertares", () => {
     expect(ultCostFor("cassiopeia", 4)).toBe(3);
     expect(ultCostFor("orion", 4)).toBe(4);
     expect(ultCostFor("lince", 6)).toBe(0);
+    for (const id of HERO_IDS.filter((h) => AWAKENINGS[h][0]!.special && HEROES[h].ultCost > 0)) {
+      expect(ultCostFor(id, 4), id).toBe(HEROES[id].ultCost - 1);
+      expect(ultCostFor(id, 3), id).toBe(HEROES[id].ultCost);
+    }
   });
 
   it("createBattle leva o nível e o custo para a unidade", () => {

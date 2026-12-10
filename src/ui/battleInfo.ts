@@ -1,5 +1,18 @@
 import { ArrowDownToLine, ChevronsRight, Columns3, Crosshair, Expand, Flame, Magnet, MoveVertical, Rocket, ShieldPlus, Sun, Swords, Zap, type LucideIcon } from "lucide-react";
-import { DWARF_SHIELD, forecastIntent, intentCells, intentDamage, quasarCharging, threatens, type BattleState, type Intent, type Unit } from "../game/core/battle";
+import {
+  BEAMED,
+  cells,
+  DWARF_SHIELD,
+  forecastIntent,
+  intentCells,
+  intentDamage,
+  quasarCharging,
+  scaledDamage,
+  threatens,
+  type BattleState,
+  type Intent,
+  type Unit,
+} from "../game/core/battle";
 import type { HeroId } from "../game/data/heroes";
 
 /**
@@ -124,15 +137,18 @@ export function intentQueue(state: BattleState): IntentInfo[] {
   return out;
 }
 
-/** Quanto de dano as intenções atuais vão causar nesta unidade. */
+/** Quanto de dano as intenções atuais vão causar nesta unidade (o corpo do Dragão conta, com as Escamas). */
 export function threatOn(state: BattleState, id: string): number {
   const unit = state.units.find((u) => u.id === id);
   if (!unit || unit.hp <= 0) return 0;
+  const own = cells(unit);
   let total = 0;
   for (const intent of state.intents) {
     const attacker = state.units.find((u) => u.id === intent.unitId);
     if (!attacker || attacker.hp <= 0 || !threatens(intent.kind)) continue;
-    if (intentCells(state, intent).some((c) => c.x === unit.x && c.y === unit.y)) total += intentDamage(state, attacker);
+    const area = intentCells(state, intent);
+    if (!own.some((o) => area.some((c) => c.x === o.x && c.y === o.y))) continue;
+    total += scaledDamage(unit, intentDamage(state, attacker), area, BEAMED.has(intent.kind));
   }
   return total;
 }
@@ -286,7 +302,7 @@ export function skillTags(heroId: HeroId, slot: "skill" | "ult", unit: Unit): st
     aquario: { skill: ["jato até a borda", `${atk} dano`, "empurra com volta"], ult: ["todos andam 1", "volta pela borda"] },
     peixes: { skill: ["liga dois aliados", "cura 2 cada"], ult: ["cura 4 todos", "refaz o Cordão"] },
     cruzeiro_do_sul: { skill: ["+2 escudo", "em si e em cruz"], ult: ["cancela as intenções"] },
-    dragao: { skill: ["a cabeça contorna", "prende e fere"], ult: ["inverte o corpo", "fogo em linha"] },
+    dragao: { skill: ["avança até 3", `${atk} em quem encosta`, "na curva: ×2 e prende"], ult: ["cresce 2 casas", "até o fim da luta", "aperta quem encosta"] },
   };
   const entry = tags[heroId];
   return (slot === "ult" ? entry.ult : entry.skill) ?? [];

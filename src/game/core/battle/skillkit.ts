@@ -115,6 +115,8 @@ interface MeleeOptions {
   style?: FxStyle;
   /** Dano extra contra este alvo. */
   bonus?: (s: BattleState, u: Unit, target: Unit) => number;
+  /** Antes do golpe, com o alvo ainda intacto (para acender o Despertar que muda o dano). */
+  before?: (ctx: Ctx, u: Unit, target: Unit) => void;
   /** O que acontece depois do golpe (empurrão, marca, veneno...). */
   after?: (ctx: Ctx, u: Unit, target: Unit, d: Dir) => void;
 }
@@ -132,6 +134,7 @@ export function melee(opts: MeleeOptions = {}): SkillLogic {
       if (!target) return;
       const d = pickDir(u, pick!);
       attackFx(ctx, u, pick!, style);
+      opts.before?.(ctx, u, target);
       damage(ctx, target, u.atk + (opts.bonus?.(ctx.s, u, target) ?? 0), { source: u });
       opts.after?.(ctx, u, target, d);
     },
@@ -168,7 +171,8 @@ export function shot(opts: ShotOptions): SkillLogic {
 }
 
 interface HealOptions {
-  range: number;
+  /** Alcance; pode depender do herói (Despertares). */
+  range: number | ((u: Unit) => number);
   amount: number | ((s: BattleState, u: Unit, ally: Unit) => number);
   /** Pode curar a si mesmo. */
   self?: boolean;
@@ -181,7 +185,7 @@ export function healOne(opts: HealOptions): SkillLogic {
     steps: 1,
     aim: "cell",
     style: "magic",
-    targets: (s, u) => alliesWithin(s, u, opts.range, opts.self).map(here),
+    targets: (s, u) => alliesWithin(s, u, typeof opts.range === "number" ? opts.range : opts.range(u), opts.self).map(here),
     resolve(ctx, u, [pick]) {
       const ally = allyAt(ctx.s, pick!);
       if (!ally) return;

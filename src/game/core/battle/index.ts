@@ -1,4 +1,5 @@
 export * from "./battle";
 export * from "./grid";
-export { DWARF_SHIELD, forecastIntent, intentCells, intentDamage, quasarCharging, threatens } from "./enemyAi";
+export { BEAMED, DWARF_SHIELD, forecastIntent, intentCells, intentDamage, quasarCharging, threatens } from "./enemyAi";
+export { scaledDamage } from "./effects";
 export type * from "./types";

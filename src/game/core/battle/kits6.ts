@@ -1,7 +1,7 @@
 import { DIRS, type Dir, type Pos } from "../types";
-import { addShield, damage, freeAround, heal, moveAlong, push, setHp, shiftAll, swap, teleport, type Ctx } from "./effects";
+import { addShield, aw, damage, freeAround, heal, moveAlong, proc, push, setHp, shiftAll, swap, teleport, type Ctx } from "./effects";
 import { intentDamage } from "./enemyAi";
-import { add, alive, byId, cells, enemies, heroes, inBounds, isAdjacent, key, line, manhattan, opposite, same, unitAt, unitsOn } from "./grid";
+import { add, alive, byId, cells, enemies, heroes, inBounds, isAdjacent, key, line, manhattan, opposite, same, serpentRoutes, unitAt, unitsOn } from "./grid";
 import { lasso } from "./kits5";
 import {
   adjacentEnemyCells,
@@ -9,10 +9,9 @@ import {
   allyAt,
   attackFx,
   cellsWithin,
-  dirOf,
+  distance,
   enemyAt,
   freeCell,
-  healOne,
   here,
   melee,
   perpendicular,
@@ -23,7 +22,7 @@ import {
   type Kit,
   type SkillLogic,
 } from "./skillkit";
-import { root, stun, weaken } from "./status";
+import { hasFlag, isMarked, isStunned, mark, root, setFlag, stun, weaken } from "./status";
 import type { BattleState, Unit } from "./types";
 
 /** ★6 Nova: cada um quebra uma regra do jogo (ver "As regras quebradas" no ELENCO). */
@@ -50,7 +49,38 @@ function strikeAround(ctx: Ctx, u: Unit, amount = u.atk): void {
 
 // ------------------------------------------------------------------ Áries
 
-/** Carga do Carneiro: avança em linha até a borda e arremessa para os lados os inimigos do caminho. */
+/** Colisões causadas pelo Áries doem +1 com Botein (1º Despertar). */
+const ram = (u: Unit) => (aw(u, 1) ? 1 : 0);
+
+/**
+ * Marrada: o alvo voa em linha até bater; a colisão dói 1 + 1 por casa voada. Mesarthim (2º
+ * Despertar): 1 de escudo no Áries. Bharani (3º): voou 2 casas ou mais, fica atordoado. Efeito
+ * Dominó (6º): o inimigo em que ele bate voa também, na mesma direção, e assim por diante.
+ */
+const aries = melee({
+  after(ctx, u, target, d) {
+    if (aw(u, 2)) {
+      proc(ctx, u, 2);
+      addShield(ctx, u, 1);
+    }
+    const flown = new Set<Unit>();
+    let flier: Unit | undefined = target;
+    while (flier && !flown.has(flier)) {
+      flown.add(flier);
+      const r = push(ctx, flier, d, { fly: true, bonus: ram(u), source: u });
+      if (aw(u, 1) && r.hit) proc(ctx, u, 1);
+      if (aw(u, 3) && r.moved >= 2 && alive(flier)) {
+        proc(ctx, u, 3);
+        stun(ctx, flier);
+      }
+      const next = r.blocker;
+      flier = aw(u, 6) && next && next.side === "enemy" && alive(next) ? next : undefined;
+      if (flier && !flown.has(flier)) proc(ctx, u, 6);
+    }
+  },
+});
+
+/** Carga do Carneiro: avança em linha até a borda e arremessa para os lados os inimigos do caminho (Hamal, 5º: 1 de escudo por inimigo). */
 const ariesUlt: SkillLogic = {
   steps: 1,
   aim: "dir",
@@ -65,19 +95,46 @@ const ariesUlt: SkillLogic = {
       let other = unitAt(ctx.s, p);
       if (other?.side === "enemy" && !thrown.has(other)) {
         thrown.add(other);
-        push(ctx, other, sideways(ctx.s, other, d), { fly: true, source: u });
+        push(ctx, other, sideways(ctx.s, other, d), { fly: true, bonus: ram(u), source: u });
         other = unitAt(ctx.s, p);
       }
       if (other) break;
       path.push(p);
     }
     moveAlong(ctx, u, path);
+    if (!aw(u, 5) || thrown.size === 0) return;
+    proc(ctx, u, 5);
+    addShield(ctx, u, thrown.size);
   },
 };
 
 // ------------------------------------------------------------------ Touro
 
-/** Estouro da Manada: corre até a borda atravessando inimigos, que levam dano e vão para os lados. */
+/**
+ * Chifrada: empurra 1 (até imóveis); se bater, atordoa. Secunda Hyadum (1º Despertar): empurra 2.
+ * Tianguan (3º): inimigo marcado fica atordoado mesmo sem bater. Aldebaran (6º): cada golpe que o
+ * Touro levou desde a última Chifrada soma +1 a ela (até +3; a conta fica em `stacks`).
+ */
+const touro = melee({
+  bonus: (_s, u) => (aw(u, 6) ? (u.stacks ?? 0) : 0),
+  after(ctx, u, target, d) {
+    if (aw(u, 6) && (u.stacks ?? 0) > 0) {
+      proc(ctx, u, 6);
+      u.stacks = 0;
+    }
+    const marked = isMarked(target);
+    const r = push(ctx, target, d, { force: true, steps: aw(u, 1) ? 2 : 1, source: u });
+    if (aw(u, 1) && r.moved >= 2) proc(ctx, u, 1);
+    if (!alive(target)) return;
+    if (r.hit) stun(ctx, target);
+    else if (aw(u, 3) && marked) {
+      proc(ctx, u, 3);
+      stun(ctx, target);
+    }
+  },
+});
+
+/** Estouro da Manada: corre até a borda atravessando inimigos, que levam dano e vão para os lados (Chamukuy, 5º: e ficam atordoados). */
 const touroUlt: SkillLogic = {
   steps: 1,
   aim: "dir",
@@ -101,6 +158,10 @@ const touroUlt: SkillLogic = {
           const side = freeCell(s, add(p, a)) ? a : freeCell(s, add(p, b)) ? b : a;
           push(ctx, other, side, { force: true, source: u });
         }
+        if (aw(u, 5) && alive(other)) {
+          proc(ctx, u, 5);
+          stun(ctx, other);
+        }
       }
       path.push(p);
       // Só para numa casa que ficou livre.
@@ -120,7 +181,8 @@ const brother = (s: BattleState, u: Unit) => {
 
 /**
  * Dupla: cada irmão golpeia uma casa colada nele. A primeira escolha é do irmão que age; a segunda,
- * do outro (sem inimigo colado nele, toca-se no próprio irmão para passar).
+ * do outro (sem inimigo colado nele, toca-se no próprio irmão para passar). Wasat (2º Despertar): se
+ * os dois golpearem o mesmo inimigo, ele fica atordoado.
  */
 const gemeos: SkillLogic = {
   steps: 2,
@@ -141,20 +203,33 @@ const gemeos: SkillLogic = {
       attackFx(ctx, who, p, "melee");
       damage(ctx, target, who.atk, { source: who });
     };
+    const a = enemyAt(ctx.s, first!);
+    const b = twin ? enemyAt(ctx.s, second!) : undefined;
     strike(u, first!);
     if (twin) strike(twin, second!);
+    if (aw(u, 2) && a && a === b && alive(a)) {
+      proc(ctx, u, 2);
+      stun(ctx, a);
+    }
   },
 };
 
-/** Imortal Dividido: os irmãos trocam de lugar e cada um golpeia todos os inimigos colados. */
+/**
+ * Imortal Dividido: os irmãos trocam de lugar e cada um golpeia todos os inimigos colados. Alhena
+ * (5º Despertar): +1 em cada golpe, e os atingidos ficam marcados.
+ */
 const gemeosUlt = selfCast(
   "gold",
   (ctx, u) => {
     const twin = brother(ctx.s, u);
     if (!twin) return;
     swap(ctx, u, twin);
-    strikeAround(ctx, u);
-    strikeAround(ctx, twin);
+    if (aw(u, 5)) proc(ctx, u, 5);
+    for (const who of [u, twin]) {
+      const near = enemies(ctx.s).filter((o) => isAdjacent(o, who));
+      strikeAround(ctx, who, who.atk + (aw(u, 5) ? 1 : 0));
+      if (aw(u, 5)) for (const e of near) if (alive(e)) mark(ctx, e, who);
+    }
   },
   (s, u) => {
     const twin = brother(s, u);
@@ -164,7 +239,11 @@ const gemeosUlt = selfCast(
 
 // ------------------------------------------------------------------ Câncer
 
-/** Pinças: dois inimigos colados ao mesmo tempo (com um só colado, toca-se no Câncer para passar). */
+/**
+ * Pinças: dois inimigos colados ao mesmo tempo (com um só colado, toca-se no Câncer para passar).
+ * Acubens (2º Despertar): sem um segundo inimigo, as duas pinças pegam o mesmo. Zubanah (3º): os
+ * atingidos ficam presos.
+ */
 const cancer: SkillLogic = {
   steps: 2,
   aim: "cell",
@@ -178,11 +257,19 @@ const cancer: SkillLogic = {
   resolve(ctx, u, picks) {
     const targets = [...new Set(picks.map((p) => enemyAt(ctx.s, p)).filter((e): e is Unit => !!e))];
     for (const p of picks) if (enemyAt(ctx.s, p)) attackFx(ctx, u, p, "melee");
-    for (const e of targets) damage(ctx, e, u.atk, { source: u });
+    const both = aw(u, 2) && targets.length === 1;
+    if (both) proc(ctx, u, 2);
+    for (const e of targets) {
+      damage(ctx, e, u.atk, { source: u });
+      if (both) damage(ctx, e, u.atk, { source: u });
+    }
+    const held = aw(u, 3) ? targets.filter(alive) : [];
+    if (held.length > 0) proc(ctx, u, 3);
+    for (const e of held) root(ctx, e);
   },
 };
 
-/** Maré Alta: vira para o lado escolhido e puxa para colados todos os inimigos em linha à frente. */
+/** Maré Alta: vira para o lado escolhido e puxa para colados todos os inimigos em linha à frente (Tarf, 5º: e eles levam o ataque do Câncer). */
 const cancerUlt: SkillLogic = {
   steps: 1,
   aim: "dir",
@@ -196,6 +283,7 @@ const cancerUlt: SkillLogic = {
     ctx.events.push({ t: "beam", from: here(u), to: ray[ray.length - 1]!, style: "gold" });
     // Do mais perto ao mais longe: cada um vem até encostar no que já está na frente (sem colisão).
     const seen = new Set<Unit>();
+    const pulled: Unit[] = [];
     for (let i = 0; i < ray.length; i++) {
       const e = unitAt(s, ray[i]!);
       if (!e || seen.has(e)) continue;
@@ -204,22 +292,46 @@ const cancerUlt: SkillLogic = {
       let gap = 0;
       for (let j = i - 1; j >= 0 && !unitAt(s, ray[j]!); j--) gap++;
       if (gap > 0) push(ctx, e, opposite(d), { steps: gap, source: u });
+      pulled.push(e);
     }
+    if (!aw(u, 5) || pulled.length === 0) return;
+    proc(ctx, u, 5);
+    for (const e of pulled) damage(ctx, e, u.atk, { source: u });
   },
 };
 
 // ------------------------------------------------------------------ Leão
 
-/** Garra: se abater, ruge e os inimigos colados no Leão causam −1 de dano nesta rodada. */
+/**
+ * Rugido: os inimigos colados no Leão causam −1 de dano nesta rodada. Adhafera (1º Despertar): até 2
+ * casas. Algieba (3º): o Leão ganha 2 de escudo. Regulus (6º): em vez de enfraquecer, atordoa.
+ */
+function roar(ctx: Ctx, u: Unit): void {
+  ctx.events.push({ t: "buff", id: u.id, label: "Rugido" });
+  const near = enemies(ctx.s).filter((o) => (aw(u, 1) ? distance(o, here(u)) <= 2 : isAdjacent(o, u)));
+  if (near.some((o) => !isAdjacent(o, u))) proc(ctx, u, 1);
+  if (aw(u, 6) && near.length > 0) proc(ctx, u, 6);
+  for (const e of near) {
+    if (aw(u, 6)) stun(ctx, e);
+    else weaken(ctx, e);
+  }
+  if (!aw(u, 3)) return;
+  proc(ctx, u, 3);
+  addShield(ctx, u, 2);
+}
+
+/** Garra: se abater, ruge. Chertan (2º Despertar): +1 contra enfraquecidos e atordoados. */
 const leao = melee({
+  bonus: (_s, u, t) => (aw(u, 2) && ((t.weak ?? 0) > 0 || isStunned(t)) ? 1 : 0),
+  before(ctx, u, t) {
+    if (aw(u, 2) && ((t.weak ?? 0) > 0 || isStunned(t))) proc(ctx, u, 2);
+  },
   after(ctx, u, target) {
-    if (alive(target)) return;
-    ctx.events.push({ t: "buff", id: u.id, label: "Rugido" });
-    for (const e of enemies(ctx.s).filter((o) => isAdjacent(o, u))) weaken(ctx, e);
+    if (!alive(target)) roar(ctx, u);
   },
 });
 
-/** Salto Real: salta até 4 casas por cima das unidades e golpeia todos os inimigos colados. */
+/** Salto Real: salta até 4 casas por cima das unidades e golpeia todos os inimigos colados (Rasalas, 5º: +1, e ruge se abater). */
 const leaoUlt: SkillLogic = {
   steps: 1,
   aim: "cell",
@@ -228,14 +340,15 @@ const leaoUlt: SkillLogic = {
   resolve(ctx, u, [pick]) {
     teleport(ctx, u, pick!);
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "gold" });
-    strikeAround(ctx, u);
+    const near = enemies(ctx.s).filter((o) => isAdjacent(o, u));
+    strikeAround(ctx, u, u.atk + (aw(u, 5) ? 1 : 0));
+    if (!aw(u, 5) || !near.some((e) => !alive(e))) return;
+    proc(ctx, u, 5);
+    roar(ctx, u);
   },
 };
 
 // ------------------------------------------------------------------ Virgem
-
-/** Espiga: cura 3 um aliado a até 3 e dá 1 de escudo (a Colheita enche 1 de carga, em `heal`). */
-const virgem = healOne({ range: 3, amount: 3, after: (ctx, _u, ally) => addShield(ctx, ally, 1) });
 
 /** Heróis caídos (uma casa por herói; os Gêmeos voltam juntos). */
 const fallen = (s: BattleState) => s.units.filter((h) => h.side === "hero" && !alive(h) && !h.id.endsWith(":polux"));
@@ -251,7 +364,50 @@ function raise(ctx: Ctx, h: Unit, at: Pos, hp: number): void {
   ctx.events.push({ t: "revive", id: h.id, at, hp });
 }
 
-/** Primavera: revive um aliado caído com metade do HP numa casa livre ao lado dela. */
+/** Ergue um caído; Pólux volta colado em Castor (dividem a barra de HP) ou, sem espaço, os irmãos se separam. */
+function raiseWithTwin(ctx: Ctx, u: Unit, h: Unit, at: Pos, hp: number): void {
+  raise(ctx, h, at, hp);
+  const twin = h.twin ? byId(ctx.s, h.twin) : undefined;
+  if (!twin) return;
+  const place = freeAround(ctx.s, h, here(u))[0];
+  if (place) raise(ctx, twin, place, hp);
+  else {
+    h.twin = undefined;
+    twin.twin = undefined;
+  }
+}
+
+/** Covas onde a Semente (Spica, 6º Despertar) ergue alguém: a casa onde caiu, livre, a até 3 casas. */
+const graves = (s: BattleState, u: Unit) => (aw(u, 6) ? fallen(s).filter((h) => freeCell(s, here(h)) && manhattan(here(h), here(u)) <= 3) : []);
+
+/**
+ * Espiga: cura 3 um aliado a até 3 e dá 1 de escudo (a Colheita enche 1 de carga, em `heal`).
+ * Zavijava (1º Despertar): a até 4. Heze (2º): 2 de escudo. Spica (6º): também ergue um caído a até
+ * 3, na casa onde caiu, com 3 de HP.
+ */
+const virgem: SkillLogic = {
+  steps: 1,
+  aim: "cell",
+  style: "magic",
+  targets: (s, u) => [...alliesWithin(s, u, aw(u, 1) ? 4 : 3).map(here), ...graves(s, u).map(here)],
+  resolve(ctx, u, [pick]) {
+    attackFx(ctx, u, pick!, "magic");
+    const grave = graves(ctx.s, u).find((h) => same(h, pick!));
+    if (grave) {
+      proc(ctx, u, 6);
+      raiseWithTwin(ctx, u, grave, pick!, 3);
+      return;
+    }
+    const ally = allyAt(ctx.s, pick!);
+    if (!ally) return;
+    if (manhattan(pick!, here(u)) > 3) proc(ctx, u, 1);
+    heal(ctx, ally, 3, { source: u });
+    if (aw(u, 2)) proc(ctx, u, 2);
+    addShield(ctx, ally, aw(u, 2) ? 2 : 1);
+  },
+};
+
+/** Primavera: revive um aliado caído com metade do HP (Minelauva, 5º: inteiro) numa casa livre ao lado dela. */
 const virgemUlt: SkillLogic = {
   steps: 2,
   aim: "cell",
@@ -263,34 +419,27 @@ const virgemUlt: SkillLogic = {
     return spots;
   },
   resolve(ctx, u, [grave, spot]) {
-    const s = ctx.s;
-    const h = fallen(s).find((f) => same(f, grave!));
+    const h = fallen(ctx.s).find((f) => same(f, grave!));
     if (!h) return;
-    const hp = Math.ceil(h.maxHp / 2);
-    raise(ctx, h, spot!, hp);
-    // Pólux volta colado em Castor (dividem a barra de HP).
-    const twin = h.twin ? byId(s, h.twin) : undefined;
-    if (twin) {
-      const place = freeAround(s, h, here(u))[0];
-      if (place) raise(ctx, twin, place, hp);
-      else {
-        h.twin = undefined;
-        twin.twin = undefined;
-      }
-    }
+    if (aw(u, 5)) proc(ctx, u, 5);
+    raiseWithTwin(ctx, u, h, spot!, aw(u, 5) ? h.maxHp : Math.ceil(h.maxHp / 2));
   },
 };
 
 // ------------------------------------------------------------------ Libra
 
-/** Prato da Balança: um aliado a até 3 ganha escudo igual ao dano da intenção de um inimigo. */
+/**
+ * Prato da Balança: um aliado a até 3 ganha escudo igual ao dano da intenção de um inimigo. Brachium
+ * (1º Despertar): a até 4. Zubenelhakrabi (2º): +1 de escudo. Zubenelgenubi (3º): o inimigo pesado
+ * fica enfraquecido. Equilíbrio (6º): o inimigo leva o mesmo valor em dano.
+ */
 const libra: SkillLogic = {
   steps: 2,
   aim: "cell",
   style: "magic",
   targets(s, u, picks) {
     if (s.intents.length === 0) return [];
-    if (picks.length === 0) return alliesWithin(s, u, 3).map(here);
+    if (picks.length === 0) return alliesWithin(s, u, aw(u, 1) ? 4 : 3).map(here);
     return s.intents.map((i) => byId(s, i.unitId)).filter((e): e is Unit => !!e && alive(e)).map(here);
   },
   resolve(ctx, u, [first, second]) {
@@ -298,14 +447,26 @@ const libra: SkillLogic = {
     const foe = enemyAt(ctx.s, second!);
     if (!ally || !foe) return;
     attackFx(ctx, u, first!, "magic");
-    addShield(ctx, ally, intentDamage(ctx.s, foe));
+    if (manhattan(first!, here(u)) > 3) proc(ctx, u, 1);
+    const weight = intentDamage(ctx.s, foe) + (aw(u, 2) ? 1 : 0);
+    if (aw(u, 2)) proc(ctx, u, 2);
+    addShield(ctx, ally, weight);
+    if (aw(u, 6) && weight > 0) {
+      proc(ctx, u, 6);
+      attackFx(ctx, u, second!, "magic");
+      damage(ctx, foe, weight, { source: u, via: "pure" });
+    }
+    if (aw(u, 3) && alive(foe)) {
+      proc(ctx, u, 3);
+      weaken(ctx, foe);
+    }
   },
 };
 
 /** Unidades que a balança pesa (os blocos do Escultor não têm HP de verdade). */
 const weighable = (s: BattleState) => s.units.filter((o) => alive(o) && o.side !== "neutral");
 
-/** Juízo: troca a porcentagem de HP de duas unidades quaisquer. */
+/** Juízo: troca a porcentagem de HP de duas unidades quaisquer. Zubeneschamali (5º): inimigo que fica com 25% ou menos cai. */
 const libraUlt: SkillLogic = {
   steps: 2,
   aim: "cell",
@@ -327,26 +488,50 @@ const libraUlt: SkillLogic = {
     const pb = b.hp / b.maxHp;
     setHp(ctx, a, Math.round(pb * a.maxHp));
     setHp(ctx, b, Math.round(pa * b.maxHp));
+    if (!aw(u, 5)) return;
+    for (const o of [a, b]) {
+      if (o.side !== "enemy" || !alive(o) || o.hp > Math.floor(o.maxHp * 0.25)) continue;
+      proc(ctx, u, 5);
+      damage(ctx, o, o.hp, { source: u, pierce: true });
+    }
   },
 };
 
 // ------------------------------------------------------------------ Sagitário
 
-/** Seta Curva: em arco, por cima de quem estiver no meio, numa casa a 2–4 em linha. */
+/**
+ * Seta Curva: em arco, por cima de quem estiver no meio, numa casa a 2–4 em linha. Alnasl (1º
+ * Despertar): até 5. Albaldah (2º): marca. Ascella (3º): +1. Kaus Australis (6º): uma vez por turno,
+ * a seta num inimigo já marcado não gasta a ação.
+ */
+const arc = (u: Unit) => (aw(u, 1) ? [2, 3, 4, 5] : [2, 3, 4]);
 const sagitario: SkillLogic = {
   steps: 1,
   aim: "cell",
   style: "shot",
-  targets: (s, u) => DIRS.flatMap((d) => [2, 3, 4].map((k) => add(u, d, k))).filter((p) => inBounds(s, p) && enemyAt(s, p)),
+  targets: (s, u) => DIRS.flatMap((d) => arc(u).map((k) => add(u, d, k))).filter((p) => inBounds(s, p) && enemyAt(s, p)),
   resolve(ctx, u, [pick]) {
     const target = enemyAt(ctx.s, pick!);
     if (!target) return;
+    const marked = isMarked(target);
     attackFx(ctx, u, pick!, "shot");
-    damage(ctx, target, u.atk, { source: u, via: "ranged" });
+    if (manhattan(pick!, here(u)) > 4) proc(ctx, u, 1);
+    if (aw(u, 3)) proc(ctx, u, 3);
+    damage(ctx, target, u.atk + (aw(u, 3) ? 1 : 0), { source: u, via: "ranged" });
+    if (aw(u, 2) && alive(target)) {
+      proc(ctx, u, 2);
+      mark(ctx, target, u);
+    }
+    const tag = `cacador@${ctx.s.turn}`;
+    if (!aw(u, 6) || !marked || hasFlag(u, tag)) return;
+    u.flags = [...(u.flags ?? []).filter((f) => !f.startsWith("cacador@")), tag];
+    proc(ctx, u, 6);
+    u.acted = false;
+    ctx.events.push({ t: "refund", id: u.id });
   },
 };
 
-/** Centro da Galáxia: 2 de dano em todos os inimigos da linha e da coluna da casa escolhida. */
+/** Centro da Galáxia: 2 de dano (Nunki, 5º: 3) em todos os inimigos da linha e da coluna da casa escolhida. */
 const inCross = (s: BattleState, p: Pos) => enemies(s).filter((e) => cells(e).some((c) => c.x === p.x || c.y === p.y));
 const sagitarioUlt: SkillLogic = {
   steps: 1,
@@ -359,13 +544,14 @@ const sagitarioUlt: SkillLogic = {
   },
   resolve(ctx, u, [pick]) {
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "gold" });
-    for (const e of inCross(ctx.s, pick!)) damage(ctx, e, 2, { source: u, via: "ranged" });
+    if (aw(u, 5)) proc(ctx, u, 5);
+    for (const e of inCross(ctx.s, pick!)) damage(ctx, e, aw(u, 5) ? 3 : 2, { source: u, via: "ranged" });
   },
 };
 
 // ------------------------------------------------------------------ Capricórnio
 
-/** Coice (Cabra): empurra 2 casas um inimigo colado. */
+/** Coice (Cabra): empurra 2 casas um inimigo colado (Prima Giedi, 1º Despertar: a colisão dói +1). */
 const coice: SkillLogic = {
   steps: 1,
   aim: "dir",
@@ -375,12 +561,19 @@ const coice: SkillLogic = {
     const target = enemyAt(ctx.s, pick!);
     if (!target) return;
     attackFx(ctx, u, pick!, "melee");
-    push(ctx, target, pickDir(u, pick!), { steps: 2, source: u });
+    const r = push(ctx, target, pickDir(u, pick!), { steps: 2, bonus: aw(u, 1) ? 1 : 0, source: u });
+    if (aw(u, 1) && r.hit) proc(ctx, u, 1);
   },
 };
 
-/** Redemoinho (Peixe): puxa para colado um inimigo a até 3 em linha. */
-const redemoinho = lasso(3);
+/** Redemoinho (Peixe): puxa para colado um inimigo a até 3 em linha (Wei, 2º Despertar: 4, e marca). */
+const redemoinho = lasso((u) => (aw(u, 2) ? 4 : 3), {
+  after(ctx, u, target) {
+    if (!aw(u, 2) || !alive(target)) return;
+    proc(ctx, u, 2);
+    mark(ctx, target, u);
+  },
+});
 
 /** Duas Naturezas: a habilidade segue a forma do momento. */
 const byForm = (u: Unit) => (u.form === "peixe" ? redemoinho : coice);
@@ -392,23 +585,42 @@ const capricornio: SkillLogic = {
   resolve: (ctx, u, picks) => byForm(u).resolve(ctx, u, picks),
 };
 
-/** Solstício: o Sol dá meia-volta e todas as intenções inimigas giram 180°. */
+/** Solstício: o Sol dá meia-volta e todas as intenções inimigas giram 180° (Yen, 5º: e os aliados ganham 2 de escudo). */
 const capricornioUlt = selfCast(
   "gold",
-  (ctx) => {
+  (ctx, u) => {
     for (const intent of ctx.s.intents) {
       intent.dir = opposite(intent.dir);
       const e = byId(ctx.s, intent.unitId);
       if (e) e.facing = intent.dir;
       ctx.events.push({ t: "intent", id: intent.unitId });
     }
+    if (!aw(u, 5)) return;
+    proc(ctx, u, 5);
+    for (const h of heroes(ctx.s)) addShield(ctx, h, 2);
   },
   (s) => s.intents.length > 0,
 );
 
 // ------------------------------------------------------------------ Aquário
 
-/** Jorro: jato em linha até a borda; dano nos inimigos e todo mundo atingido anda 1, com volta. */
+/**
+ * Correnteza: desloca 1 casa com volta pela borda. Sadalsuud (6º Despertar): inimigo que dá a volta
+ * leva 3.
+ */
+function flow(ctx: Ctx, u: Unit, units: Unit[], d: Dir): void {
+  const before = new Map(units.map((o) => [o, here(o)]));
+  shiftAll(ctx, units, d, { wrap: true, source: u });
+  if (!aw(u, 6)) return;
+  const wrapped = units.filter((o) => o.side === "enemy" && alive(o) && manhattan(before.get(o)!, here(o)) > 1);
+  if (wrapped.length > 0) proc(ctx, u, 6);
+  for (const e of wrapped) damage(ctx, e, 3, { source: u, via: "pure" });
+}
+
+/**
+ * Jorro: jato em linha até a borda; dano nos inimigos e todo mundo atingido anda 1, com volta. Albali
+ * (1º Despertar): os inimigos ficam enfraquecidos. Ancha (2º): os aliados curam 2. Sadaltager (3º): +1.
+ */
 const aquario: SkillLogic = {
   steps: 1,
   aim: "dir",
@@ -419,12 +631,24 @@ const aquario: SkillLogic = {
     const ray = shotLine(ctx.s, here(u), d);
     ctx.events.push({ t: "beam", from: here(u), to: ray[ray.length - 1]!, style: "beam" });
     const hit = unitsOn(ctx.s, ray);
-    for (const e of hit) if (e.side === "enemy") damage(ctx, e, u.atk, { source: u, via: "ranged" });
-    shiftAll(ctx, hit, d, { wrap: true, source: u });
+    if (aw(u, 3) && hit.some((o) => o.side === "enemy")) proc(ctx, u, 3);
+    for (const o of hit) {
+      if (o.side === "enemy") {
+        damage(ctx, o, u.atk + (aw(u, 3) ? 1 : 0), { source: u, via: "ranged" });
+        if (aw(u, 1) && alive(o)) {
+          proc(ctx, u, 1);
+          weaken(ctx, o);
+        }
+      } else if (o.side === "hero" && aw(u, 2)) {
+        proc(ctx, u, 2);
+        heal(ctx, o, 2, { source: u });
+      }
+    }
+    flow(ctx, u, hit, d);
   },
 };
 
-/** Dilúvio: todas as unidades do tabuleiro andam 1 casa na direção escolhida, com volta pela borda. */
+/** Dilúvio: todas as unidades do tabuleiro andam 1 casa na direção escolhida, com volta pela borda (Sadalmelik, 5º: e os inimigos levam 2). */
 const aquarioUlt: SkillLogic = {
   steps: 1,
   aim: "dir",
@@ -432,19 +656,47 @@ const aquarioUlt: SkillLogic = {
   targets: dirCells,
   resolve(ctx, u, [pick]) {
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "gold" });
-    shiftAll(ctx, ctx.s.units.filter(alive), pickDir(u, pick!), { wrap: true, source: u });
+    flow(ctx, u, ctx.s.units.filter(alive), pickDir(u, pick!));
+    if (!aw(u, 5)) return;
+    proc(ctx, u, 5);
+    for (const e of enemies(ctx.s)) damage(ctx, e, 2, { source: u, via: "ranged" });
   },
 };
 
 // ------------------------------------------------------------------ Peixes
 
-/** Desfaz o Cordão que existir (só há um por vez). */
-function untie(s: BattleState): void {
-  for (const h of s.units) if (h.cord) h.cord = undefined;
+/** Desfaz o Cordão de uma unidade (dos dois lados). */
+function cut(s: BattleState, a: Unit): void {
+  const b = a.cord ? byId(s, a.cord) : undefined;
+  a.cord = undefined;
+  if (b && b.cord === a.id) b.cord = undefined;
+}
+
+/** Cordões de pé (um por par). */
+const cords = (s: BattleState) => s.units.filter((h) => alive(h) && h.cord && h.id < h.cord).length;
+
+/** Rodada em que o Cordão da unidade foi feito (só a Peixes amarra, uma vez por turno). */
+const cordAge = (h: Unit) => Number(h.flags?.find((f) => f.startsWith("nó@"))?.slice(3) ?? 0);
+
+/**
+ * Abre espaço para um Cordão novo entre `a` e `b`: desfaz o que existir (só há um por vez). Com o Nó
+ * de Alrescha (6º Despertar) ficam até dois: o novo só desfaz o de `a` e `b` e, se ainda sobrarem
+ * dois, o mais antigo.
+ */
+function untie(s: BattleState, u: Unit, a: Unit, b: Unit): void {
+  if (!aw(u, 6)) {
+    for (const h of s.units) if (h.cord) h.cord = undefined;
+    return;
+  }
+  cut(s, a);
+  cut(s, b);
+  const pairs = s.units.filter((h) => h.cord && h.id < h.cord);
+  if (pairs.length >= 2) cut(s, pairs.sort((x, y) => cordAge(x) - cordAge(y))[0]!);
 }
 function tie(ctx: Ctx, a: Unit, b: Unit): void {
   a.cord = b.id;
   b.cord = a.id;
+  for (const h of [a, b]) h.flags = [...(h.flags ?? []).filter((f) => !f.startsWith("nó@")), `nó@${ctx.s.turn}`];
   ctx.events.push({ t: "buff", id: a.id, label: "Cordão" });
   ctx.events.push({ t: "buff", id: b.id, label: "Cordão" });
 }
@@ -456,26 +708,29 @@ function pairTargets(options: Unit[], s: BattleState, picks: Pos[]): Pos[] {
   return options.filter((o) => o !== first && o.id !== first?.twin).map(here);
 }
 
-/** Cordão: liga dois aliados a até 3 casas dela e cura 2 cada um. */
+/** Cordão: liga dois aliados a até 3 casas dela (Kuton, 1º Despertar: 4) e cura 2 cada um (Torcular, 2º: 3). */
 const peixes: SkillLogic = {
   steps: 2,
   aim: "cell",
   style: "magic",
-  targets: (s, u, picks) => pairTargets(alliesWithin(s, u, 3), s, picks),
+  targets: (s, u, picks) => pairTargets(alliesWithin(s, u, aw(u, 1) ? 4 : 3), s, picks),
   resolve(ctx, u, [first, second]) {
     const a = allyAt(ctx.s, first!);
     const b = allyAt(ctx.s, second!);
     if (!a || !b) return;
     attackFx(ctx, u, first!, "magic");
     attackFx(ctx, u, second!, "magic");
-    untie(ctx.s);
-    heal(ctx, a, 2, { source: u });
-    heal(ctx, b, 2, { source: u });
+    if ([first!, second!].some((p) => manhattan(p, here(u)) > 3)) proc(ctx, u, 1);
+    untie(ctx.s, u, a, b);
+    if (aw(u, 2)) proc(ctx, u, 2);
+    heal(ctx, a, aw(u, 2) ? 3 : 2, { source: u });
+    heal(ctx, b, aw(u, 2) ? 3 : 2, { source: u });
     tie(ctx, a, b);
+    if (cords(ctx.s) >= 2) proc(ctx, u, 6);
   },
 };
 
-/** Maré Viva: cura 4 todos os aliados e refaz o Cordão entre os dois que ela escolher. */
+/** Maré Viva: cura 4 todos os aliados e refaz o Cordão entre os dois que ela escolher (Alpherg, 5º: cura 5 e dá 1 de escudo). */
 const peixesUlt: SkillLogic = {
   steps: 2,
   aim: "cell",
@@ -486,121 +741,186 @@ const peixesUlt: SkillLogic = {
     const b = allyAt(ctx.s, second!);
     if (!a || !b) return;
     ctx.events.push({ t: "attack", id: u.id, to: here(u), style: "gold" });
-    untie(ctx.s);
-    for (const h of heroes(ctx.s)) if (h !== u) heal(ctx, h, 4, { source: u });
+    untie(ctx.s, u, a, b);
+    if (aw(u, 5)) proc(ctx, u, 5);
+    for (const h of heroes(ctx.s)) {
+      if (h === u) continue;
+      heal(ctx, h, aw(u, 5) ? 5 : 4, { source: u });
+      if (aw(u, 5)) addShield(ctx, h, 1);
+    }
     tie(ctx, a, b);
+    if (cords(ctx.s) >= 2) proc(ctx, u, 6);
   },
 };
 
 // ------------------------------------------------------------------ Cruzeiro do Sul
 
-/** Cruz de Luz: 2 de escudo nele e nos aliados das quatro casas em cruz. */
+/**
+ * Cruz de Luz: 2 de escudo nele e nos aliados das quatro casas em cruz. Ginan (1º Despertar): até 2
+ * casas em cruz. Imai (2º): 3 de escudo. Luz do Sul (6º): quem leva esse escudo causa +1 enquanto ele
+ * durar (marca `cruz`, lida em `attackBonus`).
+ */
 const cruzeiro = selfCast("magic", (ctx, u) => {
-  addShield(ctx, u, 2);
-  for (const p of dirCells(ctx.s, u)) {
-    const ally = allyAt(ctx.s, p);
-    if (ally) addShield(ctx, ally, 2);
+  const reach = aw(u, 1) ? 2 : 1;
+  const allies = DIRS.flatMap((d) => line(ctx.s, here(u), d, reach))
+    .map((p) => allyAt(ctx.s, p))
+    .filter((a): a is Unit => !!a);
+  if (aw(u, 1) && DIRS.some((d) => line(ctx.s, here(u), d, 2).slice(1).some((p) => allyAt(ctx.s, p)))) proc(ctx, u, 1);
+  if (aw(u, 2)) proc(ctx, u, 2);
+  if (aw(u, 6)) proc(ctx, u, 6);
+  for (const who of [u, ...new Set(allies)]) {
+    addShield(ctx, who, aw(u, 2) ? 3 : 2);
+    if (aw(u, 6)) setFlag(who, "cruz");
   }
 });
 
-/** Cruzeiro: cancela todas as intenções inimigas desta rodada. */
+/** Cruzeiro: cancela todas as intenções inimigas desta rodada (Acrux, 5º: e os aliados ganham 2 de escudo). */
 const cruzeiroUlt = selfCast(
   "gold",
-  (ctx) => {
+  (ctx, u) => {
     for (const intent of ctx.s.intents) ctx.events.push({ t: "stun", id: intent.unitId });
     ctx.s.intents = [];
+    if (!aw(u, 5)) return;
+    proc(ctx, u, 5);
+    for (const h of heroes(ctx.s)) addShield(ctx, h, 2);
   },
   (s) => s.intents.length > 0,
 );
 
 // ------------------------------------------------------------------ Dragão
 
-/** Caminhos da cabeça por casas livres, até `max` passos (o corpo bloqueia). */
-function headPaths(s: BattleState, u: Unit, max: number): Map<string, Pos[]> {
-  const paths = new Map<string, Pos[]>([[key(u), [here(u)]]]);
-  let frontier = [here(u)];
-  for (let step = 0; step < max; step++) {
-    const next: Pos[] = [];
-    for (const p of frontier) {
-      for (const d of DIRS) {
-        const n = add(p, d);
-        if (!inBounds(s, n) || unitAt(s, n) || paths.has(key(n))) continue;
-        paths.set(key(n), [...paths.get(key(p))!, n]);
-        next.push(n);
-      }
-    }
-    frontier = next;
-  }
-  paths.delete(key(u));
-  return paths;
-}
-
-/** Partes do Dragão coladas num inimigo. */
-const coils = (dragon: Unit, e: Unit) => cells(dragon).filter((part) => cells(e).some((c) => manhattan(c, part) === 1)).length;
+/** Até onde a cabeça avança no Enrosco (Grumium, 1º Despertar: 4; preso, aperta sem sair do lugar). */
+const coilReach = (u: Unit) => (stuck(u) ? 0 : aw(u, 1) ? 4 : 3);
 
 /**
- * Enrosco: a cabeça contorna um inimigo (até 3 passos, o corpo segue o rastro). Inimigo com 2 ou
- * mais partes do corpo coladas fica preso e leva dano.
+ * Thuban faz o corpo crescer até este tamanho (7 casas com a cabeça; Aldhibah, 5º Despertar: 9); dali
+ * em diante ele só anda.
+ */
+const maxBody = (u: Unit) => (aw(u, 5) ? 8 : 6);
+
+/**
+ * Quanto o aperto multiplica o ataque contra um inimigo colado em `n` partes: 1 encostado, 2 na curva.
+ * Eltanin (6º Despertar): uma vez por parte colada, até 4.
+ */
+const coilFactor = (u: Unit, n: number) => (n === 0 ? 0 : aw(u, 6) ? Math.min(n, 4) : n >= 2 ? 2 : 1);
+
+/** As casas do Dragão (cabeça primeiro) depois de a cabeça andar pelo caminho; `grow`: a cauda fica. */
+function partsAfter(u: Unit, route: Pos[], grow: boolean): Pos[] {
+  const body = u.body ?? [];
+  const tip = route[route.length - 1]!;
+  if (grow) return [tip, ...route.slice(0, -1).reverse(), ...body];
+  const trail = [...[...body].reverse(), ...route];
+  return [tip, ...trail.slice(-1 - body.length, -1).reverse()];
+}
+
+/** Partes do Dragão (casas `parts`) coladas num inimigo. */
+const coils = (parts: Pos[], e: Unit) => parts.filter((part) => cells(e).some((c) => manhattan(c, part) === 1)).length;
+
+/** Quanto um aperto rende: a soma do multiplicador de cada inimigo colado (`coilFactor`). */
+const squeezeValue = (s: BattleState, u: Unit, parts: Pos[]) => enemies(s).reduce((sum, e) => sum + coilFactor(u, coils(parts, e)), 0);
+
+/** Para cada casa aonde a cabeça chega, o caminho que aperta mais (no empate, o mais curto). */
+function bestRoutes(s: BattleState, u: Unit, routes: Pos[][], grow: boolean): Map<string, { route: Pos[]; value: number }> {
+  const best = new Map<string, { route: Pos[]; value: number }>();
+  for (const route of routes) {
+    const k = key(route[route.length - 1]!);
+    const value = squeezeValue(s, u, partsAfter(u, route, grow));
+    const old = best.get(k);
+    if (!old || value > old.value || (value === old.value && route.length < old.route.length)) best.set(k, { route, value });
+  }
+  return best;
+}
+
+/**
+ * Aperto: todo inimigo encostado no Dragão leva o ataque; o que fica na curva leva o dobro e fica preso.
+ * Rastaban (3º Despertar): na curva, também fica atordoado. Eltanin (6º): o ataque vezes as partes
+ * coladas, até 4. `bonus`: dano a mais em cada inimigo apertado.
+ */
+function squeeze(ctx: Ctx, u: Unit, style: "magic" | "gold", bonus = 0): void {
+  const parts = cells(u);
+  for (const e of enemies(ctx.s)) {
+    const n = coils(parts, e);
+    if (n === 0 || !alive(e)) continue;
+    attackFx(ctx, u, here(e), style);
+    if (n >= 3 && aw(u, 6)) proc(ctx, u, 6);
+    if (n >= 2) {
+      root(ctx, e);
+      if (aw(u, 3)) {
+        proc(ctx, u, 3);
+        stun(ctx, e);
+      }
+    }
+    damage(ctx, e, u.atk * coilFactor(u, n) + bonus, { source: u });
+  }
+}
+
+/**
+ * Enrosco: a cabeça avança até 3 casas, ou fica, e o corpo segue o rastro; como no andar, ela pode dar a
+ * volta no próprio corpo. Depois aperta (`squeeze`). Entre caminhos até a mesma casa, vale o que aperta mais.
  */
 const dragao: SkillLogic = {
   steps: 1,
   aim: "cell",
   style: "magic",
   targets(s, u) {
-    if (stuck(u)) return [];
-    return [...headPaths(s, u, 3).values()].map((path) => path[path.length - 1]!).filter((p) => enemies(s).some((e) => cells(e).some((c) => manhattan(c, p) === 1)));
+    const out: Pos[] = [];
+    for (const { route, value } of bestRoutes(s, u, serpentRoutes(s, u, coilReach(u)), false).values()) if (value > 0) out.push(route[route.length - 1]!);
+    return out;
   },
   resolve(ctx, u, [pick]) {
-    const path = headPaths(ctx.s, u, 3).get(key(pick!));
-    if (!path) return;
-    moveAlong(ctx, u, path, { carried: true });
-    for (const e of enemies(ctx.s)) {
-      if (coils(u, e) < 2) continue;
-      attackFx(ctx, u, here(e), "magic");
-      root(ctx, e);
-      damage(ctx, e, u.atk, { source: u });
-    }
+    const best = bestRoutes(ctx.s, u, serpentRoutes(ctx.s, u, coilReach(u)), false).get(key(pick!));
+    if (!best) return;
+    if (best.route.length - 1 > 3) proc(ctx, u, 1);
+    moveAlong(ctx, u, best.route, { carried: true });
+    squeeze(ctx, u, "magic");
   },
 };
 
-/** Thuban: a cauda vira cabeça e cospe fogo em linha a partir dela. */
+/** Thuban cresce: a cabeça avança 2 casas livres (1, se não houver a segunda) e a cauda fica onde está. */
+function growRoutes(s: BattleState, u: Unit): Pos[][] {
+  const open = (p: Pos) => inBounds(s, p) && !unitAt(s, p);
+  const out: Pos[][] = [];
+  for (const a of DIRS.map((d) => add(u, d)).filter(open)) {
+    const further = DIRS.map((d) => add(a, d)).filter(open);
+    if (further.length === 0) out.push([here(u), a]);
+    for (const b of further) out.push([here(u), a, b]);
+  }
+  return out;
+}
+
+/** O Dragão ainda tem espaço para crescer. */
+const canGrow = (u: Unit) => (u.body?.length ?? 0) < maxBody(u);
+
+/** Os caminhos do Thuban: crescendo, ou, já do tamanho máximo, andando 2 como cobra. */
+const thubanRoutes = (s: BattleState, u: Unit) => (stuck(u) ? [] : canGrow(u) ? growRoutes(s, u) : serpentRoutes(s, u, 2).filter((r) => r.length > 1));
+
+/**
+ * Thuban (a regra quebrada: toda peça cabe numa casa): a cabeça avança 2 casas e a cauda fica, então o
+ * Dragão cresce 2 casas até o fim da luta (até 7; Aldhibah, 5º Despertar: até 9, e o aperto fere +1).
+ * Depois aperta como no Enrosco.
+ */
 const dragaoUlt: SkillLogic = {
   steps: 1,
   aim: "cell",
   style: "gold",
-  targets(s, u) {
-    const body = u.body ?? [];
-    if (body.length < 2) return [];
-    const tail = body[body.length - 1]!;
-    return DIRS.map((d) => add(tail, d)).filter((p) => inBounds(s, p) && !cells(u).some((c) => same(c, p)));
-  },
+  targets: (s, u) => [...bestRoutes(s, u, thubanRoutes(s, u), canGrow(u)).values()].map(({ route }) => route[route.length - 1]!),
   resolve(ctx, u, [pick]) {
-    const s = ctx.s;
-    const body = u.body!;
-    const head = here(u);
-    const tail = body[body.length - 1]!;
-    u.body = [...body.slice(0, -1).reverse(), head];
-    u.x = tail.x;
-    u.y = tail.y;
-    ctx.events.push({ t: "teleport", id: u.id, from: head, to: tail });
-    const ray = shotLine(s, tail, dirOf(tail, pick!));
-    ctx.events.push({ t: "beam", from: tail, to: ray[ray.length - 1] ?? pick!, style: "gold" });
-    for (const e of unitsOn(s, ray).filter((o) => o.side === "enemy")) damage(ctx, e, u.atk, { source: u, via: "ranged" });
+    const grow = canGrow(u);
+    const best = bestRoutes(ctx.s, u, thubanRoutes(ctx.s, u), grow).get(key(pick!));
+    if (!best) return;
+    moveAlong(ctx, u, best.route, { carried: true, grow });
+    if (grow) {
+      u.body = u.body!.slice(0, maxBody(u));
+      ctx.events.push({ t: "buff", id: u.id, label: "Cresceu" });
+    }
+    if (aw(u, 5)) proc(ctx, u, 5);
+    squeeze(ctx, u, "gold", aw(u, 5) ? 1 : 0);
   },
 };
 
 export const KITS6 = {
-  // Marrada: o alvo voa em linha até bater; a colisão dói 1 + 1 por casa voada.
-  aries: { skill: melee({ after: (ctx, u, target, d) => void push(ctx, target, d, { fly: true, source: u }) }), ult: ariesUlt },
-  // Chifrada: empurra 1 (até imóveis); se bater, atordoa.
-  touro: {
-    skill: melee({
-      after(ctx, u, target, d) {
-        if (push(ctx, target, d, { force: true, source: u }).hit && alive(target)) stun(ctx, target);
-      },
-    }),
-    ult: touroUlt,
-  },
+  aries: { skill: aries, ult: ariesUlt },
+  touro: { skill: touro, ult: touroUlt },
   gemeos: { skill: gemeos, ult: gemeosUlt },
   cancer: { skill: cancer, ult: cancerUlt },
   leao: { skill: leao, ult: leaoUlt },

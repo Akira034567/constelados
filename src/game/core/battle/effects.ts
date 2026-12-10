@@ -1,7 +1,7 @@
 import { ENEMIES, enemyStats, type EnemyKind } from "../../data/enemies";
 import { DOWN, type Dir, type Pos } from "../types";
 import { add, alive, byId, cells, enemies, face, heroes, inBounds, isAdjacent, key, unitAt } from "./grid";
-import { afterDamage, armorOf, attackBonus, ignoresShield, immunity, onDeath, onKill, takenBonus } from "./passives";
+import { afterDamage, armorOf, ashes, attackBonus, ignoresShield, immunity, onDeath, onKill, takenBonus } from "./passives";
 import { canDisplace, fieldAt, removeField, root, type DisplaceOptions } from "./status";
 import type { BattleEvent, BattleState, Unit } from "./types";
 
@@ -64,6 +64,11 @@ export function damage(ctx: Ctx, target: Unit, amount: number, opts: DamageOptio
     const immune = immunity(ctx, target, source, via);
     if (immune) {
       ctx.events.push({ t: "immune", id: target.id, label: immune });
+      // Casco de Espinhos (6º Despertar do Câncer): o golpe zerado pela Carapaça volta para quem atacou.
+      if (immune === "Carapaça" && aw(target, 6) && source?.side === "enemy" && alive(source)) {
+        proc(ctx, target, 6);
+        damage(ctx, source, amount, { source: target, via: "pure" });
+      }
       return 0;
     }
   }
@@ -79,10 +84,23 @@ export function damage(ctx: Ctx, target: Unit, amount: number, opts: DamageOptio
   dealt -= share;
 
   let blocked = 0;
-  if (!pierce && target.shield > 0 && !ignoresShield(s, target, source)) {
-    blocked = Math.min(target.shield, dealt);
-    target.shield -= blocked;
-    dealt -= blocked;
+  if (!pierce && !ignoresShield(s, target, source)) {
+    // Abraço da Ursa (Dubhe, 6º Despertar da Ursa Maior): o escudo dela protege primeiro os aliados colados.
+    const bear =
+      target.side === "hero" && target.kind !== "ursa_maior"
+        ? heroes(s).find((h) => h.kind === "ursa_maior" && aw(h, 6) && h.shield > 0 && isAdjacent(h, target))
+        : undefined;
+    if (bear && dealt > 0) {
+      const hug = Math.min(bear.shield, dealt);
+      bear.shield -= hug;
+      dealt -= hug;
+      blocked += hug;
+      proc(ctx, bear, 6);
+    }
+    const own = Math.min(target.shield, dealt);
+    target.shield -= own;
+    dealt -= own;
+    blocked += own;
   }
   // Sete Vidas (Gato): a primeira queda da luta para em 1 de HP.
   if (dealt >= target.hp && target.side === "hero" && target.kind === "gato" && !target.flags?.includes("seteVidas")) {
@@ -95,7 +113,12 @@ export function damage(ctx: Ctx, target: Unit, amount: number, opts: DamageOptio
   const twin = syncTwin(s, target);
   ctx.events.push({ t: "damage", id: target.id, amount: dealt, hp: target.hp, blocked });
   if (dealt + blocked > 0) target.hurtTurn = s.turn;
-  if (partner && share > 0) damage(ctx, partner, share, { source, via, shared: true });
+  if (partner && share > 0) {
+    // Nó Firme (Fumalsamakah, 3º Despertar da Peixes): a parte que passa pelo Cordão perde 1.
+    const knot = heroes(s).find((h) => h.kind === "peixes" && aw(h, 3));
+    if (knot) proc(ctx, knot, 3);
+    damage(ctx, partner, share - (knot ? 1 : 0), { source, via, shared: true });
+  }
   afterDamage(ctx, target, source, dealt, via);
 
   if (target.hp === 0) {
@@ -132,20 +155,21 @@ function collapse(ctx: Ctx, star: Unit): void {
     const other = unitAt(s, c);
     if (other && other !== star && !hit.includes(other)) hit.push(other);
   }
-  for (const other of hit) damage(ctx, other, star.atk + 1, { source: star, via: "ranged" });
+  for (const other of hit) damage(ctx, other, scaledDamage(other, star.atk + 1, ring, false), { source: star, via: "ranged" });
 }
 
 /**
- * Betelgeuse (6º Despertar do Órion): uma vez por luta, em vez de cair, explode e volta com metade
- * do HP, ferindo os inimigos colados.
+ * Betelgeuse (6º Despertar do Órion) e Renascer (Ankaa, 6º da Fênix): uma vez por luta, em vez de
+ * cair, volta com metade do HP. O Órion explode ferindo os inimigos colados; a Fênix solta as Cinzas.
  */
 function supernova(ctx: Ctx, u: Unit): boolean {
-  if (u.side !== "hero" || u.kind !== "orion" || !aw(u, 6) || u.novaUsed) return false;
+  if (u.side !== "hero" || (u.kind !== "orion" && u.kind !== "fenix") || !aw(u, 6) || u.novaUsed) return false;
   u.novaUsed = true;
   u.hp = Math.ceil(u.maxHp / 2);
   ctx.events.push({ t: "supernova", id: u.id, hp: u.hp });
   proc(ctx, u, 6);
-  for (const e of enemies(ctx.s)) if (isAdjacent(e, u)) damage(ctx, e, 3, { source: u });
+  if (u.kind === "fenix") ashes(ctx, u);
+  else for (const e of enemies(ctx.s)) if (isAdjacent(e, u)) damage(ctx, e, 3, { source: u });
   return true;
 }
 
@@ -167,6 +191,20 @@ export function heal(ctx: Ctx, target: Unit, amount: number, opts: HealOptions =
     target.ult += 1;
     syncTwin(ctx.s, target);
     ctx.events.push({ t: "buff", id: target.id, label: "+1 carga" });
+  }
+  const healer = opts.source;
+  if (healer?.side === "hero" && !opts.shared) {
+    // Vindima (Vindemiatrix, 3º Despertar da Virgem): cada cura dela também dá 1 de carga a ela.
+    if (healer.kind === "virgem" && aw(healer, 3) && healer !== target && alive(healer) && healer.ultCost > 0 && healer.ult < healer.ultCost) {
+      healer.ult += 1;
+      proc(ctx, healer, 3);
+    }
+    // Serpentário Pleno (Rasalhague, 6º Despertar do Ofiúco): a cura envenena os inimigos colados no curado.
+    if (healer.kind === "ofiuco" && aw(healer, 6)) {
+      const near = enemies(ctx.s).filter((e) => isAdjacent(e, target));
+      if (near.length > 0) proc(ctx, healer, 6);
+      for (const e of near) applyPoison(ctx, e, 2, healer);
+    }
   }
   if (partner && share > 0) heal(ctx, partner, share, { ...opts, shared: true });
   return healed;
@@ -242,7 +280,10 @@ function stepCells(s: BattleState, unit: Unit, dir: Dir, wrap: boolean): Pos[] |
 export function push(ctx: Ctx, unit: Unit, dir: Dir, opts: PushOptions = {}): PushResult {
   const s = ctx.s;
   if (!alive(unit)) return { moved: 0, hit: false };
-  if (!canDisplace(s, unit, opts)) {
+  // Estrela Polar (Polaris, 6º Despertar da Ursa Menor): inimigos não deslocam heróis.
+  const polar = unit.side === "hero" && opts.source?.side === "enemy" ? heroes(s).find((h) => h.kind === "ursa_menor" && aw(h, 6)) : undefined;
+  if (polar) proc(ctx, polar, 6);
+  if (polar || !canDisplace(s, unit, opts)) {
     ctx.events.push({ t: "bump", id: unit.id, dir });
     return { moved: 0, hit: false };
   }
@@ -344,9 +385,23 @@ export function swap(ctx: Ctx, a: Unit, b: Unit): void {
 }
 
 /**
- * Anda por um caminho. `carried`: levado por outro (Navegação do Oitante), não conta como ter andado.
+ * Escamas (Dragão): o raio inimigo fere 1 por parte atingida; o golpe inimigo que pega só o corpo,
+ * sem a cabeça, fere 1. Edasich (2º Despertar): o raio fere 1 no total e o golpe só no corpo não fere.
+ * `area`: as casas que o ataque atinge. Nunca fere mais que `dmg`.
  */
-export function moveAlong(ctx: Ctx, unit: Unit, path: Pos[], opts: { carried?: boolean } = {}): void {
+export function scaledDamage(target: Unit, dmg: number, area: Pos[], beam: boolean): number {
+  if (target.side !== "hero" || target.kind !== "dragao") return dmg;
+  const iron = aw(target, 2);
+  const inArea = (c: Pos) => area.some((p) => p.x === c.x && p.y === c.y);
+  if (beam) return Math.min(dmg, iron ? 1 : Math.max(1, cells(target).filter(inArea).length));
+  return inArea(target) ? dmg : iron ? 0 : Math.min(dmg, 1);
+}
+
+/**
+ * Anda por um caminho. `carried`: levado por outro (Navegação do Oitante), não conta como ter andado.
+ * `grow`: o Dragão cresce em vez de arrastar o corpo (Thuban): a cauda fica e cada passo vira corpo.
+ */
+export function moveAlong(ctx: Ctx, unit: Unit, path: Pos[], opts: { carried?: boolean; grow?: boolean } = {}): void {
   let route = path;
   // Tela do Pintor: o inimigo que entra numa tela para nela.
   if (unit.side === "enemy") {
@@ -357,8 +412,9 @@ export function moveAlong(ctx: Ctx, unit: Unit, path: Pos[], opts: { carried?: b
   if (!tip || route.length < 2) return;
   // Quem anda fica de frente para onde deu o último passo.
   face(unit, route[route.length - 2]!, tip);
-  // O corpo do Dragão segue o rastro da cabeça.
-  if (unit.body?.length) {
+  if (opts.grow) unit.body = [...route.slice(0, -1).reverse(), ...(unit.body ?? [])];
+  else if (unit.body?.length) {
+    // O corpo do Dragão segue o rastro da cabeça.
     const trail = [...[...unit.body].reverse(), ...route];
     unit.body = trail.slice(-1 - unit.body.length, -1).reverse();
   }

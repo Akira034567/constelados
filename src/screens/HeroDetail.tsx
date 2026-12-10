@@ -624,7 +624,7 @@ function Awakenings({
                       {node.name}
                     </span>
                     <span className="shrink-0 text-[9.5px] font-bold tracking-[0.14em] text-dim uppercase">
-                      {node.star ?? "a coroa inteira"}
+                      {node.star ?? (heroId === "cassiopeia" ? "a coroa inteira" : "a constelação inteira")}
                     </span>
                   </span>
                   <span

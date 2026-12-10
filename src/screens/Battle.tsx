@@ -65,6 +65,7 @@ import {
   startNebula,
   startStage,
   useMeta,
+  type BattleReport,
 } from "../store/meta";
 import {
   INTENT_ICON,
@@ -205,7 +206,8 @@ export function Battle() {
       </div>
       <InspectSheet state={state} />
       <HelpSheet open={help} onClose={() => setHelp(false)} />
-      <AnimatePresence>{outcome && <ResultOverlay />}</AnimatePresence>
+      {/* O resultado vai por prop: na animação de saída (Próximo, Repetir) a loja já está sem ele. */}
+      <AnimatePresence>{outcome && <ResultOverlay outcome={outcome} />}</AnimatePresence>
     </>
   );
 }
@@ -749,18 +751,28 @@ function EndTurnButton({
 
 function HeroHead({ unit }: { unit: Unit }) {
   const def = HEROES[unit.kind as HeroId];
+  // O nome vem antes de tudo: nomes compridos descem um pouco a letra em vez de virar "Capricór…".
+  const nameSize = def.name.length <= 12 ? "text-[17px]" : def.name.length <= 15 ? "text-[15px]" : "text-[13px]";
   return (
     <>
-      <Portrait
-        heroId={unit.kind as HeroId}
-        className="size-8 shrink-0 rounded-full ring-1 ring-white/15"
-      />
+      {/* O retrato abre a ficha (o mesmo que a passiva ao lado): sem um botão (i) a mais na linha. */}
+      <button
+        type="button"
+        aria-label={`Detalhes de ${def.name}`}
+        onClick={() => inspect(unit.id)}
+        className="shrink-0 rounded-full"
+      >
+        <Portrait
+          heroId={unit.kind as HeroId}
+          className="size-8 rounded-full ring-1 ring-white/15"
+        />
+      </button>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5">
-          <span className="display truncate text-[17px] leading-none">
+        <div className="flex items-center gap-1">
+          <span className={`display truncate leading-none ${nameSize}`}>
             {def.name}
           </span>
-          <Stars rarity={def.rarity} size={7} />
+          <Stars rarity={def.rarity} size={7} compact className="shrink-0" />
         </div>
         <div className="mt-0.5 truncate text-[10.5px] text-dim">
           {classLabel(def)} · Nv {unit.level ?? 1} ·{" "}
@@ -787,16 +799,15 @@ function HeroHead({ unit }: { unit: Unit }) {
           />
         </button>
       )}
-      <button
-        type="button"
-        aria-label={`Detalhes de ${def.name}`}
-        onClick={() => inspect(unit.id)}
-        className="-mr-1 grid size-8 shrink-0 place-items-center text-dim"
-      >
-        <Info size={16} />
-      </button>
     </>
   );
+}
+
+/** "Coice / Redemoinho" do Capricórnio: embaixo do ícone só cabe o nome da forma de agora. */
+function formName(name: string, unit: Unit): string {
+  const [goat, fish] = name.split(" / ");
+  if (!fish) return name;
+  return unit.form === "peixe" ? fish : goat!;
 }
 
 /** Passos de movimento que restam, em pegadas acesas. */
@@ -1084,7 +1095,7 @@ function SkillSlotButton({
       <span
         className={`mt-1 w-full truncate text-center text-[10.5px] leading-tight font-bold ${armed ? "text-gold-soft" : enabled ? "text-star/90" : "text-faint"}`}
       >
-        {armed ? (confirming ? "Usar" : "Mirando…") : ability.name}
+        {armed ? (confirming ? "Usar" : "Mirando…") : formName(ability.name, unit)}
       </span>
       {ult && (
         <UltStars
@@ -1575,8 +1586,7 @@ function HelpSheet({ open, onClose }: { open: boolean; onClose(): void }) {
   );
 }
 
-function ResultOverlay() {
-  const outcome = useBattle((s) => s.outcome)!;
+function ResultOverlay({ outcome }: { outcome: BattleReport }) {
   const go = useNav((s) => s.go);
   const leave = useLeave();
   const reduced = useMeta((s) => s.save.settings.reducedMotion);

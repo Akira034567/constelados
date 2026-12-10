@@ -1,5 +1,5 @@
 import { DIRS, type Dir, type Pos } from "../types";
-import { addShield, applyPoison, damage, heal, moveAlong, pullTo, push, swap, teleport, type Ctx } from "./effects";
+import { addShield, applyPoison, aw, damage, heal, moveAlong, proc, pullTo, push, swap, teleport, type Ctx } from "./effects";
 import { add, alive, cells, dirToward, enemies, heroes, inBounds, isAdjacent, line, manhattan, opposite, same, unitAt, unitsOn } from "./grid";
 import {
   adjacentEnemyCells,
@@ -8,6 +8,7 @@ import {
   attackFx,
   cellsWithin,
   dirOf,
+  distance,
   enemyAt,
   enemiesWithin,
   firstInLine,
@@ -26,13 +27,13 @@ import {
   type Kit,
   type SkillLogic,
 } from "./skillkit";
-import { addField, canDisplace, cleanse, isRooted, isStunned, root, stun } from "./status";
+import { addField, canDisplace, cleanse, hasFlag, isMarked, isRooted, isStunned, mark, root, stun, weaken } from "./status";
 import type { BattleState, Unit } from "./types";
 
 /** ★5 Supergigante: habilidade + passiva + ultimate que mexe na grade. */
 
-/** Galope Alado (Pégaso): andou 3 casas ou mais antes de agir, a cura dobra. */
-const gallop = (u: Unit) => (u.kind === "pegaso" && (u.walked ?? 0) >= 3 ? 2 : 1);
+/** Galope Alado (Pégaso): andou 3 casas ou mais antes de agir (Enif, 6º Despertar: 2), a cura dobra. */
+const gallop = (u: Unit) => (u.kind === "pegaso" && (u.walked ?? 0) >= (aw(u, 6) ? 2 : 3) ? 2 : 1);
 
 /** As 4 casas coladas como escolha de direção (mira por direção). */
 const dirCells = (s: BattleState, u: Unit) => DIRS.map((d) => add(u, d)).filter((p) => inBounds(s, p));
@@ -55,75 +56,118 @@ function pushAway(ctx: Ctx, from: Pos, units: Unit[], opts: { steps?: number; bo
   for (const t of sorted) if (alive(t)) push(ctx, t, awayFrom(from, t), opts);
 }
 
-/** Puxa para colado o primeiro alvo em linha a até `range` (Corrente, Tragada, Cajado). */
-export function lasso(range: number, opts: { anyone?: boolean; after?: (ctx: Ctx, u: Unit, target: Unit) => void } = {}): SkillLogic {
+/**
+ * Puxa para colado o primeiro alvo em linha a até `range` (Corrente, Tragada, Cajado). O alcance pode
+ * depender do herói (Despertares); `after` recebe quantas casas o alvo foi arrastado.
+ */
+export function lasso(
+  range: number | ((u: Unit) => number),
+  opts: {
+    anyone?: boolean;
+    /** Alcance sem o Despertar: puxar de mais longe acende o 1º. */
+    base?: number;
+    after?: (ctx: Ctx, u: Unit, target: Unit, moved: number) => void;
+  } = {},
+): SkillLogic {
+  const reach = (u: Unit) => (typeof range === "number" ? range : range(u));
   return {
     steps: 1,
     aim: "dir",
     style: "magic",
     targets: (s, u) =>
-      DIRS.map((d) => firstInLine(s, u, d, range))
+      DIRS.map((d) => firstInLine(s, u, d, reach(u)))
         .filter((hit) => hit && (opts.anyone || hit.unit.side === "enemy") && !isAdjacent(hit.unit, u) && canDisplace(s, hit.unit))
         .map((hit) => hit!.at),
     resolve(ctx, u, [pick]) {
       const target = unitAt(ctx.s, pick!);
       if (!target) return;
       attackFx(ctx, u, pick!, "magic", true);
-      pullTo(ctx, target, u, opposite(pickDir(u, pick!)), { source: u });
-      opts.after?.(ctx, u, target);
+      if (opts.base !== undefined && manhattan(pick!, here(u)) > opts.base) proc(ctx, u, 1);
+      const { moved } = pullTo(ctx, target, u, opposite(pickDir(u, pick!)), { source: u });
+      opts.after?.(ctx, u, target, moved);
     },
   };
 }
 
-/** Golpeia a casa colada e a seguinte, em linha (Lança Dupla, Bicada Larga). */
-const twoAhead: SkillLogic = {
-  steps: 1,
-  aim: "dir",
-  style: "melee",
-  targets: (s, u) =>
-    DIRS.filter((d) => [add(u, d), add(u, d, 2)].some((p) => inBounds(s, p) && enemyAt(s, p)))
-      .map((d) => add(u, d))
-      .filter((p) => inBounds(s, p)),
-  resolve(ctx, u, [pick]) {
-    const d = pickDir(u, pick!);
-    attackFx(ctx, u, pick!, "melee");
-    const hit = unitsOn(ctx.s, [add(u, d), add(u, d, 2)].filter((p) => inBounds(ctx.s, p))).filter((e) => e.side === "enemy");
-    for (const e of hit) damage(ctx, e, u.atk, { source: u });
-  },
-};
+/** As `n` casas à frente da unidade, em linha, dentro do tabuleiro. */
+const ahead = (s: BattleState, u: Unit, d: Dir, n: number) => Array.from({ length: n }, (_, i) => add(u, d, i + 1)).filter((p) => inBounds(s, p));
+
+interface AheadOptions {
+  bonus?: (u: Unit) => number;
+  /** Depois dos golpes, com os inimigos atingidos. */
+  after?: (ctx: Ctx, u: Unit, hit: Unit[], d: Dir) => void;
+}
+
+/** Golpeia em linha as casas à frente: a colada e a seguinte, ou mais (Lança Dupla, Bicada Larga). */
+function strikeAhead(reach: (u: Unit) => number, opts: AheadOptions = {}): SkillLogic {
+  return {
+    steps: 1,
+    aim: "dir",
+    style: "melee",
+    targets: (s, u) =>
+      DIRS.filter((d) => ahead(s, u, d, reach(u)).some((p) => enemyAt(s, p)))
+        .map((d) => add(u, d))
+        .filter((p) => inBounds(s, p)),
+    resolve(ctx, u, [pick]) {
+      const d = pickDir(u, pick!);
+      attackFx(ctx, u, pick!, "melee");
+      const hit = unitsOn(ctx.s, ahead(ctx.s, u, d, reach(u))).filter((e) => e.side === "enemy");
+      for (const e of hit) damage(ctx, e, u.atk + (opts.bonus?.(u) ?? 0), { source: u });
+      opts.after?.(ctx, u, hit, d);
+    },
+  };
+}
 
 // ------------------------------------------------------------------ Águia
 
-/** Olhar de Altair: qualquer inimigo em linha até a borda, mesmo atrás de outras unidades. */
+/**
+ * Olhar de Altair: qualquer inimigo em linha até a borda, mesmo atrás de outras unidades. Okab (1º
+ * Despertar): +1 a 4 casas ou mais. Almizan (3º): marca. Altair (6º): fere todos os inimigos da linha.
+ */
 const aguia: SkillLogic = {
   steps: 1,
   aim: "cell",
   style: "shot",
   targets: (s, u) => DIRS.flatMap((d) => shotLine(s, here(u), d).filter((p) => enemyAt(s, p))),
   resolve(ctx, u, [pick]) {
-    const target = enemyAt(ctx.s, pick!);
-    if (!target) return;
-    attackFx(ctx, u, pick!, "shot", true);
-    damage(ctx, target, u.atk, { source: u, via: "ranged" });
+    const first = enemyAt(ctx.s, pick!);
+    if (!first) return;
+    const ray = shotLine(ctx.s, here(u), pickDir(u, pick!));
+    const hit = aw(u, 6) ? unitsOn(ctx.s, ray).filter((o) => o.side === "enemy") : [first];
+    attackFx(ctx, u, hit.length > 1 ? ray[ray.length - 1]! : pick!, "shot", true);
+    if (hit.length > 1) proc(ctx, u, 6);
+    for (const target of hit) {
+      const far = aw(u, 1) && distance(target, here(u)) >= 4;
+      if (far) proc(ctx, u, 1);
+      damage(ctx, target, u.atk + (far ? 1 : 0), { source: u, via: "ranged" });
+      if (aw(u, 3) && alive(target)) {
+        proc(ctx, u, 3);
+        mark(ctx, target, u);
+      }
+    }
   },
 };
 
-/** Rapina: agarra um inimigo e o larga numa casa livre a até 3 casas de onde estava; 2 de queda. */
+/**
+ * Rapina: agarra um inimigo e o larga numa casa livre a até 3 casas de onde estava; 2 de queda.
+ * Tarazed (5º Despertar): a até 4, e a queda fere 4.
+ */
 const aguiaUlt: SkillLogic = {
   steps: 2,
   aim: "cell",
   style: "gold",
-  targets(s, _u, picks) {
+  targets(s, u, picks) {
     if (picks.length === 0) return enemies(s).filter((e) => canDisplace(s, e, { swap: true })).map(here);
     const target = enemyAt(s, picks[0]!);
-    return target ? cellsWithin(s, target, 3).filter((p) => !unitAt(s, p)) : [];
+    return target ? cellsWithin(s, target, aw(u, 5) ? 4 : 3).filter((p) => !unitAt(s, p)) : [];
   },
   resolve(ctx, u, [first, drop]) {
     const target = enemyAt(ctx.s, first!);
     if (!target) return;
     attackFx(ctx, u, first!, "gold");
     teleport(ctx, target, drop!);
-    damage(ctx, target, 2, { source: u, via: "pure" });
+    if (aw(u, 5)) proc(ctx, u, 5);
+    damage(ctx, target, aw(u, 5) ? 4 : 2, { source: u, via: "pure" });
   },
 };
 
@@ -134,33 +178,46 @@ const aguiaUlt: SkillLogic = {
  * (As que já estão coladas não têm para onde ir.)
  */
 const andromedaUlt = selfCast("gold", (ctx, u) => {
-  const near = ctx.s.units.filter((o) => alive(o) && o !== u && manhattan(nearest(o, here(u)), here(u)) === 2);
-  for (const o of near) if (alive(o)) push(ctx, o, dirToward(nearest(o, here(u)), here(u)), { source: u, bonus: 1 });
+  // Alpheratz (5º Despertar): também quem está a 3, e os inimigos puxados ficam presos.
+  const reach = aw(u, 5) ? 3 : 2;
+  const gap = new Map(ctx.s.units.map((o) => [o, manhattan(nearest(o, here(u)), here(u))]));
+  const near = ctx.s.units.filter((o) => alive(o) && o !== u && gap.get(o)! >= 2 && gap.get(o)! <= reach).sort((a, b) => gap.get(a)! - gap.get(b)!);
+  if (near.some((o) => gap.get(o) === 3)) proc(ctx, u, 5);
+  for (const o of near) {
+    if (!alive(o)) continue;
+    const { moved } = push(ctx, o, dirToward(nearest(o, here(u)), here(u)), { source: u, bonus: 1 });
+    if (aw(u, 5) && o.side === "enemy" && moved > 0) root(ctx, o);
+  }
 });
 
 // ------------------------------------------------------------------ Argo Navis
 
-/** Embarque: troca de lugar com um aliado a até 4 e dá 2 de escudo a ele. */
+/** Embarque: troca de lugar com um aliado a até 4 (Avior, 1º Despertar: 5) e dá 2 de escudo (Miaplacidus, 2º: 3). */
 const argo: SkillLogic = {
   steps: 1,
   aim: "cell",
   style: "magic",
-  targets: (s, u) => (stuck(u) ? [] : alliesWithin(s, u, 4).filter((a) => canDisplace(s, a, { swap: true })).map(here)),
+  targets: (s, u) => (stuck(u) ? [] : alliesWithin(s, u, aw(u, 1) ? 5 : 4).filter((a) => canDisplace(s, a, { swap: true })).map(here)),
   resolve(ctx, u, [pick]) {
     const ally = allyAt(ctx.s, pick!);
     if (!ally) return;
     attackFx(ctx, u, pick!, "magic");
+    if (aw(u, 1) && manhattan(pick!, here(u)) > 4) proc(ctx, u, 1);
     swap(ctx, u, ally);
-    addShield(ctx, ally, 2);
+    if (aw(u, 2)) proc(ctx, u, 2);
+    addShield(ctx, ally, aw(u, 2) ? 3 : 2);
   },
 };
 
-/** Rumo ao Velocino: a Argo e os aliados colados andam juntos até 3 casas, empurrando inimigos. */
+/**
+ * Rumo ao Velocino: a Argo e os aliados colados andam juntos até 3 casas, empurrando inimigos. Regor
+ * (3º Despertar): quem a proa empurra leva 2. Naos (5º): até 4 casas, e a tripulação ganha 1 de escudo.
+ */
 const argoUlt: SkillLogic = {
   steps: 1,
   aim: "cell",
   style: "gold",
-  targets: (s, u) => (stuck(u) ? [] : lineCells(s, u, 3)),
+  targets: (s, u) => (stuck(u) ? [] : lineCells(s, u, aw(u, 5) ? 4 : 3)),
   resolve(ctx, u, [pick]) {
     const s = ctx.s;
     const d = pickDir(u, pick!);
@@ -168,6 +225,7 @@ const argoUlt: SkillLogic = {
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "gold" });
     // Quem vai na frente abre caminho e anda primeiro.
     const order = [...crew].sort((a, b) => frontness(b, d) - frontness(a, d));
+    const rammed = new Set<Unit>();
     for (let i = manhattan(pick!, here(u)); i > 0; i--) {
       let blocked = false;
       for (const m of order) {
@@ -178,26 +236,40 @@ const argoUlt: SkillLogic = {
         }
         const other = unitAt(s, ahead);
         if (!other || crew.includes(other)) continue;
-        if (other.side === "enemy") push(ctx, other, d, { source: u });
+        if (other.side === "enemy") {
+          push(ctx, other, d, { source: u });
+          rammed.add(other);
+        }
         if (unitAt(s, ahead)) blocked = true;
       }
       if (blocked) break;
       for (const m of order) moveAlong(ctx, m, [here(m), add(m, d)], { carried: m !== u });
+    }
+    if (aw(u, 3) && rammed.size > 0) {
+      proc(ctx, u, 3);
+      for (const e of rammed) damage(ctx, e, 2, { source: u });
+    }
+    if (aw(u, 5)) {
+      proc(ctx, u, 5);
+      for (const m of crew) addShield(ctx, m, 1);
     }
   },
 };
 
 // ------------------------------------------------------------------ Baleia
 
-/** Rabanada: empurra 2 casas todas as unidades da fileira dela, para longe; colisões +1. */
+/** Rabanada: empurra 2 casas todas as unidades da fileira dela (Kaffaljidhma, 5º Despertar: e da coluna), para longe; colisões +1. */
 const baleiaUlt = selfCast("gold", (ctx, u) => {
-  const row = ctx.s.units.filter((o) => alive(o) && o !== u && cells(o).some((c) => c.y === u.y));
-  pushAway(ctx, here(u), row, { steps: 2, bonus: 1, source: u });
+  const inRow = (o: Unit) => cells(o).some((c) => c.y === u.y);
+  const inColumn = (o: Unit) => aw(u, 5) && cells(o).some((c) => c.x === u.x);
+  const hit = ctx.s.units.filter((o) => alive(o) && o !== u && (inRow(o) || inColumn(o)));
+  if (hit.some((o) => !inRow(o))) proc(ctx, u, 5);
+  pushAway(ctx, here(u), hit, { steps: 2, bonus: 1, source: u });
 });
 
 // ------------------------------------------------------------------ Boieiro
 
-/** Pastoreio: empurra 1 casa, na direção escolhida, todos os inimigos do tabuleiro. */
+/** Pastoreio: empurra 1 casa (Thiba, 5º Despertar: 2), na direção escolhida, todos os inimigos do tabuleiro. */
 const boieiroUlt: SkillLogic = {
   steps: 1,
   aim: "dir",
@@ -207,35 +279,113 @@ const boieiroUlt: SkillLogic = {
     const d = pickDir(u, pick!);
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "gold" });
     const herd = enemies(ctx.s).sort((a, b) => frontness(b, d) - frontness(a, d));
-    for (const e of herd) push(ctx, e, d, { source: u });
+    if (aw(u, 5)) proc(ctx, u, 5);
+    for (const e of herd) push(ctx, e, d, { steps: aw(u, 5) ? 2 : 1, source: u });
   },
 };
 
 // ------------------------------------------------------------------ Cão Maior
 
-/** Sirius: inimigos a até 2 casas ficam atordoados e são empurrados 1 casa para longe. */
+/**
+ * Mordida: +2 se o alvo já levou dano nesta rodada. Wezen (2º Despertar): envenenado ou marcado também
+ * conta. Adhara (3º): +3. Sirius (6º): abate devolve a ação e 2 de movimento, uma vez por turno.
+ */
+const bitten = (s: BattleState, u: Unit, t: Unit) => t.hurtTurn === s.turn || (aw(u, 2) && (t.poison > 0 || isMarked(t)));
+const mordida = melee({
+  bonus: (s, u, t) => (bitten(s, u, t) ? (aw(u, 3) ? 3 : 2) : 0),
+  before(ctx, u, t) {
+    if (!bitten(ctx.s, u, t)) return;
+    if (t.hurtTurn !== ctx.s.turn) proc(ctx, u, 2);
+    if (aw(u, 3)) proc(ctx, u, 3);
+  },
+  after(ctx, u, target) {
+    const tag = `canicula@${ctx.s.turn}`;
+    if (alive(target) || !aw(u, 6) || !alive(u) || hasFlag(u, tag)) return;
+    u.flags = [...(u.flags ?? []).filter((f) => !f.startsWith("canicula@")), tag];
+    proc(ctx, u, 6);
+    u.acted = false;
+    u.mp = Math.max(u.mp, 2);
+    ctx.events.push({ t: "refund", id: u.id });
+    ctx.events.push({ t: "buff", id: u.id, label: "+2 mov" });
+  },
+});
+
+/** Sirius: inimigos a até 2 casas (Furud, 5º Despertar: 3, e ficam marcados) ficam atordoados e são empurrados 1 casa para longe. */
+const siriusReach = (u: Unit) => (aw(u, 5) ? 3 : 2);
 const caoMaiorUlt = selfCast(
   "gold",
   (ctx, u) => {
-    const near = enemiesWithin(ctx.s, u, 2);
-    for (const e of near) stun(ctx, e);
+    const near = enemiesWithin(ctx.s, u, siriusReach(u));
+    if (aw(u, 5)) proc(ctx, u, 5);
+    for (const e of near) {
+      stun(ctx, e);
+      if (aw(u, 5)) mark(ctx, e, u);
+    }
     pushAway(ctx, here(u), near, { source: u });
   },
-  (s, u) => enemiesWithin(s, u, 2).length > 0,
+  (s, u) => enemiesWithin(s, u, siriusReach(u)).length > 0,
 );
 
 // ------------------------------------------------------------------ Cefeu
 
-/** Cefeida: Sombra (+1 de alcance) nas rodadas pares; o Brilho fica nas passivas. */
-const cefeuRange = (s: BattleState) => (s.turn % 2 === 0 ? 5 : 4);
+/**
+ * Alcance do Cetro: 4, e Sombra (+1) nas rodadas pares (o Brilho fica nas passivas). Errai (1º
+ * Despertar): +1. Alderamin (6º): até a borda.
+ */
+const cefeuRange = (s: BattleState, u: Unit) => (aw(u, 6) ? Infinity : (s.turn % 2 === 0 ? 5 : 4) + (aw(u, 1) ? 1 : 0));
 
-/** Régua do Universo: empurra 2 casas para longe todos os inimigos na mesma linha e coluna. */
+/** O alvo do Cetro numa direção: o primeiro inimigo em linha (Kabalfird, 3º Despertar: por cima de aliados). */
+function scepterHit(s: BattleState, u: Unit, d: Dir): Pos | null {
+  for (const p of shotLine(s, here(u), d, cefeuRange(s, u))) {
+    const other = unitAt(s, p);
+    if (!other) continue;
+    if (other.side === "enemy") return p;
+    if (other.side !== "hero" || !aw(u, 3)) return null;
+  }
+  return null;
+}
+
+/** Cetro: tiro no primeiro inimigo em linha; +1 por casa além da primeira. Alfirk (2º): de 3 casas ou mais, empurra 1. */
+const cefeu: SkillLogic = {
+  steps: 1,
+  aim: "dir",
+  style: "shot",
+  targets: (s, u) => DIRS.map((d) => scepterHit(s, u, d)).filter((p): p is Pos => !!p),
+  resolve(ctx, u, [pick]) {
+    const target = enemyAt(ctx.s, pick!);
+    if (!target) return;
+    const d = pickDir(u, pick!);
+    const far = manhattan(pick!, here(u));
+    attackFx(ctx, u, pick!, "shot", true);
+    if (line(ctx.s, here(u), d, far - 1).some((p) => allyAt(ctx.s, p))) proc(ctx, u, 3);
+    const base = ctx.s.turn % 2 === 0 ? 5 : 4;
+    if (aw(u, 1) && far > base && far <= base + 1) proc(ctx, u, 1);
+    if (aw(u, 6) && far > base + 1) proc(ctx, u, 6);
+    damage(ctx, target, u.atk + far - 1, { source: u, via: "ranged" });
+    if (aw(u, 2) && far >= 3 && alive(target)) {
+      proc(ctx, u, 2);
+      push(ctx, target, d, { source: u });
+    }
+  },
+};
+
+/** Régua do Universo: empurra 2 casas para longe todos os inimigos na mesma linha e coluna (The Garnet Star, 5º: e fere 2). */
 const inCross = (s: BattleState, u: Unit) => enemies(s).filter((e) => cells(e).some((c) => c.x === u.x || c.y === u.y));
-const cefeuUlt = selfCast("gold", (ctx, u) => pushAway(ctx, here(u), inCross(ctx.s, u), { steps: 2, source: u }), (s, u) => inCross(s, u).length > 0);
+const cefeuUlt = selfCast(
+  "gold",
+  (ctx, u) => {
+    const hit = inCross(ctx.s, u);
+    pushAway(ctx, here(u), hit, { steps: 2, source: u });
+    if (!aw(u, 5)) return;
+    proc(ctx, u, 5);
+    for (const e of hit) damage(ctx, e, 2, { source: u, via: "ranged" });
+  },
+  (s, u) => inCross(s, u).length > 0,
+);
 
 // ------------------------------------------------------------------ Centauro
 
-/** Patas Dianteiras: empurra 2 casas para trás a casa da frente e as duas diagonais da frente. */
+/** Patas Dianteiras: empurra 2 casas para trás a casa da frente e as duas diagonais da frente (Hadar, 5º Despertar: fere 2 e atordoa). */
 const centauroUlt: SkillLogic = {
   steps: 1,
   aim: "dir",
@@ -248,36 +398,49 @@ const centauroUlt: SkillLogic = {
     const area = [front, ...perpendicular(d).map((k) => add(front, k))].filter((p) => inBounds(ctx.s, p));
     const hit = unitsOn(ctx.s, area).filter((e) => e.side === "enemy");
     for (const e of hit.sort((a, b) => frontness(b, d) - frontness(a, d))) push(ctx, e, d, { steps: 2, source: u });
+    if (!aw(u, 5) || hit.length === 0) return;
+    proc(ctx, u, 5);
+    for (const e of hit) {
+      damage(ctx, e, 2, { source: u });
+      stun(ctx, e);
+    }
   },
 };
 
 // ------------------------------------------------------------------ Ema
 
-/** Pisada: as unidades coladas são empurradas 1 casa; os inimigos ficam atordoados. */
+/** Pisada: as unidades coladas são empurradas 1 casa (Acrux, 5º Despertar: 2); os inimigos ficam atordoados. */
 const touching = (s: BattleState, u: Unit) => s.units.filter((o) => alive(o) && o !== u && isAdjacent(o, u));
 const emaUlt = selfCast(
   "gold",
   (ctx, u) => {
     const around = touching(ctx.s, u);
     for (const e of around) if (e.side === "enemy") stun(ctx, e);
-    pushAway(ctx, here(u), around, { source: u });
+    if (aw(u, 5)) proc(ctx, u, 5);
+    pushAway(ctx, here(u), around, { steps: aw(u, 5) ? 2 : 1, source: u });
   },
   (s, u) => touching(s, u).length > 0,
 );
 
 // ------------------------------------------------------------------ Fênix
 
-/** Labareda: tiro no primeiro inimigo em linha; os inimigos vizinhos dele levam 1. */
+/** Labareda: tiro no primeiro inimigo em linha; os vizinhos dele levam 1 (Wurren, 1º Despertar: 2). β Phe (3º): o alvo queima. */
 const fenix = shot({
   range: Infinity,
   after(ctx, u, target) {
     const around = enemies(ctx.s).filter((e) => e !== target && cells(e).some((c) => cells(target).some((t) => manhattan(c, t) === 1)));
-    for (const e of around) damage(ctx, e, 1, { source: u, via: "ranged" });
+    if (aw(u, 1) && around.length > 0) proc(ctx, u, 1);
+    for (const e of around) damage(ctx, e, aw(u, 1) ? 2 : 1, { source: u, via: "ranged" });
+    if (aw(u, 3) && alive(target)) {
+      proc(ctx, u, 3);
+      applyPoison(ctx, target, 2, u);
+    }
   },
 });
 
-/** Voo de Fogo: atravessa até 4 casas, 2 em cada inimigo, e troca de lugar com o último. */
-const flightCells = (s: BattleState, u: Unit, d: Dir) => line(s, here(u), d, 4).filter((p) => enemyAt(s, p));
+/** Voo de Fogo: atravessa até 4 casas, 2 em cada inimigo (δ Phe, 5º Despertar: 5 casas e 3), e troca de lugar com o último. */
+const flightReach = (u: Unit) => (aw(u, 5) ? 5 : 4);
+const flightCells = (s: BattleState, u: Unit, d: Dir) => line(s, here(u), d, flightReach(u)).filter((p) => enemyAt(s, p));
 const fenixUlt: SkillLogic = {
   steps: 1,
   aim: "dir",
@@ -285,10 +448,11 @@ const fenixUlt: SkillLogic = {
   targets: (s, u) => DIRS.map((d) => flightCells(s, u, d).at(-1)).filter((p): p is Pos => !!p),
   resolve(ctx, u, [pick]) {
     const d = pickDir(u, pick!);
-    const hit = unitsOn(ctx.s, line(ctx.s, here(u), d, 4)).filter((o) => o.side === "enemy");
+    const hit = unitsOn(ctx.s, line(ctx.s, here(u), d, flightReach(u))).filter((o) => o.side === "enemy");
     const last = hit.at(-1);
     ctx.events.push({ t: "beam", from: here(u), to: pick!, style: "gold" });
-    for (const e of hit) damage(ctx, e, 2, { source: u, via: "melee" });
+    if (aw(u, 5)) proc(ctx, u, 5);
+    for (const e of hit) damage(ctx, e, aw(u, 5) ? 3 : 2, { source: u, via: "melee" });
     if (!last) return;
     if (alive(last) && canDisplace(ctx.s, last, { swap: true })) swap(ctx, u, last);
     else if (!alive(last) && !unitAt(ctx.s, pick!)) teleport(ctx, u, pick!);
@@ -310,7 +474,32 @@ function landingSpots(s: BattleState, target: Unit): Pos[] {
   return out;
 }
 
-/** Segura o Céu: ergue um inimigo colado (até o Eclipse) e o arremessa a até 3; cai atordoado. */
+/**
+ * Clava: golpe colado que empurra 2 casas. Sarin (1º Despertar): a colisão dói +1. Semideus (6º):
+ * golpeia todos os inimigos colados, e cada um voa 2 casas para longe.
+ */
+const clava: SkillLogic = {
+  steps: 1,
+  aim: "dir",
+  style: "melee",
+  targets: (s, u) => adjacentEnemyCells(s, u),
+  resolve(ctx, u, [pick]) {
+    const target = enemyAt(ctx.s, pick!);
+    if (!target) return;
+    const d = pickDir(u, pick!);
+    attackFx(ctx, u, pick!, "melee");
+    const hit = aw(u, 6) ? [target, ...enemies(ctx.s).filter((e) => e !== target && isAdjacent(e, u))] : [target];
+    if (hit.length > 1) proc(ctx, u, 6);
+    for (const e of hit) damage(ctx, e, u.atk, { source: u });
+    for (const e of hit) {
+      if (!alive(e)) continue;
+      const r = push(ctx, e, e === target ? d : awayFrom(here(u), e), { steps: 2, bonus: aw(u, 1) ? 1 : 0, source: u });
+      if (aw(u, 1) && r.hit) proc(ctx, u, 1);
+    }
+  },
+};
+
+/** Segura o Céu: ergue um inimigo colado (até o Eclipse) e o arremessa a até 3; cai atordoado (Kornephoros, 5º: e leva o ataque dele). */
 const herculesUlt: SkillLogic = {
   steps: 2,
   aim: "cell",
@@ -326,37 +515,78 @@ const herculesUlt: SkillLogic = {
     attackFx(ctx, u, first!, "gold");
     teleport(ctx, target, drop!);
     stun(ctx, target);
+    if (aw(u, 5)) {
+      proc(ctx, u, 5);
+      damage(ctx, target, u.atk, { source: u, via: "pure" });
+    }
   },
 };
 
 // ------------------------------------------------------------------ Hidra
 
-/** Pântano de Lerna: os inimigos na área 3×3 em volta dela ficam presos. */
+/** Constrição: o alvo fica preso (Ukdah, 1º Despertar: e envenenado). */
+function squeeze(ctx: Ctx, u: Unit, e: Unit): void {
+  if (!alive(e)) return;
+  root(ctx, e);
+  if (!aw(u, 1)) return;
+  proc(ctx, u, 1);
+  applyPoison(ctx, e, 2, u);
+}
+
+/** Constrição. Alphard (6º Despertar): golpeia mais um inimigo colado por Cabeça ganha na luta. */
+const constriction = melee({
+  after(ctx, u, target) {
+    squeeze(ctx, u, target);
+    if (!aw(u, 6) || !u.stacks) return;
+    const extra = enemies(ctx.s)
+      .filter((e) => e !== target && isAdjacent(e, u))
+      .sort((a, b) => a.hp - b.hp)
+      .slice(0, u.stacks);
+    if (extra.length > 0) proc(ctx, u, 6);
+    for (const e of extra) {
+      attackFx(ctx, u, nearest(e, here(u)), "melee");
+      damage(ctx, e, u.atk, { source: u });
+      squeeze(ctx, u, e);
+    }
+  },
+});
+
+/** Pântano de Lerna: os inimigos na área 3×3 em volta dela ficam presos (Minazal, 5º Despertar: e envenenados). */
 const inSwamp = (s: BattleState, u: Unit) => enemies(s).filter((e) => cells(e).some((c) => Math.abs(c.x - u.x) <= 1 && Math.abs(c.y - u.y) <= 1));
 const hidraUlt = selfCast(
   "gold",
   (ctx, u) => {
-    for (const e of inSwamp(ctx.s, u)) root(ctx, e);
+    const caught = inSwamp(ctx.s, u);
+    if (aw(u, 5)) proc(ctx, u, 5);
+    for (const e of caught) {
+      root(ctx, e);
+      if (aw(u, 5)) applyPoison(ctx, e, 2, u);
+    }
   },
   (s, u) => inSwamp(s, u).length > 0,
 );
 
 // ------------------------------------------------------------------ Homem Velho
 
-/** Bastão: empurra 1 casa, para o lado que quiser, um inimigo a até 2 casas. */
+/** Bastão: empurra 1 casa, para o lado que quiser, um inimigo a até 2 casas (Hatysa, 1º Despertar: 3; Aldebaran, 3º: e fere 2). */
 const homemVelho: SkillLogic = {
   steps: 2,
   aim: "cell",
   style: "magic",
   targets(s, u, picks) {
-    if (picks.length === 0) return enemiesWithin(s, u, 2).filter((e) => e.size === 1 && canDisplace(s, e)).map(here);
+    if (picks.length === 0) return enemiesWithin(s, u, aw(u, 1) ? 3 : 2).filter((e) => e.size === 1 && canDisplace(s, e)).map(here);
     return DIRS.map((d) => add(picks[0]!, d)).filter((p) => inBounds(s, p));
   },
   resolve(ctx, u, [first, second]) {
     const target = enemyAt(ctx.s, first!);
     if (!target) return;
     attackFx(ctx, u, first!, "magic");
+    if (aw(u, 1) && manhattan(first!, here(u)) > 2) proc(ctx, u, 1);
     push(ctx, target, dirOf(first!, second!), { source: u });
+    if (aw(u, 3) && alive(target)) {
+      proc(ctx, u, 3);
+      damage(ctx, target, 2, { source: u, via: "ranged" });
+    }
   },
 };
 
@@ -392,12 +622,17 @@ const homemVelhoUlt: SkillLogic = {
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "gold" });
     const plan = mirrorPlan(ctx.s, pick!.y).map((o) => ({ o, to: { x: ctx.s.w - 1 - o.x, y: o.y } }));
     for (const { o, to } of plan) teleport(ctx, o, to);
+    // Betelgeuse (5º Despertar): a tempestade fere os inimigos que trocam de lado.
+    const soaked = plan.map(({ o }) => o).filter((o) => o.side === "enemy");
+    if (!aw(u, 5) || soaked.length === 0) return;
+    proc(ctx, u, 5);
+    for (const e of soaked) damage(ctx, e, 2, { source: u, via: "ranged" });
   },
 };
 
 // ------------------------------------------------------------------ Ofiúco
 
-/** Bastão de Asclépio: a serpente percorre uma linha; cura 3 os aliados e envenena os inimigos. */
+/** Bastão de Asclépio: a serpente percorre uma linha; cura 3 os aliados e envenena os inimigos (Sinistra, 5º: cura 4, veneno de 3 rodadas). */
 const ofiucoUlt: SkillLogic = {
   steps: 1,
   aim: "dir",
@@ -406,9 +641,10 @@ const ofiucoUlt: SkillLogic = {
   resolve(ctx, u, [pick]) {
     const ray = line(ctx.s, here(u), pickDir(u, pick!));
     ctx.events.push({ t: "beam", from: here(u), to: ray[ray.length - 1]!, style: "gold" });
+    if (aw(u, 5)) proc(ctx, u, 5);
     for (const o of unitsOn(ctx.s, ray)) {
-      if (o.side === "hero") heal(ctx, o, 3 + healBonus(u), { source: u });
-      else if (o.side === "enemy") applyPoison(ctx, o, 2, u);
+      if (o.side === "hero") heal(ctx, o, (aw(u, 5) ? 4 : 3) + healBonus(u), { source: u });
+      else if (o.side === "enemy") applyPoison(ctx, o, aw(u, 5) ? 3 : 2, u);
     }
   },
 };
@@ -423,7 +659,9 @@ const pegaso: SkillLogic = {
   targets: (s, u) => cellsWithin(s, u, 2).filter((p) => !unitAt(s, p)),
   resolve(ctx, u, [pick]) {
     attackFx(ctx, u, pick!, "magic");
-    addField(ctx, { kind: "fonte", cells: [pick!], owner: u.id, turns: 2, power: 3 * gallop(u) });
+    // Homam (1º Despertar): a fonte dura 3 rodadas.
+    if (aw(u, 1)) proc(ctx, u, 1);
+    addField(ctx, { kind: "fonte", cells: [pick!], owner: u.id, turns: aw(u, 1) ? 3 : 2, power: 3 * gallop(u) });
   },
 };
 
@@ -444,22 +682,53 @@ const pegasoUlt: SkillLogic = {
       const outward: Dir[] = [inside.y === pick!.y ? 0 : 2, inside.x === pick!.x ? 3 : 1];
       const d = outward.find((k) => freeCell(ctx.s, add(inside, k))) ?? outward[0]!;
       push(ctx, e, d, { source: u });
+      // Scheat (5º Despertar): sai com um coice.
+      if (aw(u, 5) && alive(e)) {
+        proc(ctx, u, 5);
+        damage(ctx, e, 2, { source: u });
+      }
     }
   },
 };
 
 // ------------------------------------------------------------------ Perseu
 
-/** Cabeça da Medusa: petrifica os inimigos em linha até a borda (não andam nem atacam). */
+/**
+ * Harpe: contra atordoado ou preso (Miram, 1º Despertar: ou marcado), o dano dobra. Gorgonea Secunda
+ * (3º): o alvo fica preso. Mirfak (6º): se abater, o Perseu some (nenhum inimigo o mira na próxima rodada).
+ */
+const harpe = melee({
+  bonus: (_s, u, t) => (isStunned(t) || isRooted(t) || (aw(u, 1) && isMarked(t)) ? u.atk : 0),
+  before(ctx, u, t) {
+    if (aw(u, 1) && isMarked(t) && !isStunned(t) && !isRooted(t)) proc(ctx, u, 1);
+  },
+  after(ctx, u, target) {
+    if (alive(target)) {
+      if (!aw(u, 3)) return;
+      proc(ctx, u, 3);
+      root(ctx, target);
+      return;
+    }
+    if (!aw(u, 6) || !alive(u)) return;
+    proc(ctx, u, 6);
+    u.hidden = true;
+    ctx.events.push({ t: "buff", id: u.id, label: "Capacete de Hades" });
+  },
+});
+
+/** Cabeça da Medusa: petrifica os inimigos em linha até a borda (não andam nem atacam). Algol (5º): para trás também. */
 const perseuUlt: SkillLogic = {
   steps: 1,
   aim: "dir",
   style: "gold",
   targets: dirCells,
   resolve(ctx, u, [pick]) {
-    const ray = line(ctx.s, here(u), pickDir(u, pick!));
-    ctx.events.push({ t: "beam", from: here(u), to: ray[ray.length - 1]!, style: "gold" });
-    for (const e of unitsOn(ctx.s, ray).filter((o) => o.side === "enemy")) {
+    const d = pickDir(u, pick!);
+    const front = line(ctx.s, here(u), d);
+    const back = aw(u, 5) ? line(ctx.s, here(u), opposite(d)) : [];
+    for (const ray of [front, back]) if (ray.length > 0) ctx.events.push({ t: "beam", from: here(u), to: ray[ray.length - 1]!, style: "gold" });
+    if (unitsOn(ctx.s, back).some((o) => o.side === "enemy")) proc(ctx, u, 5);
+    for (const e of unitsOn(ctx.s, [...front, ...back]).filter((o) => o.side === "enemy")) {
       stun(ctx, e);
       root(ctx, e);
     }
@@ -468,23 +737,33 @@ const perseuUlt: SkillLogic = {
 
 // ------------------------------------------------------------------ Plêiades
 
-/** Cura das Plêiades com a Irmandade: quem já estava com HP cheio ganha 1 de escudo. */
+/**
+ * Cura das Plêiades com a Irmandade: quem já estava com HP cheio ganha 1 de escudo (Electra, 2º
+ * Despertar: 2). Alcyone (6º): o escudo vem sempre, com HP cheio ou não.
+ */
 function sisterHeal(ctx: Ctx, u: Unit, ally: Unit, amount: number): void {
   const full = ally.hp >= ally.maxHp;
   heal(ctx, ally, amount + healBonus(u), { source: u });
-  if (full) addShield(ctx, ally, 1);
+  if (!full && !aw(u, 6)) return;
+  if (!full) proc(ctx, u, 6);
+  if (aw(u, 2)) proc(ctx, u, 2);
+  addShield(ctx, ally, aw(u, 2) ? 2 : 1);
 }
 
-/** Aglomerado: cura 2 todos os aliados a até 2 casas. */
+/** Aglomerado: cura 2 (Maia, 3º Despertar: 3) todos os aliados a até 2 casas (Taygeta, 1º: 3). */
+const clusterReach = (u: Unit) => (aw(u, 1) ? 3 : 2);
 const pleiades = selfCast(
   "magic",
   (ctx, u) => {
-    for (const ally of alliesWithin(ctx.s, u, 2)) sisterHeal(ctx, u, ally, 2);
+    const allies = alliesWithin(ctx.s, u, clusterReach(u));
+    if (aw(u, 1) && allies.some((a) => manhattan(here(a), here(u)) > 2)) proc(ctx, u, 1);
+    if (aw(u, 3)) proc(ctx, u, 3);
+    for (const ally of allies) sisterHeal(ctx, u, ally, aw(u, 3) ? 3 : 2);
   },
-  (s, u) => alliesWithin(s, u, 2).length > 0,
+  (s, u) => alliesWithin(s, u, clusterReach(u)).length > 0,
 );
 
-/** Reencontro: os 3 aliados mais feridos vão para casas livres ao lado dela e curam 3. */
+/** Reencontro: os 3 aliados mais feridos (Atlas, 5º Despertar: 4, e curam 4) vão para casas livres ao lado dela e curam 3. */
 const pleiadesUlt = selfCast(
   "gold",
   (ctx, u) => {
@@ -492,13 +771,14 @@ const pleiadesUlt = selfCast(
     const sisters = heroes(s)
       .filter((h) => h !== u)
       .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)
-      .slice(0, 3);
+      .slice(0, aw(u, 5) ? 4 : 3);
+    if (aw(u, 5)) proc(ctx, u, 5);
     for (const ally of sisters) {
       if (!isAdjacent(ally, u) && canDisplace(s, ally, { swap: true })) {
         const spot = DIRS.map((d) => add(u, d)).find((p) => freeCell(s, p));
         if (spot) teleport(ctx, ally, spot);
       }
-      sisterHeal(ctx, u, ally, 3);
+      sisterHeal(ctx, u, ally, aw(u, 5) ? 4 : 3);
     }
   },
   (s, u) => heroes(s).some((h) => h !== u),
@@ -506,7 +786,7 @@ const pleiadesUlt = selfCast(
 
 // ------------------------------------------------------------------ Ursa Maior
 
-/** Grande Carro: anda até 3 casas em linha empurrando à frente a fila de inimigos colados. */
+/** Grande Carro: anda até 3 casas em linha empurrando à frente a fila de inimigos colados (Alkaid, 5º: cada um leva 2). */
 const ursaMaiorUlt: SkillLogic = {
   steps: 1,
   aim: "cell",
@@ -515,6 +795,7 @@ const ursaMaiorUlt: SkillLogic = {
   resolve(ctx, u, [pick]) {
     const d = pickDir(u, pick!);
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "gold" });
+    const run = new Set<Unit>();
     for (let i = manhattan(pick!, here(u)); i > 0; i--) {
       const ahead = add(u, d);
       if (!inBounds(ctx.s, ahead)) break;
@@ -526,71 +807,167 @@ const ursaMaiorUlt: SkillLogic = {
         if (!train.includes(o)) train.push(o);
       }
       if (train.some((o) => o.side !== "enemy")) break;
-      for (const o of [...train].reverse()) push(ctx, o, d, { source: u });
+      for (const o of [...train].reverse()) {
+        push(ctx, o, d, { source: u });
+        run.add(o);
+      }
       if (unitAt(ctx.s, ahead)) break;
       moveAlong(ctx, u, [here(u), ahead]);
     }
+    if (!aw(u, 5) || run.size === 0) return;
+    proc(ctx, u, 5);
+    for (const o of run) damage(ctx, o, 2, { source: u });
   },
 };
 
 // ------------------------------------------------------------------ Ursa Menor
 
-/** Norte: cura 3 um aliado a até 3; ele não pode ser deslocado até o próximo turno. */
+/**
+ * Norte: cura 3 um aliado a até 3; ele não pode ser deslocado até o próximo turno. Yildun (1º
+ * Despertar): a até 4. Pherkad (2º): +1 de escudo. Kochab (3º): cura 4.
+ */
 const ursaMenor = healOne({
-  range: 3,
-  amount: 3,
-  after(_ctx, _u, ally) {
+  range: (u) => (aw(u, 1) ? 4 : 3),
+  amount: (_s, u) => (aw(u, 3) ? 4 : 3),
+  after(ctx, u, ally) {
     ally.anchored = true;
+    if (aw(u, 1) && manhattan(here(ally), here(u)) > 3) proc(ctx, u, 1);
+    if (aw(u, 3)) proc(ctx, u, 3);
+    if (!aw(u, 2)) return;
+    proc(ctx, u, 2);
+    addShield(ctx, ally, 1);
   },
 });
 
-/** Eixo do Céu: por 1 rodada, ninguém no tabuleiro pode ser deslocado. */
-const ursaMenorUlt = selfCast("gold", (ctx, u) => addField(ctx, { kind: "eixo", cells: [], owner: u.id, turns: 1 }));
+/** Eixo do Céu: por 1 rodada, ninguém no tabuleiro pode ser deslocado (Circitores, 5º: e os inimigos ficam enfraquecidos). */
+const ursaMenorUlt = selfCast("gold", (ctx, u) => {
+  addField(ctx, { kind: "eixo", cells: [], owner: u.id, turns: 1 });
+  if (!aw(u, 5)) return;
+  proc(ctx, u, 5);
+  for (const e of enemies(ctx.s)) weaken(ctx, e);
+});
 
 export const KITS5 = {
   aguia: { skill: aguia, ult: aguiaUlt },
-  // Corrente: puxa uma unidade a até 4 em linha. Elos: inimigo puxado por ela fica preso.
+  // Corrente: puxa uma unidade a até 4 em linha (Nembus, 1º: 5). Elos: inimigo puxado por ela fica
+  // preso (Almach, 2º: e leva 1 por casa arrastada). Mirach (3º): aliado puxado ganha 2 de escudo.
   andromeda: {
-    skill: lasso(4, {
+    skill: lasso((u) => (aw(u, 1) ? 5 : 4), {
       anyone: true,
-      after(ctx, _u, target) {
-        if (target.side === "enemy") root(ctx, target);
+      base: 4,
+      after(ctx, u, target, moved) {
+        if (target.side === "hero") {
+          if (!aw(u, 3)) return;
+          proc(ctx, u, 3);
+          addShield(ctx, target, 2);
+          return;
+        }
+        if (target.side !== "enemy") return;
+        root(ctx, target);
+        if (aw(u, 2) && moved > 0) {
+          proc(ctx, u, 2);
+          damage(ctx, target, moved, { source: u, via: "pull" });
+        }
       },
     }),
     ult: andromedaUlt,
   },
   argo_navis: { skill: argo, ult: argoUlt },
-  // Tragada: puxa para colado um inimigo a até 3 em linha.
-  baleia: { skill: lasso(3), ult: baleiaUlt },
-  // Cajado: puxa um inimigo a até 2 em linha; ele passa a mirar o Boieiro.
-  boieiro: { skill: lasso(2, { after: (ctx, u, target) => taunt(ctx, u, [target]) }), ult: boieiroUlt },
-  // Mordida: +2 se o alvo já levou dano nesta rodada.
-  cao_maior: { skill: melee({ bonus: (s, _u, t) => (t.hurtTurn === s.turn ? 2 : 0) }), ult: caoMaiorUlt },
-  // Cetro: primeiro inimigo em linha, até 4 (5 em Sombra); +1 por casa além da primeira.
-  cefeu: { skill: shot({ range: cefeuRange, bonus: (_s, u, _t, at) => manhattan(at, here(u)) - 1 }), ult: cefeuUlt },
-  centauro: { skill: twoAhead, ult: centauroUlt },
-  ema: { skill: twoAhead, ult: emaUlt },
+  // Tragada: puxa para colado um inimigo a até 3 em linha (Menkar, 1º: 4). Diphda (2º): ele leva o
+  // ataque dela. Dheneb (3º): ela ganha 2 de escudo.
+  baleia: {
+    skill: lasso((u) => (aw(u, 1) ? 4 : 3), {
+      base: 3,
+      after(ctx, u, target) {
+        if (aw(u, 2) && alive(target)) {
+          proc(ctx, u, 2);
+          damage(ctx, target, u.atk, { source: u });
+        }
+        if (!aw(u, 3)) return;
+        proc(ctx, u, 3);
+        addShield(ctx, u, 2);
+      },
+    }),
+    ult: baleiaUlt,
+  },
+  // Cajado: puxa um inimigo a até 2 em linha (Izar, 1º: 3); ele passa a mirar o Boieiro. Muphrid
+  // (2º): o cajado bate. Seginus (3º): os inimigos colados nele também viram para o Boieiro.
+  boieiro: {
+    skill: lasso((u) => (aw(u, 1) ? 3 : 2), {
+      base: 2,
+      after(ctx, u, target) {
+        if (aw(u, 2) && alive(target)) {
+          proc(ctx, u, 2);
+          damage(ctx, target, u.atk, { source: u });
+        }
+        const herd = aw(u, 3) ? enemies(ctx.s).filter((e) => e !== target && isAdjacent(e, target)) : [];
+        if (herd.length > 0) proc(ctx, u, 3);
+        taunt(ctx, u, [target, ...herd].filter(alive));
+      },
+    }),
+    ult: boieiroUlt,
+  },
+  cao_maior: { skill: mordida, ult: caoMaiorUlt },
+  cefeu: { skill: cefeu, ult: cefeuUlt },
+  // Lança Dupla: a casa colada e a seguinte (Menkent, 1º: 3 casas). Muhlifain (2º): o inimigo mais
+  // distante atingido é empurrado 1 casa.
+  centauro: {
+    skill: strikeAhead((u) => (aw(u, 1) ? 3 : 2), {
+      after(ctx, u, hit, d) {
+        if (aw(u, 1) && hit.some((e) => distance(e, here(u)) >= 3)) proc(ctx, u, 1);
+        const far = hit.filter(alive).sort((a, b) => frontness(b, d) - frontness(a, d))[0];
+        if (!aw(u, 2) || !far) return;
+        proc(ctx, u, 2);
+        push(ctx, far, d, { source: u });
+      },
+    }),
+    ult: centauroUlt,
+  },
+  // Bicada Larga: as duas casas à frente. Atria (2º): empurra os atingidos. Hadar (6º): depois de
+  // andar 3 casas ou mais, fere o dobro.
+  ema: {
+    skill: strikeAhead(() => 2, {
+      bonus: (u) => (aw(u, 6) && (u.walked ?? 0) >= 3 ? u.atk : 0),
+      after(ctx, u, hit, d) {
+        if (aw(u, 6) && (u.walked ?? 0) >= 3 && hit.length > 0) proc(ctx, u, 6);
+        if (!aw(u, 2)) return;
+        const pushed = hit.filter(alive).sort((a, b) => frontness(b, d) - frontness(a, d));
+        if (pushed.length > 0) proc(ctx, u, 2);
+        for (const e of pushed) push(ctx, e, d, { source: u });
+      },
+    }),
+    ult: emaUlt,
+  },
   fenix: { skill: fenix, ult: fenixUlt },
-  // Clava: empurra 2 casas.
-  hercules: { skill: melee({ after: (ctx, u, target, d) => void push(ctx, target, d, { steps: 2, source: u }) }), ult: herculesUlt },
-  // Constrição: deixa o alvo preso.
-  hidra: { skill: melee({ after: (ctx, _u, target) => root(ctx, target) }), ult: hidraUlt },
+  hercules: { skill: clava, ult: herculesUlt },
+  hidra: { skill: constriction, ult: hidraUlt },
   homem_velho: { skill: homemVelho, ult: homemVelhoUlt },
-  // Antídoto: cura 3 e tira atordoado, preso e marcado.
+  // Antídoto: cura 3 e tira atordoado, preso e marcado. Cebalrai (1º): cura 4. Sabik (2º): +1 de escudo.
   ofiuco: {
-    skill: healOne({ range: 3, amount: 3, after: (ctx, _u, ally) => void cleanse(ctx, ally, ["stunned", "rooted", "marked"]) }),
+    skill: healOne({
+      range: 3,
+      amount: (_s, u) => (aw(u, 1) ? 4 : 3),
+      after(ctx, u, ally) {
+        cleanse(ctx, ally, ["stunned", "rooted", "marked"]);
+        if (aw(u, 1)) proc(ctx, u, 1);
+        if (!aw(u, 2)) return;
+        proc(ctx, u, 2);
+        addShield(ctx, ally, 1);
+      },
+    }),
     ult: ofiucoUlt,
   },
   pegaso: { skill: pegaso, ult: pegasoUlt },
-  // Harpe: contra atordoado ou preso, o dano dobra.
-  perseu: { skill: melee({ bonus: (_s, u, t) => (isStunned(t) || isRooted(t) ? u.atk : 0) }), ult: perseuUlt },
+  perseu: { skill: harpe, ult: perseuUlt },
   pleiades: { skill: pleiades, ult: pleiadesUlt },
-  // Patada: empurra 1 e dá 2 de escudo à Ursa.
+  // Patada: empurra 1 (Phecda, 2º: 2) e dá 2 de escudo à Ursa (Megrez, 1º: 3).
   ursa_maior: {
     skill: melee({
       after(ctx, u, target, d) {
-        push(ctx, target, d, { source: u });
-        addShield(ctx, u, 2);
+        const { moved } = push(ctx, target, d, { steps: aw(u, 2) ? 2 : 1, source: u });
+        if (aw(u, 2) && moved >= 2) proc(ctx, u, 2);
+        if (aw(u, 1)) proc(ctx, u, 1);
+        addShield(ctx, u, aw(u, 1) ? 3 : 2);
       },
     }),
     ult: ursaMaiorUlt,

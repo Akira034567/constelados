@@ -98,16 +98,17 @@ const gatekeepers = (s: BattleState) => s.units.filter((o) => alive(o) && o.side
  * Casas alcançáveis andando até `range` passos ortogonais. Atravessa aliados, nunca para em casa
  * ocupada, e não atravessa inimigos. Devolve o caminho até cada destino.
  *
- * Exceções de regra: quem está preso não anda; Sandálias Aladas (Perseu) passam por cima de qualquer
- * unidade; o corpo do Dragão bloqueia a própria cabeça; inimigo que entra numa casa colada no Cérbero
- * para ali (Portão).
+ * Exceções de regra: quem está preso não anda; Sandálias Aladas (Perseu) e Asas Abertas (Pégaso, 6º
+ * Despertar) passam por cima de qualquer unidade; o Dragão anda como cobra (`serpentPaths`); inimigo
+ * que entra numa casa colada no Cérbero para ali (Portão).
  */
 export function reachable(s: BattleState, u: Unit, range: number): Map<string, Pos[]> {
   const start = { x: u.x, y: u.y };
   const paths = new Map<string, Pos[]>([[key(start), [start]]]);
   if ((u.rooted ?? 0) > 0) return paths;
+  if (u.body?.length) return serpentPaths(s, u, range);
   const frontier: Pos[][] = [[start]];
-  const flies = u.side === "hero" && u.kind === "perseu";
+  const flies = u.side === "hero" && (u.kind === "perseu" || (u.kind === "pegaso" && (u.awakening ?? 0) >= 6));
   const gates = u.side === "enemy" ? gatekeepers(s) : [];
   const gated = (p: Pos) => gates.some((g) => cells(g).some((c) => manhattan(c, p) === 1));
   while (frontier.length) {
@@ -119,7 +120,6 @@ export function reachable(s: BattleState, u: Unit, range: number): Map<string, P
       const n = add(tip, d);
       if (!inBounds(s, n) || paths.has(key(n))) continue;
       const other = unitAt(s, n);
-      if (other === u && u.body?.length) continue;
       if (other && other !== u && other.side !== u.side && !flies) continue;
       const next = [...path, n];
       paths.set(key(n), next);
@@ -131,6 +131,59 @@ export function reachable(s: BattleState, u: Unit, range: number): Map<string, P
     const tip = path[path.length - 1]!;
     const other = unitAt(s, tip);
     if (other && other !== u) paths.delete(k);
+  }
+  return paths;
+}
+
+/**
+ * Dragão: todos os caminhos da cabeça até `range` passos, com o corpo seguindo o rastro, do mais curto
+ * para o mais longo (o primeiro é ficar parado). A cabeça não entra no próprio corpo, mas entra nas
+ * casas que ele já deixou: dá a volta e se enrola. Atravessa aliados como todo herói, mas nem a cabeça
+ * nem o corpo terminam em cima de outra peça.
+ */
+export function serpentRoutes(s: BattleState, u: Unit, range: number): Pos[][] {
+  const size = u.body?.length ?? 0;
+  const tailFirst = [...(u.body ?? [])].reverse();
+  const start = { x: u.x, y: u.y };
+  const free = (c: Pos) => {
+    const other = unitAt(s, c);
+    return !other || other === u;
+  };
+  const out: Pos[][] = [[start]];
+  const seen = new Set<string>();
+  let frontier: Pos[][] = [[start]];
+  for (let step = 0; step < range; step++) {
+    const next: Pos[][] = [];
+    for (const path of frontier) {
+      const trail = [...tailFirst, ...path];
+      // Ao andar, a cauda sai da casa dela; a cabeça e o resto do corpo continuam ocupando.
+      const staying = size > 0 ? trail.slice(-size) : [];
+      const tip = path[path.length - 1]!;
+      for (const d of DIRS) {
+        const n = add(tip, d);
+        if (!inBounds(s, n) || staying.some((c) => c.x === n.x && c.y === n.y)) continue;
+        const other = unitAt(s, n);
+        if (other && other !== u && other.side !== u.side) continue;
+        const moved = [...path, n];
+        const now = [...trail, n].slice(-size - 1);
+        const state = now.map(key).join("|");
+        if (seen.has(state)) continue;
+        seen.add(state);
+        next.push(moved);
+        if (now.every(free)) out.push(moved);
+      }
+    }
+    frontier = next;
+  }
+  return out;
+}
+
+/** Dragão: o caminho mais curto da cabeça até cada casa aonde ele pode ir (ver `serpentRoutes`). */
+export function serpentPaths(s: BattleState, u: Unit, range: number): Map<string, Pos[]> {
+  const paths = new Map<string, Pos[]>();
+  for (const route of serpentRoutes(s, u, range)) {
+    const k = key(route[route.length - 1]!);
+    if (!paths.has(k)) paths.set(k, route);
   }
   return paths;
 }
