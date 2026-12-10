@@ -94,17 +94,25 @@ button:disabled {
 }
 
 /*
- * App instalado no celular (aberto pelo ícone): a página começa no topo da tela, por baixo da barra de
- * status translúcida, mas no iPhone o `dvh` só conta do fim da barra de status para baixo. O app
- * ficava uma barra de status mais curto e sobrava uma faixa vazia embaixo. Instalado não há barra de
- * navegador que aparece e some, então a altura cheia (`vh`) é a certa; preso no topo, nada rola.
+ * App instalado no iPhone (aberto pelo ícone). No iOS 26 e 27, enquanto a página é mais baixa que a
+ * tela, o app recebe uma janela mais curta (pela altura da barra de status), e o que é fixo na tela
+ * para nessa borda: sobrava uma faixa vazia embaixo. Com o documento da altura da tela, a janela vai
+ * até o pé e o quadro do jogo, preso nela, também. O min() com o 100lvh não deixa a página rolar
+ * quando a barra de status é opaca (aí a medida do topo vem 0 e a regra não muda nada).
+ * WebKit 301108 e 301994; a mesma correção do frappe-ui, verificada no simulador do iOS 26.2.
+ * `-webkit-touch-callout` só existe no Safari do iPhone e do iPad.
  */
-html.is-touch.is-standalone .app-frame {
-  position: fixed;
-  top: 0;
-  left: 0;
-  height: 100vh;
-  height: max(100vh, 100dvh);
+@supports (-webkit-touch-callout: none) {
+  html.is-standalone {
+    min-height: min(100lvh, calc(100% + env(safe-area-inset-top, 0px)));
+  }
+
+  html.is-standalone .app-frame {
+    position: fixed;
+    inset: 0;
+    width: auto;
+    height: auto;
+  }
 }
 
 html:not(.is-touch) body {
@@ -158,6 +166,17 @@ html:not(.is-touch) .app-frame {
 
 .safe-top {
   padding-top: max(14px, env(safe-area-inset-top));
+}
+
+/*
+ * No iPhone instalado (iOS 26+), a barra de status virou um vidro fosco que desce um pouco além dela
+ * e embaça o que estiver ali: o topo da interface fica 16 px abaixo. A luta enquadra o tabuleiro
+ * abaixo dessa barra, então os heróis da fileira de cima também saem do desfoque.
+ */
+@supports (-webkit-touch-callout: none) {
+  html.is-standalone .safe-top {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 16px);
+  }
 }
 
 .safe-bottom {

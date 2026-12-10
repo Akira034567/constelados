@@ -1,6 +1,6 @@
 import { Copy, GraduationCap, Trash2, Upload } from "lucide-react";
 import { motion } from "motion/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { exportCode, type Quality } from "../game/core/save";
 import {
   importSave,
@@ -11,6 +11,7 @@ import {
 } from "../store/meta";
 import { Button } from "../ui/Button";
 import { haptic } from "../ui/feedback";
+import { describeScreen } from "../ui/screenProbe";
 import { Sheet } from "../ui/Sheet";
 
 function Toggle({
@@ -67,6 +68,11 @@ export function SettingsSheet({
   const [code, setCode] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  // Medido a cada abertura: a tela pode ter mudado (girou, o iOS ajustou a janela).
+  const [screenInfo, setScreenInfo] = useState("");
+  useEffect(() => {
+    if (open) setScreenInfo(describeScreen());
+  }, [open]);
 
   return (
     <Sheet open={open} onClose={onClose} title="Ajustes">
@@ -216,6 +222,11 @@ export function SettingsSheet({
         <p className="display text-center text-[13px] tracking-[0.2em] text-faint">
           CONSTELADOS · v0.1 · semente {save.seed}
         </p>
+        {screenInfo && (
+          <p className="px-2 text-center font-mono text-[10px] leading-relaxed text-faint">
+            {screenInfo}
+          </p>
+        )}
       </div>
     </Sheet>
   );
