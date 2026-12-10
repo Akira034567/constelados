@@ -247,9 +247,13 @@ Nebulosa durante uma luta da Carta Celeste, nem o contrário.
 
 Cada Nebulosa tem uma arte própria, com a forma da nebulosa de verdade: a lagoa rosa com a faixa
 escura, os filamentos do Caranguejo, os Pilares da Criação, a cabeça de cavalo recortada contra o
-vermelho e o V escuro de Carina. É pintada por shader (`npm run nebulae`), sem foto. O cartão
-mostra os inimigos possíveis, o nível deles contra o do esquadrão (Equilibrado, Desafiador, Muito
-difícil) e o prêmio da vitória e da vitória na meta. Na luta, o catálogo (M8, B33…) fica no topo.
+vermelho e o V escuro de Carina. É pintada por shader (`npm run nebulae`), sem foto.
+
+A tela é um carrossel: uma Nebulosa por vez, com a arte ocupando o cartão, de arrastar para o lado.
+Abre na próxima a vencer, e as miniaturas no alto levam direto a cada uma (as fechadas com cadeado).
+O cartão mostra os inimigos possíveis, o nível deles contra o do esquadrão (Equilibrado,
+Desafiador, Muito difícil) e o prêmio da vitória e da vitória na meta. Na luta, o catálogo (M8,
+B33…) fica no topo.
 
 ## Elenco (fatia vertical)
 

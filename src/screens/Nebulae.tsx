@@ -1,4 +1,4 @@
-import { Check, Lock, Swords, Users } from "lucide-react";
+import { Check, Lock, Swords } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useNav } from "../app/nav";
@@ -28,11 +28,6 @@ const TINT: Record<string, string> = {
   "cabeca-de-cavalo": "#ff7a86",
   carina: "#ffc277",
 };
-
-/** Duas propostas de tela, para comparar: `?neb=galeria` (lista) ou `?neb=carrossel` (uma por vez). */
-type Layout = "galeria" | "carrossel";
-const LAYOUT: Layout =
-  typeof location !== "undefined" && new URLSearchParams(location.search).get("neb") === "carrossel" ? "carrossel" : "galeria";
 
 /** A tela avulsa (aberta de outros lugares, como a ficha do herói). */
 export function Nebulae() {
@@ -118,32 +113,7 @@ function useEnter() {
   return { enter, disabled: busy || empty, toast };
 }
 
-// ------------------------------------------------------------------ peças comuns
-
-function SquadStrip({ avgLevel }: { avgLevel: number }) {
-  const go = useNav((s) => s.go);
-  const squad = useMeta((s) => s.save.squad);
-  const members = squadMembers(squad);
-  return (
-    <div className="well flex items-center gap-2 rounded-[20px] p-2.5">
-      <div className="flex shrink-0 -space-x-2">
-        {members.map(({ heroId }) => (
-          <Portrait key={heroId} heroId={heroId} framing="bust" className="size-10 rounded-full ring-2 ring-ink-900" />
-        ))}
-      </div>
-      <div className="min-w-0 flex-1 overflow-hidden pl-1">
-        <div className="label !text-[9.5px]">Esquadrão</div>
-        <div className="truncate text-[12.5px] font-semibold">
-          <LevelPill level={avgLevel} className="mr-1 align-middle" />
-          <span className="text-dim">de média</span>
-        </div>
-      </div>
-      <Button variant="ghost" className="btn-ghost-line !min-h-10 shrink-0 !rounded-full !px-3 text-[12px]" onClick={() => go("squad")}>
-        <Users size={14} /> Formação
-      </Button>
-    </div>
-  );
-}
+// ------------------------------------------------------------------ peças do cartão
 
 /** O esquadrão em miniatura (rostos e nível médio): toque para mudar a formação. */
 function SquadChip({ avgLevel }: { avgLevel: number }) {
@@ -168,11 +138,11 @@ function SquadChip({ avgLevel }: { avgLevel: number }) {
 }
 
 /** Os inimigos possíveis, em retratos encostados. */
-function Foes({ kinds, size = "size-9" }: { kinds: EnemyKind[]; size?: string }) {
+function Foes({ kinds }: { kinds: EnemyKind[] }) {
   return (
     <div className="flex -space-x-1.5" aria-label="Inimigos possíveis">
       {kinds.map((kind) => (
-        <EnemyPortrait key={kind} kind={kind} className={`${size} rounded-[10px] ring-2 ring-ink-950`} />
+        <EnemyPortrait key={kind} kind={kind} className="size-9 rounded-[10px] ring-2 ring-ink-950" />
       ))}
     </div>
   );
@@ -268,107 +238,13 @@ const TIP = (
   </>
 );
 
-/** As Nebulosas: lutas avulsas e repetíveis que rendem Poeira Estelar e Elixires. */
+// ------------------------------------------------------------------ o carrossel
+
+/**
+ * As Nebulosas: lutas avulsas e repetíveis que rendem Poeira Estelar e Elixires. Uma por vez, de
+ * arrastar para o lado, abrindo na próxima a vencer; as miniaturas no alto levam direto a cada uma.
+ */
 export function NebulaList() {
-  return LAYOUT === "carrossel" ? <Carousel /> : <Gallery />;
-}
-
-// ------------------------------------------------------------------ Galeria: cartões ilustrados, um embaixo do outro
-
-function Gallery() {
-  const { views, avgLevel } = useNebulaViews();
-  const { enter, disabled, toast } = useEnter();
-  const scroller = useRef<HTMLDivElement>(null);
-  const nextCard = useRef<HTMLLIElement>(null);
-  const cleared = useMeta((s) => s.save.progress.nebulaCleared);
-  useLayoutEffect(() => {
-    // Quem já abriu várias abre a tela na mais alta que ainda tem para vencer (ou na última).
-    if (cleared >= 2 && scroller.current && nextCard.current) scroller.current.scrollTop = nextCard.current.offsetTop - 12;
-    // Só ao abrir a tela.
-  }, []);
-  const focus = Math.min(cleared, NEBULAE.length - 1);
-  return (
-    <>
-      <div ref={scroller} className="interactive no-scrollbar relative min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-28">
-        <Tip id="nebulae" className="mb-2">
-          {TIP}
-        </Tip>
-        <SquadStrip avgLevel={avgLevel} />
-        <ul className="mt-3 space-y-3">
-          {views.map((view) => (
-            <motion.li
-              ref={view.index === focus ? nextCard : undefined}
-              key={view.nebula.id}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: view.index * 0.04 }}
-            >
-              {view.open ? <GalleryCard view={view} disabled={disabled} onEnter={() => enter(view.nebula)} /> : <LockedRow view={view} />}
-            </motion.li>
-          ))}
-        </ul>
-      </div>
-      <Toast text={toast} />
-    </>
-  );
-}
-
-function GalleryCard({ view, onEnter, disabled }: { view: NebulaView; onEnter(): void; disabled: boolean }) {
-  const { nebula, tint } = view;
-  return (
-    <article
-      className="panel overflow-hidden rounded-[24px]"
-      style={view.next ? { boxShadow: `inset 0 0 0 1px ${tint}66, 0 18px 44px -16px ${tint}55` } : undefined}
-    >
-      <div className="relative h-[176px] short:h-[150px]">
-        <img src={nebulaArtUrl(nebula.id)} alt="" draggable={false} className="absolute inset-0 size-full object-cover" />
-        <div className="absolute inset-0 bg-gradient-to-t from-ink-950 via-ink-950/35 to-transparent" />
-        <div className="absolute inset-x-3 top-3 flex items-center justify-between gap-2">
-          <span
-            className="rounded-full bg-ink-950/65 px-2 py-0.5 text-[10px] font-bold tracking-[0.18em] uppercase backdrop-blur-sm"
-            style={{ color: tint }}
-          >
-            {nebula.catalog}
-          </span>
-          <StatusChip view={view} />
-        </div>
-        <div className="absolute inset-x-4 bottom-2.5">
-          <h3 className="display text-[24px] leading-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">{nebula.name}</h3>
-          <p className="font-lore line-clamp-1 text-[14px] leading-snug text-star/75 italic">{nebula.lore}</p>
-        </div>
-      </div>
-      <div className="px-4 pt-2.5 pb-4">
-        <FoeRow view={view} />
-        <Rewards nebula={nebula} className="mt-2.5" />
-        <EnterButton view={view} onEnter={onEnter} disabled={disabled} className="mt-3" />
-      </div>
-    </article>
-  );
-}
-
-function LockedRow({ view }: { view: NebulaView }) {
-  const before = NEBULAE[view.index - 1];
-  return (
-    <div className="panel relative flex h-[78px] items-center gap-3 overflow-hidden rounded-[20px] px-4">
-      <img src={nebulaArtUrl(view.nebula.id)} alt="" draggable={false} className="absolute inset-0 size-full object-cover opacity-30 grayscale" />
-      <div className="absolute inset-0 bg-gradient-to-r from-ink-950 via-ink-950/80 to-ink-950/40" />
-      <span className="relative grid size-10 shrink-0 place-items-center rounded-full bg-ink-950/70 ring-1 ring-star/10">
-        <Lock size={16} className="text-dim" />
-      </span>
-      <div className="relative min-w-0">
-        <div className="text-[10px] font-bold tracking-[0.18em] text-faint uppercase">
-          {view.nebula.catalog} · Nv {view.nebula.level}
-        </div>
-        <div className="display truncate text-[18px] leading-tight text-star/85">{view.nebula.name}</div>
-        <div className="truncate text-[11.5px] font-semibold text-gold-soft/75">Vença a {before?.name} para abrir</div>
-      </div>
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------ Carrossel: uma nebulosa por vez, de arrastar para o lado
-
-function Carousel() {
   const { views, avgLevel } = useNebulaViews();
   const { enter, disabled, toast } = useEnter();
   const cleared = useMeta((s) => s.save.progress.nebulaCleared);
