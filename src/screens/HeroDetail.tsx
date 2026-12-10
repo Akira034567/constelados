@@ -22,7 +22,7 @@ import {
 } from "../game/core/progression";
 import type { OwnedHero } from "../game/core/save";
 import { AWAKENINGS, statText, ultCostFor } from "../game/data/awakenings";
-import { CURRENT_BANNER } from "../game/data/banners";
+import { bannerOf, nextWindowOf } from "../game/data/banners";
 import {
   classLabel,
   FAMILY_LABEL,
@@ -63,6 +63,7 @@ import { Button } from "../ui/Button";
 import { ConstellationArt } from "../ui/ConstellationArt";
 import { haptic, sfx } from "../ui/feedback";
 import { KIND_COLOR, SkillIcon, type AbilityKind } from "../ui/SkillIcon";
+import { shortDate } from "../ui/time";
 import { Tip } from "../ui/Tip";
 import { TopBar } from "../ui/TopBar";
 
@@ -330,9 +331,7 @@ export function HeroDetail() {
     owned?.ascension ?? 0,
   );
   const Icon = CLASS_ICON[def.cls];
-  const inBanner =
-    CURRENT_BANNER.featured6.includes(heroId) ||
-    CURRENT_BANNER.featured5.includes(heroId);
+  const where = whereToFind(heroId, new Date());
   const ultCost = def.ult ? ultCostFor(heroId, awakening) : 0;
   const rarityColor = RARITY_COLOR[def.rarity];
   // A aba Evoluir acende quando dá para subir de nível ou ascender agora.
@@ -513,7 +512,7 @@ export function HeroDetail() {
                 (owned ? (
                   <Growth heroId={heroId} owned={owned} shield={stats.shield} />
                 ) : (
-                  <Locked inBanner={inBanner} />
+                  <Locked where={where} />
                 ))}
               {tab === "awaken" && (
                 <Awakenings heroId={heroId} awakening={awakening} />
@@ -527,14 +526,23 @@ export function HeroDetail() {
 }
 
 /** Ainda não despertado: o caminho para tê-lo. */
-function Locked({ inBanner }: { inBanner: boolean }) {
+/** Onde o herói sai: todos os banners (★3), o destaque de agora ou quando o banner dele volta. */
+function whereToFind(heroId: HeroId, now: Date): string {
+  const banner = bannerOf(heroId);
+  if (!banner) return ": ela sai em qualquer banner.";
+  const w = nextWindowOf(banner.id, now);
+  if (w.start <= now) return `: ela está no banner em destaque agora, ${banner.name}.`;
+  return `: ela sai no banner ${banner.name}, que volta ao destaque em ${shortDate(w.start)}.`;
+}
+
+function Locked({ where }: { where: string }) {
   const go = useNav((s) => s.go);
   return (
     <div className="well rounded-[18px] p-4 text-center">
       <Telescope size={22} className="mx-auto text-gold" />
       <p className="mt-2 text-sm text-dim">
         Esta constelação ainda dorme. Desperte-a no Observatório
-        {inBanner ? ": ela está no banner atual, com chance aumentada." : "."}
+        {where}
       </p>
       <Button
         variant="gold"

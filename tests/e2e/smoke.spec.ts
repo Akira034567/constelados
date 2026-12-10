@@ -16,6 +16,11 @@ async function skipIntro(page: Page) {
 
 async function summonTen(page: Page) {
   await page.getByRole("button", { name: /Observatório/ }).first().click();
+  // Conta nova abre na Estreia: escolhe o banner antes de invocar.
+  await page.getByRole("button", { name: "Escolher a Estreia" }).click();
+  await page.getByRole("button", { name: "O Primeiro Trabalho: Leão" }).click();
+  await page.getByRole("button", { name: "Estrear com Leão" }).click();
+  await expect(page.getByText(/Sua Estreia · restam 50/)).toBeVisible();
   await page.getByRole("button", { name: /Invocar 10/ }).click();
   await expect(page.getByText("Arraste para cima")).toBeVisible();
   const vp = page.viewportSize()!;
@@ -23,8 +28,8 @@ async function summonTen(page: Page) {
   await expect(page.getByRole("button", { name: "Pular" })).toBeVisible();
   await page.getByRole("button", { name: "Pular" }).click();
   await expect(page.getByText("Resultado")).toBeVisible();
-  // A garantia de ★5+ a cada 10 aparece no resumo.
-  await expect(page.getByLabel(/5 estrelas|6 estrelas/).first()).toBeVisible();
+  // A garantia de ★4+ a cada 10 aparece no resumo.
+  await expect(page.getByLabel(/[456] estrelas/).first()).toBeVisible();
   await page.getByRole("button", { name: "Concluir" }).click();
 }
 

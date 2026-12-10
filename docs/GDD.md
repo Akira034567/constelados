@@ -277,30 +277,51 @@ B33…) fica no topo.
 | Buraco Negro | puxa em cruz (até 3 casas) e fere quem terminar colado |
 | **Eclipse** (chefe) | 2×2, não pode ser deslocado. Alterna *Umbra* (raio de duas colunas para baixo) e *Corona* (anel ao redor). Com metade do HP entra na fase 2: invoca 2 Fragmentos e ganha +1 de ataque. |
 
-### Próximos banners
-
-- **Cruzeiro do Sul** (★6, Austral): cancela todas as intenções inimigas por 1 turno.
-- **Zodíaco:** os outros 11 signos, todos ★6, a começar por Leão, Gêmeos e Sagitário.
-- **Dragão** (★6, Boreal): uma serpente de 3 casas.
-- O resto do elenco de 100 está em [ELENCO.md](ELENCO.md).
-
 ## Observatório (gacha)
 
-| Raridade | Taxa base |
-|---|---|
-| ★6 | 1% |
-| ★5 | 6% |
-| ★4 | 23% |
-| ★3 | 70% |
+| Raridade | Taxa base | Na Estreia |
+|---|---|---|
+| ★6 | 1% | 2% |
+| ★5 | 6% | 12% |
+| ★4 | 23% | 23% |
+| ★3 | 70% | 63% |
 
-- **Soft pity ★6:** a partir da 50ª puxada sem ★6, +6% por puxada. Hard pity na 70ª.
-- **Garantia ★5+:** em quaisquer 10 puxadas seguidas aparece ao menos um ★5 ou melhor.
-- **Banner:**
-  - ★6 em destaque no 50/50; quem perde tem o próximo garantido;
-  - os ★5 em destaque ficam com metade das saídas ★5.
-- **Banner atual (O Cinturão do Caçador):** Órion em destaque e Cassiopeia com taxa aumentada.
-  Quem perde o 50/50 leva o Escorpião, o rival do Órion.
-- **Faísca (spark):** 150 puxadas no mesmo banner permitem escolher o ★6 em destaque.
+- **Soft pity ★6:** a partir da 50ª puxada sem ★6, +3% por puxada. Hard pity na 70ª. A taxa real
+  de ★6 fica em ~2,3% (um a cada ~43 puxadas).
+- **Garantia ★4+:** em quaisquer 10 puxadas seguidas aparece ao menos um ★4 ou melhor.
+- **Pity único:** o contador vale para todos os banners. Quem fez 40 puxadas num banner que saiu do
+  destaque precisa de no máximo mais 30 no seguinte.
+- **Banners:** um para cada ★6 (15 no total). Cada ★5 e cada ★4 mora em exatamente um banner,
+  escolhido pelo céu ou pelo mito; as 10 Estrelas Anãs (★3) saem em todos. Cada banner tem um ★6
+  só, então todo ★6 que sai é o dele (não há 50/50). A lista fica em `src/game/data/banners.ts`.
+
+| Ordem | ★6 | Banner | ★5 | ★4 |
+|---|---|---|---|---|
+| 1 | Órion | O Cinturão do Caçador | Cão Maior | Erídano, Fornalha, Buril, Retículo |
+| 2 | Cruzeiro do Sul | Os Ponteiros do Sul | Centauro, Ema | Saco de Carvão, Camaleão, Nuvens de Magalhães |
+| 3 | Leão | O Primeiro Trabalho | Hércules | Leão Menor, Cérbero, Coroa Boreal, Sextante |
+| 4 | Gêmeos | Os Cavaleiros Gêmeos | Pégaso | Cocheiro, Cavalo Menor, Unicórnio, Cão Menor |
+| 5 | Sagitário | O Centro da Galáxia | Águia | Coroa Austral, Telescópio, Índio, Microscópio |
+| 6 | Áries | A Busca do Velocino | Argo Navis | Popa, Quilha, Vela, Bússola |
+| 7 | Virgem | A Colheita da Primavera | Boieiro, Ursa Maior | Cães de Caça, Quadrante Mural, Cabeleira de Berenice |
+| 8 | Escorpião | O Coração de Antares | Ofiúco | Serpente, Altar, Lobo, Hidra Macho |
+| 9 | Dragão | O Polo Antigo | Ursa Menor, Cassiopeia | Cisne, Lira, Lagarto |
+| 10 | Touro | As Sete Irmãs | Plêiades, Homem Velho | Veado, Anta do Norte, Girafa |
+| 11 | Câncer | O Dorso da Hidra | Hidra | Coruja, Gato, Máquina Pneumática, Relógio |
+| 12 | Libra | A Régua do Céu | Cefeu | Esquadro, Compasso, Triângulo Austral, Oitante |
+| 13 | Aquário | As Águas do Céu | Baleia | Peixe Austral, Escultor, Golfinho, Grou |
+| 14 | Capricórnio | O Solstício | Fênix | Tucano, Pavão, Ave-do-Paraíso, Pintor |
+| 15 | Peixes | O Resgate de Andrômeda | Andrômeda, Perseu | Dourado, Peixe Voador, Mesa |
+
+- **Rotação:** um banner em destaque a cada 14 dias, na ordem da tabela, igual para todo mundo. O
+  primeiro (Órion) começou na segunda, 7 de dezembro de 2026, à 0h de Brasília. Órion e Escorpião
+  ficam em lados opostos da fila: nunca dividem o céu. O Calendário do Observatório mostra o destaque
+  de agora, quando ele termina e as datas dos próximos; tocar num banner mostra quem está nele.
+- **Estreia:** a conta nova escolhe qualquer um dos 15 banners, uma vez só. São 50 puxadas com ★6 e
+  ★5 em dobro, e o ★6 do banner chega até a 50ª. Dá para trocar a escolha enquanto não houver puxada.
+  As puxadas da Estreia contam no pity da rotação. Quando as 50 acabam, ela some do Observatório.
+- **Faísca (spark):** cada puxada no destaque soma 1 de Faísca naquele banner. Com 150, o jogador
+  leva o ★6 dele. A Estreia não soma Faísca.
 - **Custo:** 100 Fragmentos por puxada, 1000 a 10x.
 - **Conta nova:** Lince, Flecha e Corvo, mais 2000 Fragmentos (20 puxadas).
 - **Transparência:** taxas, contador de pity e faísca sempre à vista.
@@ -380,7 +401,7 @@ O conceito é **peças de um tabuleiro astral**.
 | Marco | Conteúdo |
 |---|---|
 | 0 — fatia vertical (este repo) | gacha completo, 8 heróis, 3 inimigos + chefe, expedição (hoje a Carta Celeste), PWA |
-| 1 — profundidade | ~~níveis de herói~~ (feito: nível, Ascensão Estelar, Nebulosas, Carta Celeste com 50 estágios, Elixires, tutorial), Elite, Eventos, Loja de Astrolábios, segundo banner, novos heróis do [elenco de 100](ELENCO.md) |
+| 1 — profundidade | ~~níveis de herói~~ (feito: nível, Ascensão Estelar, Nebulosas, Carta Celeste com 50 estágios, Elixires, tutorial), Elite, Eventos, Loja de Astrolábios, ~~banners~~ (feito: um por ★6, rotação de 14 dias e Estreia), novos heróis do [elenco de 100](ELENCO.md) |
 | 2 — conta na nuvem | Supabase: save na nuvem e puxadas validadas no servidor (Edge Function) |
 | 3 — arte | modelos GLB animados, trilha sonora, dublagem curta |
 | 4 — lojas | empacotar com Capacitor para Android/iOS |

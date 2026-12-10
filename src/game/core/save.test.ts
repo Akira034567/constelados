@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { CURRENT_BANNER } from "../data/banners";
-import { claimSparkHero, grantHero, performPulls, setSquad } from "./collection";
-import { SPARK_COST } from "./gacha";
+import { featuredAt, ROTATION, ROTATION_DAYS, ROTATION_START } from "../data/banners";
+import { chooseStarter, claimSparkHero, grantHero, performPulls, resolveBanner, setSquad, starterLeft } from "./collection";
+import { PULL_COST, SPARK_COST, STARTER_PULLS } from "./gacha";
 import { startStage } from "./campaign";
 import { startNebula } from "./nebula";
-import { createDefaultSave, dropUnplayedBattle, exportCode, importCode, loadSave, sanitizeSave, SAVE_KEY, STARTER_FRAGMENTS, writeSave, type SaveStorage } from "./save";
+import { createDefaultSave, dropUnplayedBattle, exportCode, importCode, loadSave, sanitizeSave, SAVE_KEY, SAVE_VERSION, STARTER_FRAGMENTS, writeSave, type SaveStorage } from "./save";
+
+/** Um instante dentro da n-ésima janela da rotação. */
+const during = (turn: number) => new Date(ROTATION_START + (turn * ROTATION_DAYS + 3) * 86_400_000);
 
 function memoryStorage(initial: Record<string, string> = {}): SaveStorage & { data: Record<string, string> } {
   const data = { ...initial };
@@ -84,7 +87,7 @@ describe("save", () => {
       }),
     });
     const { save } = loadSave(storage);
-    expect(save.saveVersion).toBe(2);
+    expect(save.saveVersion).toBe(SAVE_VERSION);
     expect(save.campaign.cleared).toBe(20);
     expect(save.campaign.stars).toHaveLength(20);
     expect(save.progress).toEqual({ nebulaCleared: 3 });
@@ -163,19 +166,25 @@ describe("coleção", () => {
     expect(save.dust).toBe(5);
   });
 
-  it("puxar cobra, avança o pity, guarda o RNG e entrega os heróis", () => {
+  it("puxar cobra, avança o pity, guarda o RNG e entrega os heróis do banner em destaque", () => {
     const save = createDefaultSave("puxar");
-    const results = performPulls(save, CURRENT_BANNER, 10);
+    const now = during(2);
+    const { banner, results } = performPulls(save, "featured", 10, now);
+    expect(banner.id).toBe(ROTATION[2]);
     expect(results).toHaveLength(10);
     expect(save.fragments).toBe(STARTER_FRAGMENTS - 1000);
-    expect(save.gacha.pity[CURRENT_BANNER.id]!.total).toBe(10);
-    expect(results.some((r) => r.rarity >= 5)).toBe(true);
-    for (const r of results) expect(save.roster[r.heroId]).toBeDefined();
+    expect(save.gacha.spark[banner.id]).toBe(10);
+    expect(results.some((r) => r.rarity >= 4)).toBe(true);
+    for (const r of results) {
+      expect(save.roster[r.heroId]).toBeDefined();
+      expect(banner.pool[r.rarity]).toContain(r.heroId);
+    }
   });
 
   it("a mesma conta puxa a mesma coisa (semente no save)", () => {
-    const a = performPulls(createDefaultSave("replay"), CURRENT_BANNER, 10);
-    const b = performPulls(createDefaultSave("replay"), CURRENT_BANNER, 10);
+    const now = during(0);
+    const a = performPulls(createDefaultSave("replay"), "featured", 10, now);
+    const b = performPulls(createDefaultSave("replay"), "featured", 10, now);
     expect(a).toEqual(b);
   });
 
@@ -183,16 +192,30 @@ describe("coleção", () => {
     const save = createDefaultSave("pobre");
     save.fragments = 50;
     const before = structuredClone(save);
-    expect(() => performPulls(save, CURRENT_BANNER, 1)).toThrow();
+    expect(() => performPulls(save, "featured", 1)).toThrow();
     expect(save).toEqual(before);
   });
 
-  it("faísca troca 150 puxadas pelo destaque", () => {
+  it("o pity passa de um destaque para o seguinte", () => {
+    const save = createDefaultSave("virada");
+    save.fragments = 1e6;
+    save.gacha.pity.since6 = 40;
+    const a = performPulls(save, "featured", 1, during(0)).results[0]!;
+    const b = performPulls(save, "featured", 1, during(1)).results[0]!;
+    // O contador segue de um banner para o outro; só um ★6 zera.
+    expect(save.gacha.pity.since6).toBe(b.rarity === 6 ? 0 : a.rarity === 6 ? 1 : 42);
+  });
+
+  it("faísca troca 150 puxadas no banner em destaque pelo ★6 dele", () => {
     const save = createDefaultSave("faisca");
-    save.gacha.pity[CURRENT_BANNER.id]!.spark = SPARK_COST + 3;
-    expect(claimSparkHero(save, CURRENT_BANNER, "orion").kind).toBe("new");
-    expect(save.gacha.pity[CURRENT_BANNER.id]!.spark).toBe(3);
-    expect(() => claimSparkHero(save, CURRENT_BANNER, "lince")).toThrow();
+    const now = during(0);
+    const { banner } = featuredAt(now);
+    save.gacha.spark[banner.id] = SPARK_COST + 3;
+    expect(claimSparkHero(save, now).kind).toBe("new");
+    expect(save.roster[banner.hero6]).toBeDefined();
+    expect(save.gacha.spark[banner.id]).toBe(3);
+    // A Faísca de um banner não vale no seguinte.
+    expect(() => claimSparkHero(save, during(1))).toThrow();
   });
 
   it("formação: 4 vagas, só heróis possuídos, sem repetir; vaga inválida fica vazia", () => {
@@ -207,5 +230,95 @@ describe("coleção", () => {
     const save = createDefaultSave("vagas");
     setSquad(save, [null, null, "lince", "flecha"]);
     expect(save.squad).toEqual([null, null, "lince", "flecha"]);
+  });
+});
+
+describe("Estreia", () => {
+  it("conta nova escolhe qualquer banner e pode trocar até a primeira puxada", () => {
+    const save = createDefaultSave("estreia");
+    expect(save.gacha.starter).toEqual({ bannerId: null, pulls: 0 });
+    expect(resolveBanner(save, "starter")).toBeNull();
+    expect(() => performPulls(save, "starter", 1)).toThrow();
+    chooseStarter(save, "leao");
+    chooseStarter(save, "dragao");
+    expect(resolveBanner(save, "starter")!.banner.id).toBe("dragao");
+    performPulls(save, "starter", 1);
+    expect(() => chooseStarter(save, "leao")).toThrow();
+    expect(() => chooseStarter(createDefaultSave("x"), "quimera")).toThrow();
+  });
+
+  it("o ★6 escolhido vem até a 50ª puxada, e a Estreia fecha nas 50", () => {
+    for (const seed of ["a", "b", "c", "d", "e", "f"]) {
+      const save = createDefaultSave(`estreia-${seed}`);
+      save.fragments = STARTER_PULLS * PULL_COST;
+      chooseStarter(save, "virgem");
+      const got: string[] = [];
+      for (let i = 0; i < STARTER_PULLS / 10; i++) got.push(...performPulls(save, "starter", 10).results.map((r) => r.heroId));
+      expect(got).toContain("virgem");
+      expect(starterLeft(save)).toBe(0);
+      expect(resolveBanner(save, "starter")).toBeNull();
+      expect(save.fragments).toBe(0);
+      // A Estreia não acumula Faísca.
+      expect(save.gacha.spark).toEqual({});
+    }
+  });
+
+  it("não deixa passar das 50 nem numa 10×", () => {
+    const save = createDefaultSave("teto");
+    save.fragments = 1e6;
+    chooseStarter(save, "aries");
+    save.gacha.starter.pulls = STARTER_PULLS - 3;
+    const before = structuredClone(save);
+    expect(() => performPulls(save, "starter", 10)).toThrow();
+    expect(save).toEqual(before);
+    performPulls(save, "starter", 3);
+    expect(starterLeft(save)).toBe(0);
+  });
+
+  it("as puxadas da Estreia contam no pity da rotação", () => {
+    const save = createDefaultSave("ponte");
+    save.fragments = 1e6;
+    chooseStarter(save, "touro");
+    save.gacha.pity.since6 = 0;
+    const { results } = performPulls(save, "starter", 5);
+    const last6 = results.map((r) => r.rarity).lastIndexOf(6);
+    expect(save.gacha.pity.since6).toBe(last6 === -1 ? 5 : 4 - last6);
+  });
+});
+
+describe("save v2 → v3", () => {
+  it("o pity de cada banner vira um só, a Faísca do Órion muda de id e a Estreia fica livre", () => {
+    const storage = memoryStorage({
+      [SAVE_KEY]: JSON.stringify({
+        saveVersion: 2,
+        seed: "v2",
+        roster: { lince: {} },
+        gacha: {
+          rng: [1, 2, 3, 4],
+          pity: {
+            cacador: { since6: 33, since5: 4, guaranteed6: true, spark: 120, total: 300 },
+            sumido: { since6: 61, since5: 0, guaranteed6: false, spark: 5, total: 70 },
+          },
+        },
+      }),
+    });
+    const { save } = loadSave(storage);
+    expect(save.saveVersion).toBe(SAVE_VERSION);
+    expect(save.gacha.rng).toEqual([1, 2, 3, 4]);
+    expect(save.gacha.pity).toEqual({ since6: 61, since4: 0 });
+    // Banner que não existe mais perde a Faísca; o do Órion leva a dele.
+    expect(save.gacha.spark).toEqual({ orion: 120 });
+    expect(save.gacha.starter).toEqual({ bannerId: null, pulls: 0 });
+  });
+
+  it("saneia contadores fora do lugar e Estreia inválida", () => {
+    const save = sanitizeSave({
+      seed: "s",
+      roster: { lince: {} },
+      gacha: { pity: { since6: 500, since4: -3 }, spark: { orion: 9, quimera: 4 }, starter: { bannerId: "quimera", pulls: 99 } },
+    });
+    expect(save.gacha.pity).toEqual({ since6: 69, since4: 0 });
+    expect(save.gacha.spark).toEqual({ orion: 9 });
+    expect(save.gacha.starter).toEqual({ bannerId: null, pulls: STARTER_PULLS });
   });
 });

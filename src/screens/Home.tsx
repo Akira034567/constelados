@@ -8,9 +8,10 @@ import {
 import { motion } from "motion/react";
 import { useState } from "react";
 import { useNav } from "../app/nav";
-import { emptyPity, HARD_PITY } from "../game/core/gacha";
+import { starterOpen } from "../game/core/collection";
+import { pullsToHardPity } from "../game/core/gacha";
 import { squadIds } from "../game/core/save";
-import { CURRENT_BANNER } from "../game/data/banners";
+import { featuredAt } from "../game/data/banners";
 import { FAMILY_BONUS, familyCounts, HEROES, HERO_IDS, type HeroId } from "../game/data/heroes";
 import { currentStage } from "../game/core/campaign";
 import { STAGES } from "../game/data/campaign";
@@ -21,6 +22,7 @@ import { Button, IconButton } from "../ui/Button";
 import { haptic, sfx } from "../ui/feedback";
 import { Portrait } from "../ui/Portrait";
 import { useOngoingLabel } from "../ui/OngoingBattle";
+import { timeLeft, useNow } from "../ui/time";
 import { TopBar } from "../ui/TopBar";
 import { setExpeditionView } from "./Expedition";
 import { SettingsSheet } from "./SettingsSheet";
@@ -31,10 +33,13 @@ export function Home() {
   const [settings, setSettings] = useState(false);
   const ongoing = ongoingBattle(save);
   const ongoingLabel = useOngoingLabel();
-  const pity = save.gacha.pity[CURRENT_BANNER.id] ?? emptyPity();
-  const featured = HEROES[CURRENT_BANNER.featured6[0]!];
+  const now = useNow();
+  const window = featuredAt(now);
+  const banner = window.banner;
+  const featured = HEROES[banner.hero6];
+  const starter = starterOpen(save);
   const families = activeFamilies(squadIds(save.squad));
-  const pityLeft = HARD_PITY - pity.since6;
+  const pityLeft = pullsToHardPity(save.gacha.pity);
 
   // O botão principal diz em que pé está a campanha.
   const next = currentStage(save);
@@ -109,7 +114,7 @@ export function Home() {
             go("observatory");
           }}
           className="glass interactive flex w-full items-center gap-3.5 rounded-[22px] p-2.5 pr-3.5 text-left"
-          aria-label={`Banner ${CURRENT_BANNER.name}: ${featured.name} em destaque`}
+          aria-label={`Banner ${banner.name}: ${featured.name} em destaque`}
         >
           <span className="holo shrink-0 rounded-[16px] p-[1.5px]">
             <Portrait
@@ -119,11 +124,16 @@ export function Home() {
             />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="label block !text-[9.5px] !text-gold">
-              Banner em destaque
+            <span className="label flex items-center gap-1.5 !text-[9.5px] !text-gold">
+              <span className="truncate">Em destaque · {timeLeft(window.end, now)}</span>
+              {starter && (
+                <span className="btn-gold shrink-0 rounded-full px-1.5 py-px text-[8.5px] !tracking-[0.12em]">
+                  Estreia
+                </span>
+              )}
             </span>
             <span className="display block truncate text-[18px] leading-tight">
-              {CURRENT_BANNER.name}
+              {banner.name}
             </span>
             <span className="mt-1 flex items-center gap-2 text-[11.5px] text-dim">
               <span className="holo-text font-bold">{featured.name}</span>

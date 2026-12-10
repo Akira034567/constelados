@@ -1,20 +1,35 @@
-import { ChevronUp, Gem, Info, Sparkles } from "lucide-react";
+import { CalendarDays, ChevronUp, Gem, Info, Repeat, Sparkles, Users } from "lucide-react";
 import { animate, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-import { emptyPity, GUARANTEE_5_EVERY, HARD_PITY, PULL_COST, RATES, SOFT_PITY_START, SPARK_COST } from "../game/core/gacha";
-import type { RevealedPull } from "../game/core/collection";
+import {
+  expectedPullsPer6,
+  GUARANTEE_4_EVERY,
+  HARD_PITY,
+  PULL_COST,
+  pullsToHardPity,
+  SOFT_PITY_START,
+  SOFT_PITY_STEP,
+  SPARK_COST,
+  STANDARD_RULES,
+  STARTER_HARD_PITY,
+  STARTER_PULLS,
+  STARTER_RULES,
+} from "../game/core/gacha";
+import { resolveBanner, starterLeft, type BannerSlot, type RevealedPull } from "../game/core/collection";
 import type { Rarity } from "../game/core/types";
-import { CURRENT_BANNER } from "../game/data/banners";
+import { featuredAt, ROTATION_DAYS, type BannerDef } from "../game/data/banners";
 import { classLabel, DUST_PER_EXTRA, HEROES, MAX_AWAKENING, RARITY_LABEL } from "../game/data/heroes";
-import { claimSpark, useMeta } from "../store/meta";
-import { advanceReveal, closeSummon, launch, phaseTime, revealTimeline, setAim, skipSummon, startSummon, useSummon } from "../store/summon";
+import { chooseStarter, claimSpark, useMeta } from "../store/meta";
+import { advanceReveal, closeSummon, launch, phaseTime, revealTimeline, setAim, setSlot, skipSummon, startSummon, useSummon } from "../store/summon";
 import { bell, midi } from "../ui/audio";
 import { CLASS_ICON, Fragments, RARITY_COLOR, Stars } from "../ui/bits";
 import { Button } from "../ui/Button";
 import { haptic, sfx } from "../ui/feedback";
 import { Portrait } from "../ui/Portrait";
 import { Sheet } from "../ui/Sheet";
+import { timeLeft, useNow } from "../ui/time";
 import { TopBar } from "../ui/TopBar";
+import { BannerSheet, CalendarSheet, StarterSheet } from "./BannerSheets";
 import "./observatory.css";
 
 export function Observatory() {
@@ -40,12 +55,32 @@ function rarityText(rarity: Rarity): { className: string; style?: React.CSSPrope
 
 function BannerView() {
   const fragments = useMeta((s) => s.save.fragments);
-  // O fallback fica fora do seletor: um objeto novo a cada leitura faria o zustand renderizar sem fim.
-  const pity = useMeta((s) => s.save.gacha.pity[CURRENT_BANNER.id]) ?? emptyPity();
+  const pity = useMeta((s) => s.save.gacha.pity);
+  const spark = useMeta((s) => s.save.gacha.spark);
+  const starter = useMeta((s) => s.save.gacha.starter);
+  const open = starter.pulls < STARTER_PULLS;
+  const chosen = useSummon((s) => s.slot);
+  // Acabou a Estreia: volta para o destaque da rotação.
+  const slot = open ? chosen : "featured";
+  useEffect(() => {
+    if (slot !== chosen) setSlot(slot);
+  }, [slot, chosen]);
+  const now = useNow();
+  const save = useMeta((s) => s.save);
+  const target = resolveBanner(save, slot, now);
+  const window = featuredAt(now);
+  const banner = target?.banner ?? null;
+  const rules = slot === "starter" ? STARTER_RULES : STANDARD_RULES;
+  const left = STARTER_PULLS - starter.pulls;
+  const multi = slot === "starter" ? Math.min(10, left) : 10;
+  const sparkHere = slot === "featured" ? (spark[window.banner.id] ?? 0) : 0;
+  const sparkReady = sparkHere >= SPARK_COST;
+  const rising = slot === "featured" && pity.since6 + 1 >= SOFT_PITY_START;
+
   const [rates, setRates] = useState(false);
-  const featured = HEROES[CURRENT_BANNER.featured6[0]!];
-  const sparkReady = pity.spark >= SPARK_COST;
-  const rising = pity.since6 + 1 >= SOFT_PITY_START;
+  const [calendar, setCalendar] = useState(false);
+  const [picker, setPicker] = useState(false);
+  const [info, setInfo] = useState<{ banner: BannerDef; pick: boolean } | null>(null);
 
   const summon = (count: number) => {
     if (!startSummon(count)) return;
@@ -56,78 +91,186 @@ function BannerView() {
     <>
       <TopBar title="Observatório" />
       <div className="px-5 pt-1">
-        <div className="label !text-gold/90">Banner por tempo limitado</div>
-        <h2 className="display mt-1 text-[30px] leading-[1.05] text-star">{CURRENT_BANNER.name}</h2>
-        <p className="mt-1 text-[13px] text-dim">{CURRENT_BANNER.subtitle}</p>
-        <div className="mt-3 flex items-center gap-2.5">
-          <span className="holo rounded-full p-px">
-            <span className="block rounded-full bg-ink-950/90 px-2.5 py-0.5 text-[10px] font-bold tracking-[0.16em] text-star uppercase">Destaque</span>
-          </span>
-          <span className="display holo-text text-[22px] leading-none">{featured.name}</span>
-          <Stars rarity={6} size={10} />
-        </div>
-        <p className="mt-1 text-xs text-dim italic">{featured.title}</p>
+        {open && <SlotSwitch slot={slot} left={left} until={timeLeft(window.end, now)} />}
+        {banner ? (
+          <>
+            <div className="label !text-gold/90">
+              {slot === "starter" ? `Sua Estreia · restam ${left} de ${STARTER_PULLS} puxadas` : `Em destaque · termina em ${timeLeft(window.end, now)}`}
+            </div>
+            <h2 className="display mt-1 text-[30px] leading-[1.05] text-star">{banner.name}</h2>
+            <p className="font-lore mt-1 max-w-[300px] text-[15px] leading-snug text-dim italic">{banner.lore}</p>
+            <div className="mt-3 flex items-center gap-2.5">
+              <span className="holo rounded-full p-px">
+                <span className="block rounded-full bg-ink-950/90 px-2.5 py-0.5 text-[10px] font-bold tracking-[0.16em] text-star uppercase">★6</span>
+              </span>
+              <span className="display holo-text text-[22px] leading-none">{HEROES[banner.hero6].name}</span>
+              <Stars rarity={6} size={10} />
+            </div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button type="button" className="glass interactive inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold text-gold-soft" onClick={() => setInfo({ banner, pick: false })}>
+                <Users size={14} /> Quem está no banner
+              </button>
+              <button type="button" className="glass interactive inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold text-dim" onClick={() => setCalendar(true)}>
+                <CalendarDays size={14} /> Calendário
+              </button>
+              {slot === "starter" && starter.pulls === 0 && (
+                <button type="button" className="glass interactive inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold text-dim" onClick={() => setPicker(true)}>
+                  <Repeat size={14} /> Trocar
+                </button>
+              )}
+            </div>
+          </>
+        ) : (
+          <StarterIntro onChoose={() => setPicker(true)} />
+        )}
       </div>
 
       <div className="flex-1" />
 
-      <div className="space-y-2.5 px-4 pb-3">
-        <div className="glass interactive rounded-[24px] p-4">
-          <div className="grid grid-cols-3 gap-3">
-            <PityStat label="★6 garantido em" value={HARD_PITY - pity.since6} note={pity.guaranteed6 ? `${featured.name} garantido` : rising ? "chance subindo" : undefined} />
-            <PityStat label="★5+ garantido em" value={GUARANTEE_5_EVERY - pity.since5} />
-            <div className="min-w-0">
-              <div className="label !text-[9px] !tracking-[0.14em]">Faísca</div>
-              <div className="mt-0.5 text-[22px] leading-none font-bold tabular-nums">
-                {Math.min(pity.spark, SPARK_COST)}
-                <span className="text-xs font-semibold text-faint">/{SPARK_COST}</span>
-              </div>
-              <div className="mt-2 h-1 overflow-hidden rounded-full bg-star/10">
-                <div className="h-full rounded-full" style={{ width: `${(Math.min(pity.spark, SPARK_COST) / SPARK_COST) * 100}%`, background: "linear-gradient(90deg,#a993ff,#ff9de2)" }} />
-              </div>
+      {banner && (
+        <div className="space-y-2.5 px-4 pb-3">
+          <div className="glass interactive rounded-[24px] p-4">
+            <div className="grid grid-cols-3 gap-3">
+              <PityStat label="★6 garantido em" value={pullsToHardPity(pity, rules)} note={rising ? "chance subindo" : undefined} />
+              <PityStat label="★4+ garantido em" value={GUARANTEE_4_EVERY - pity.since4} />
+              {slot === "featured" ? (
+                <div className="min-w-0">
+                  <div className="label !text-[9px] !tracking-[0.14em]">Faísca</div>
+                  <div className="mt-0.5 text-[22px] leading-none font-bold tabular-nums">
+                    {Math.min(sparkHere, SPARK_COST)}
+                    <span className="text-xs font-semibold text-faint">/{SPARK_COST}</span>
+                  </div>
+                  <div className="mt-2 h-1 overflow-hidden rounded-full bg-star/10">
+                    <div className="h-full rounded-full" style={{ width: `${(Math.min(sparkHere, SPARK_COST) / SPARK_COST) * 100}%`, background: "linear-gradient(90deg,#a993ff,#ff9de2)" }} />
+                  </div>
+                </div>
+              ) : (
+                <PityStat label="Estreia" value={left} note="uma vez só" />
+              )}
             </div>
+            <div className="rule my-3" />
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-dim">
+                Taxa ★6 <strong className="text-star tabular-nums">{pct(rules.rates[6])}</strong> · ★5 <strong className="text-star tabular-nums">{pct(rules.rates[5])}</strong>
+                {slot === "starter" && <span className="ml-1 font-semibold text-gold">em dobro</span>}
+              </span>
+              <button type="button" className="-my-2 inline-flex min-h-10 items-center gap-1 px-1 font-semibold text-gold/90" onClick={() => setRates(true)}>
+                <Info size={14} /> Taxas e regras
+              </button>
+            </div>
+            {sparkReady && (
+              <Button
+                variant="violet"
+                className="mt-3 w-full text-sm"
+                onClick={() => {
+                  claimSpark();
+                  sfx("reveal6");
+                  haptic(6);
+                }}
+              >
+                <Sparkles size={16} /> Levar {HEROES[window.banner.hero6].name} com a Faísca
+              </Button>
+            )}
           </div>
-          <div className="rule my-3" />
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-dim">
-              Taxa ★6 <strong className="text-star tabular-nums">{(RATES[6] * 100).toLocaleString("pt-BR")}%</strong> · ★5{" "}
-              <strong className="text-star tabular-nums">{(RATES[5] * 100).toLocaleString("pt-BR")}%</strong>
-            </span>
-            <button type="button" className="-my-2 inline-flex min-h-10 items-center gap-1 px-1 font-semibold text-gold/90" onClick={() => setRates(true)}>
-              <Info size={14} /> Taxas e regras
-            </button>
-          </div>
-          {sparkReady && (
-            <Button
-              variant="violet"
-              className="mt-3 w-full text-sm"
-              onClick={() => {
-                claimSpark(featured.id);
-                sfx("reveal6");
-                haptic(6);
-              }}
-            >
-              <Sparkles size={16} /> Escolher {featured.name} com a Faísca
-            </Button>
-          )}
-        </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
-          <Button className="h-[60px] flex-col !gap-0.5" disabled={fragments < PULL_COST} onClick={() => summon(1)}>
-            <span className="display text-[17px] leading-none">Invocar 1×</span>
-            <Fragments value={PULL_COST} className="text-xs text-dim" />
-          </Button>
-          <Button variant="gold" className="sheen h-[60px] flex-col !gap-0.5" disabled={fragments < PULL_COST * 10} onClick={() => summon(10)}>
-            <span className="display text-[17px] leading-none">Invocar 10×</span>
-            <span className="inline-flex items-center gap-1 text-xs font-semibold opacity-80">
-              <Gem size={12} /> {(PULL_COST * 10).toLocaleString("pt-BR")} · ★5+ garantido
-            </span>
-          </Button>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button className="h-[60px] flex-col !gap-0.5" disabled={fragments < PULL_COST} onClick={() => summon(1)}>
+              <span className="display text-[17px] leading-none">Invocar 1×</span>
+              <Fragments value={PULL_COST} className="text-xs text-dim" />
+            </Button>
+            <Button variant="gold" className="sheen h-[60px] flex-col !gap-0.5" disabled={multi < 2 || fragments < PULL_COST * multi} onClick={() => summon(multi)}>
+              <span className="display text-[17px] leading-none">Invocar {multi}×</span>
+              <span className="inline-flex items-center gap-1 text-xs font-semibold opacity-80">
+                <Gem size={12} /> {(PULL_COST * multi).toLocaleString("pt-BR")}
+                {multi === 10 && " · ★4+ garantido"}
+              </span>
+            </Button>
+          </div>
+          {fragments < PULL_COST && <p className="text-center text-xs text-dim">Fragmentos vêm das vitórias nas expedições.</p>}
         </div>
-        {fragments < PULL_COST && <p className="text-center text-xs text-dim">Fragmentos vêm das vitórias nas expedições.</p>}
-      </div>
-      <RatesSheet open={rates} onClose={() => setRates(false)} />
+      )}
+
+      <RatesSheet open={rates} onClose={() => setRates(false)} slot={slot} />
+      <CalendarSheet open={calendar} onClose={() => setCalendar(false)} onOpen={(b) => setInfo({ banner: b, pick: false })} />
+      <StarterSheet open={picker} onClose={() => setPicker(false)} onOpen={(b) => setInfo({ banner: b, pick: true })} />
+      <BannerSheet
+        banner={info?.banner ?? null}
+        hideWhen={info?.pick}
+        onClose={() => setInfo(null)}
+        action={
+          info?.pick
+            ? {
+                label: `Estrear com ${HEROES[info.banner.hero6].name}`,
+                onClick: (b) => {
+                  chooseStarter(b.id);
+                  setSlot("starter");
+                  setInfo(null);
+                  setPicker(false);
+                  sfx("reveal6");
+                  haptic("select");
+                },
+              }
+            : undefined
+        }
+      />
     </>
+  );
+}
+
+const pct = (rate: number) => `${(rate * 100).toLocaleString("pt-BR")}%`;
+
+/** As duas vagas do Observatório enquanto a Estreia não acabou. */
+function SlotSwitch({ slot, left, until }: { slot: BannerSlot; left: number; until: string }) {
+  const tabs: { id: BannerSlot; label: string; sub: string }[] = [
+    { id: "starter", label: "Estreia", sub: `${left} puxadas` },
+    { id: "featured", label: "Destaque", sub: `troca em ${until}` },
+  ];
+  return (
+    <div className="glass interactive mb-3 grid grid-cols-2 gap-1 rounded-full p-1" role="tablist" aria-label="Banners">
+      {tabs.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          role="tab"
+          aria-selected={slot === t.id}
+          onClick={() => {
+            if (slot === t.id) return;
+            haptic("tap");
+            sfx("select");
+            setSlot(t.id);
+          }}
+          className={`flex min-h-10 flex-col items-center justify-center rounded-full px-2 leading-tight transition-colors ${slot === t.id ? "btn-gold" : "text-dim"}`}
+        >
+          <span className="text-[13px] font-bold">{t.label}</span>
+          <span className="text-[10px] font-semibold opacity-75 tabular-nums">{t.sub}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Estreia ainda sem banner: o convite para escolher. */
+function StarterIntro({ onChoose }: { onChoose(): void }) {
+  return (
+    <div className="glass interactive mt-1 rounded-[24px] p-4">
+      <div className="label !text-gold/90">Sua Estreia</div>
+      <h2 className="display mt-1 text-[26px] leading-[1.05] text-star">Escolha a primeira Nova</h2>
+      <ul className="mt-2.5 space-y-1.5 text-[13px] leading-snug text-dim">
+        {[
+          "Qualquer um dos 15 banners, um para cada ★6.",
+          `${STARTER_PULLS} puxadas, uma vez só, com ★6 e ★5 em dobro.`,
+          `O ★6 escolhido chega até a ${STARTER_HARD_PITY}ª puxada.`,
+        ].map((text) => (
+          <li key={text} className="flex gap-2.5">
+            <span className="mt-[7px] size-1 shrink-0 rotate-45 bg-gold/70" />
+            <span>{text}</span>
+          </li>
+        ))}
+      </ul>
+      <Button variant="gold" className="sheen mt-3.5 w-full" onClick={onChoose}>
+        <span className="display text-[17px]">Escolher a Estreia</span>
+      </Button>
+    </div>
   );
 }
 
@@ -144,25 +287,36 @@ function PityStat({ label, value, note }: { label: string; value: number; note?:
   );
 }
 
-function RatesSheet({ open, onClose }: { open: boolean; onClose(): void }) {
+function RatesSheet({ open, onClose, slot }: { open: boolean; onClose(): void; slot: BannerSlot }) {
+  const rules = slot === "starter" ? STARTER_RULES : STANDARD_RULES;
+  const every = Math.round(expectedPullsPer6());
+  const real = (100 / expectedPullsPer6()).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
   return (
-    <Sheet open={open} onClose={onClose} title="Taxas e regras">
+    <Sheet open={open} onClose={onClose} title={slot === "starter" ? "Taxas da Estreia" : "Taxas e regras"}>
       <div className="well overflow-hidden rounded-2xl">
         {([6, 5, 4, 3] as Rarity[]).map((r) => (
           <div key={r} className="flex items-center gap-3 border-b border-star/5 px-3.5 py-2.5 last:border-0">
             <Stars rarity={r} size={11} />
             <span className="flex-1 text-sm text-dim">{RARITY_LABEL[r]}</span>
-            <span className="font-bold tabular-nums">{(RATES[r] * 100).toLocaleString("pt-BR")}%</span>
+            <span className="font-bold tabular-nums">{pct(rules.rates[r])}</span>
           </div>
         ))}
       </div>
       <ul className="mt-4 space-y-2 text-sm leading-snug text-dim">
         {[
-          `A partir da ${SOFT_PITY_START}ª puxada sem ★6, a chance sobe 6 pontos por puxada. Na ${HARD_PITY}ª, é certa.`,
-          "Com o pity, a taxa real de ★6 fica em torno de 2,4% (um a cada ~42 puxadas).",
-          `Em quaisquer ${GUARANTEE_5_EVERY} puxadas seguidas sai ao menos um ★5 ou melhor.`,
-          "★6 em destaque no 50/50: perdeu, o próximo ★6 é o destaque. Metade dos ★5 sai entre os destaques.",
-          `Cada puxada soma 1 de Faísca. Com ${SPARK_COST}, você escolhe o destaque.`,
+          ...(slot === "starter"
+            ? [
+                `Estreia: ${STARTER_PULLS} puxadas, uma vez só, com ★6 e ★5 em dobro. O ★6 do banner chega até a ${STARTER_HARD_PITY}ª.`,
+                "As puxadas da Estreia também contam no pity dos banners em destaque.",
+              ]
+            : [
+                `A partir da ${SOFT_PITY_START}ª puxada sem ★6, a chance sobe ${pct(SOFT_PITY_STEP).replace("%", "")} pontos por puxada. Na ${HARD_PITY}ª, é certa.`,
+                `Com o pity, a taxa real de ★6 fica em torno de ${real}% (um a cada ~${every} puxadas).`,
+              ]),
+          `Em quaisquer ${GUARANTEE_4_EVERY} puxadas seguidas sai ao menos um ★4 ou melhor.`,
+          "Cada banner tem um ★6 só: todo ★6 que sai é o dele. Os ★5 e ★4 são os do banner, e as Estrelas Anãs (★3) saem em todos.",
+          `O pity é um só: as puxadas de um banner contam no seguinte. O destaque troca a cada ${ROTATION_DAYS} dias, igual para todo mundo.`,
+          `Cada puxada no destaque soma 1 de Faísca nele. Com ${SPARK_COST}, você leva o ★6 do banner.`,
           `Duplicatas acendem Despertares (até 6). Depois disso viram Poeira Estelar: ${Object.entries(DUST_PER_EXTRA)
             .map(([r, d]) => `★${r}=${d}`)
             .join(", ")}.`,
@@ -372,9 +526,14 @@ function GrantBadge({ result }: { result: RevealedPull }) {
 
 function SummaryView() {
   const results = useSummon((s) => s.results);
+  const bannerName = useSummon((s) => s.bannerName);
+  const slot = useSummon((s) => s.slot);
   const fragments = useMeta((s) => s.save.fragments);
+  const left = useMeta((s) => starterLeft(s.save));
   const reduced = useMeta((s) => s.save.settings.reducedMotion);
   const count = results.length;
+  // Na Estreia, "de novo" não passa das puxadas que sobraram.
+  const again = slot === "starter" ? Math.min(count, left) : count;
   const fresh = results.filter((r) => r.kind === "new").length;
 
   useEffect(() => {
@@ -393,7 +552,7 @@ function SummaryView() {
 
   return (
     <>
-      <TopBar title="Resultado" kicker={CURRENT_BANNER.name} />
+      <TopBar title="Resultado" kicker={bannerName} />
       <div className="flex min-h-0 flex-1 flex-col justify-center px-4">
         {count > 1 && <RarityTally results={results} />}
         <div className={`grid gap-2 ${count > 1 ? "grid-cols-5" : "mx-auto w-44 grid-cols-1"}`} style={{ perspective: 800 }}>
@@ -404,19 +563,22 @@ function SummaryView() {
         <p className="mt-4 text-center text-xs text-dim">
           {fresh > 0 ? `${fresh} ${fresh === 1 ? "constelação nova despertou" : "constelações novas despertaram"}.` : "Nenhuma constelação nova, mas cada repetida acende um Despertar."}
         </p>
+        {slot === "starter" && left === 0 && <p className="mt-1 text-center text-xs font-semibold text-gold">Sua Estreia terminou. Daqui em diante, vale o banner em destaque.</p>}
       </div>
-      <div className="grid grid-cols-2 gap-2.5 px-4 pb-3">
+      <div className={`grid gap-2.5 px-4 pb-3 ${again > 0 ? "grid-cols-2" : "grid-cols-1"}`}>
         <Button onClick={closeSummon}>Concluir</Button>
-        <Button
-          variant="gold"
-          disabled={fragments < PULL_COST * count}
-          onClick={() => {
-            closeSummon();
-            startSummon(count);
-          }}
-        >
-          <span className="display">De novo {count}×</span>
-        </Button>
+        {again > 0 && (
+          <Button
+            variant="gold"
+            disabled={fragments < PULL_COST * again}
+            onClick={() => {
+              closeSummon();
+              startSummon(again);
+            }}
+          >
+            <span className="display">De novo {again}×</span>
+          </Button>
+        )}
       </div>
     </>
   );

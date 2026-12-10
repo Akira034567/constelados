@@ -1,14 +1,14 @@
-import { CURRENT_BANNER } from "../data/banners";
+import { bannerById } from "../data/banners";
 import { HEROES, HERO_IDS, MAX_AWAKENING, type HeroId } from "../data/heroes";
 import { nebulaById } from "../data/nebulae";
 import { STAGES } from "../data/campaign";
 import { levelCap, MAX_ASCENSION, STARTER_ELIXIRS, xpToNext } from "../data/progression";
 import type { BattleState } from "./battle";
 import type { StageBattle } from "./campaign";
-import { emptyPity, type PityState } from "./gacha";
+import { emptyPity, GUARANTEE_4_EVERY, HARD_PITY, STARTER_PULLS, type PityState } from "./gacha";
 import { randomSeed, seedState, type RngState } from "./rng";
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const SAVE_KEY = "constelados.save";
 export const STARTER_HEROES: HeroId[] = ["lince", "flecha", "corvo"];
 export const STARTER_FRAGMENTS = 2000;
@@ -96,6 +96,16 @@ export interface TutorialFlags {
   level: boolean;
 }
 
+export interface GachaSave {
+  rng: RngState;
+  /** Um contador só, para todos os banners: o que se puxou num conta no seguinte. */
+  pity: PityState;
+  /** Faísca de cada banner da rotação (pelo id do banner). */
+  spark: Record<string, number>;
+  /** Estreia: o banner que a conta escolheu (`null` até escolher) e quantas puxadas já fez nele. */
+  starter: { bannerId: HeroId | null; pulls: number };
+}
+
 export interface SaveData {
   saveVersion: number;
   seed: string;
@@ -107,7 +117,7 @@ export interface SaveData {
   elixirs: number;
   roster: Partial<Record<HeroId, OwnedHero>>;
   squad: Squad;
-  gacha: { rng: RngState; pity: Record<string, PityState> };
+  gacha: GachaSave;
   campaign: CampaignProgress;
   /** Luta de estágio em andamento. */
   stage: StageBattle | null;
@@ -144,7 +154,7 @@ export function createDefaultSave(seed = randomSeed(), now = new Date()): SaveDa
     elixirs: STARTER_ELIXIRS,
     roster,
     squad: padSquad([...STARTER_HEROES]),
-    gacha: { rng: seedState(`${seed}:gacha`), pity: { [CURRENT_BANNER.id]: emptyPity() } },
+    gacha: { rng: seedState(`${seed}:gacha`), pity: emptyPity(), spark: {}, starter: { bannerId: null, pulls: 0 } },
     campaign: { cleared: 0, stars: [] },
     stage: null,
     stageCount: 0,
@@ -204,6 +214,29 @@ const MIGRATIONS: Record<number, (doc: Doc) => Doc> = {
       progress: { nebulaCleared: num(progress.nebulaCleared, 0) },
     };
   },
+
+  /**
+   * v2 → v3: cada banner tinha os próprios contadores; agora o pity é um só e vale para todos.
+   * Fica o mais adiantado. A garantia de ★5 virou de ★4 (o contador recomeça) e o 50/50 acabou.
+   * O banner do Órion trocou de id ("cacador" → "orion") e leva a Faísca junto. Quem já jogava
+   * também ganha a Estreia.
+   */
+  2: (doc) => {
+    const gacha = isRecord(doc.gacha) ? doc.gacha : {};
+    const old = isRecord(gacha.pity) ? gacha.pity : {};
+    let since6 = 0;
+    const spark: Record<string, number> = {};
+    for (const [id, entry] of Object.entries(old)) {
+      if (!isRecord(entry)) continue;
+      since6 = Math.max(since6, num(entry.since6, 0));
+      spark[id === "cacador" ? "orion" : id] = num(entry.spark, 0);
+    }
+    return {
+      ...doc,
+      saveVersion: 3,
+      gacha: { rng: gacha.rng, pity: { since6, since4: 0 }, spark, starter: { bannerId: null, pulls: 0 } },
+    };
+  },
 };
 
 export function migrate(doc: Doc, from: number, to = SAVE_VERSION): Doc {
@@ -253,19 +286,20 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
   const squad = cleanSquad(Array.isArray(doc.squad) ? doc.squad : [], roster);
 
   const gachaDoc = isRecord(doc.gacha) ? doc.gacha : {};
-  const pity: Record<string, PityState> = { ...base.gacha.pity };
-  if (isRecord(gachaDoc.pity)) {
-    for (const [bannerId, entry] of Object.entries(gachaDoc.pity)) {
-      if (!isRecord(entry)) continue;
-      pity[bannerId] = {
-        since6: num(entry.since6, 0),
-        since5: num(entry.since5, 0),
-        guaranteed6: bool(entry.guaranteed6, false),
-        spark: num(entry.spark, 0),
-        total: num(entry.total, 0),
-      };
-    }
+  const pityDoc = isRecord(gachaDoc.pity) ? gachaDoc.pity : {};
+  const pity: PityState = {
+    since6: Math.min(HARD_PITY - 1, num(pityDoc.since6, 0)),
+    since4: Math.min(GUARANTEE_4_EVERY - 1, num(pityDoc.since4, 0)),
+  };
+  const spark: Record<string, number> = {};
+  if (isRecord(gachaDoc.spark)) {
+    for (const [bannerId, value] of Object.entries(gachaDoc.spark)) if (bannerById(bannerId)) spark[bannerId] = num(value, 0);
   }
+  const starterDoc = isRecord(gachaDoc.starter) ? gachaDoc.starter : {};
+  const starter = {
+    bannerId: typeof starterDoc.bannerId === "string" && bannerById(starterDoc.bannerId) ? (starterDoc.bannerId as HeroId) : null,
+    pulls: Math.min(STARTER_PULLS, num(starterDoc.pulls, 0)),
+  };
 
   const settingsDoc = isRecord(doc.settings) ? doc.settings : {};
   const quality = settingsDoc.quality === "low" || settingsDoc.quality === "high" || settingsDoc.quality === "medium" ? settingsDoc.quality : base.settings.quality;
@@ -300,7 +334,7 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
     elixirs: num(doc.elixirs, base.elixirs),
     roster,
     squad: squadIds(squad).length > 0 ? squad : padSquad(Object.keys(roster) as HeroId[]),
-    gacha: { rng: isRngState(gachaDoc.rng) ? gachaDoc.rng : base.gacha.rng, pity },
+    gacha: { rng: isRngState(gachaDoc.rng) ? gachaDoc.rng : base.gacha.rng, pity, spark, starter },
     campaign: { cleared, stars },
     stage,
     stageCount: num(doc.stageCount, 0),

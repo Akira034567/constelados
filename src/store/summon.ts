@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { RevealedPull } from "../game/core/collection";
+import { starterOpen, type BannerSlot, type RevealedPull } from "../game/core/collection";
 import type { Rarity } from "../game/core/types";
 import { CONSTELLATIONS } from "../game/data/constellations";
 import { HEROES, type HeroId } from "../game/data/heroes";
@@ -26,6 +26,10 @@ export type SummonPhase = "idle" | "aim" | "shoot" | "reveal" | "summary";
 
 interface SummonStore {
   phase: SummonPhase;
+  /** A vaga que o Observatório mostra: o destaque da rotação ou a Estreia. */
+  slot: BannerSlot;
+  /** O banner da última invocação (o resumo mostra o nome). */
+  bannerName: string;
   results: RevealedPull[];
   /** Índices dos resultados que ganham a revelação completa. */
   queue: number[];
@@ -39,6 +43,8 @@ interface SummonStore {
 
 export const useSummon = create<SummonStore>(() => ({
   phase: "idle",
+  slot: starterOpen(useMeta.getState().save) ? "starter" : "featured",
+  bannerName: "",
   results: [],
   queue: [],
   cursor: 0,
@@ -184,8 +190,11 @@ function fakeOutFor(results: RevealedPull[]): boolean {
  */
 export function startSummon(count: number): boolean {
   let results: RevealedPull[];
+  let bannerName: string;
   try {
-    results = pull(count);
+    // A Estreia acabou (ou nunca abriu nesta conta): a vaga volta para o destaque.
+    if (get().slot === "starter" && !starterOpen(useMeta.getState().save)) set({ slot: "featured" });
+    ({ results, banner: { name: bannerName } } = pull(count, get().slot));
   } catch {
     sfx("error");
     haptic("hit");
@@ -199,8 +208,13 @@ export function startSummon(count: number): boolean {
     .filter(({ r }) => count === 1 || r.rarity >= 5 || r.kind === "new")
     .sort((a, b) => a.r.rarity - b.r.rarity)
     .map(({ i }) => i);
-  set({ phase: "aim", results, queue, cursor: 0, aim: 0, phaseStartedAt: performance.now(), fakeOut: fakeOutFor(results) });
+  set({ phase: "aim", results, bannerName, queue, cursor: 0, aim: 0, phaseStartedAt: performance.now(), fakeOut: fakeOutFor(results) });
   return true;
+}
+
+/** Troca a vaga mostrada no Observatório. */
+export function setSlot(slot: BannerSlot): void {
+  set({ slot });
 }
 
 /** Dentes do telescópio: um clique a cada sexto do arrasto. */
@@ -385,7 +399,6 @@ if (import.meta.env.DEV && typeof window !== "undefined") {
         const results: RevealedPull[] = heroIds.map((heroId) => ({
           heroId,
           rarity: HEROES[heroId].rarity,
-          featured: false,
           kind: opts.kind ?? "new",
           awakening: opts.kind === "awaken" ? 2 : 0,
           dust: opts.kind === "dust" ? 40 : 0,

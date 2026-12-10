@@ -2,9 +2,11 @@ import { create } from "zustand";
 import type { BattleState } from "../game/core/battle";
 import { finishStage, startStage as beginStage } from "../game/core/campaign";
 import {
+  chooseStarter as applyStarter,
+  claimSparkHero,
   performPulls,
   setSquad as applySquad,
-  claimSparkHero,
+  type BannerSlot,
   type Grant,
   type RevealedPull,
 } from "../game/core/collection";
@@ -28,7 +30,7 @@ import {
   type Squad,
   type TutorialFlags,
 } from "../game/core/save";
-import { CURRENT_BANNER } from "../game/data/banners";
+import type { BannerDef } from "../game/data/banners";
 import { STAGES } from "../game/data/campaign";
 import type { HeroId } from "../game/data/heroes";
 
@@ -91,20 +93,27 @@ const update = (mutate: (draft: SaveData) => void) =>
 
 // ------------------------------------------------------------------ ações
 
-export function pull(count: number): RevealedPull[] {
-  let results: RevealedPull[] = [];
+/** Puxa no banner da vaga (destaque da rotação ou Estreia) como ele está agora. */
+export function pull(count: number, slot: BannerSlot): { banner: BannerDef; results: RevealedPull[] } {
+  let outcome: { banner: BannerDef; results: RevealedPull[] } | null = null;
   update((save) => {
-    results = performPulls(save, CURRENT_BANNER, count);
+    outcome = performPulls(save, slot, count);
   });
-  return results;
+  return outcome!;
 }
 
-export function claimSpark(heroId: HeroId): Grant {
+/** Troca a Faísca do banner em destaque pelo ★6 dele. */
+export function claimSpark(): Grant {
   let grant: Grant | null = null;
   update((save) => {
-    grant = claimSparkHero(save, CURRENT_BANNER, heroId);
+    grant = claimSparkHero(save);
   });
   return grant!;
+}
+
+/** A conta escolhe a Estreia (ou troca, enquanto não puxou nela). */
+export function chooseStarter(bannerId: HeroId): void {
+  update((save) => applyStarter(save, bannerId));
 }
 
 /** Troca a formação. Vale a partir da próxima luta. */

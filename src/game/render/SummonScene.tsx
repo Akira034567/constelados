@@ -1,8 +1,10 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import { useMeta } from "../../store/meta";
 import { useSummon } from "../../store/summon";
-import { CURRENT_BANNER } from "../data/banners";
+import { useNow } from "../../ui/time";
+import { resolveBanner } from "../core/collection";
 import { useCameraRig, type RigOptions } from "./cameraRig";
 import { Figurine } from "./Figurine";
 import { prewarmHeroes } from "./heroModels";
@@ -73,10 +75,15 @@ function Dais() {
   );
 }
 
+/** O ★6 do banner que o Observatório mostra (nada, enquanto a Estreia não foi escolhida). */
 function Featured() {
+  const slot = useSummon((s) => s.slot);
+  const now = useNow(60_000);
+  const heroId = useMeta((s) => resolveBanner(s.save, slot, now)?.banner.hero6 ?? null);
+  if (!heroId) return null;
   return (
     <group position={[0.55, 0, -0.15]} scale={1.25}>
-      <Figurine heroId={CURRENT_BANNER.featured6[0]!} />
+      <Figurine key={heroId} heroId={heroId} />
     </group>
   );
 }
