@@ -111,6 +111,8 @@ function gap(event: BattleEvent): number {
     case "ult":
     case "supernova":
       return 520;
+    case "collapse":
+      return 380;
     case "awaken":
       return 0;
     case "bossPhase":

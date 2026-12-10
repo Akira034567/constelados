@@ -25,6 +25,7 @@ import { KITS3 } from "./kits3";
 import { KITS4 } from "./kits4";
 import { KITS5 } from "./kits5";
 import { KITS6 } from "./kits6";
+import { AIMED } from "./enemyAi";
 import { canDisplace } from "./status";
 import { adjacentEnemyCells, enemyAt, here, pickDir, shotTargets, type Kit, type SkillLogic } from "./skillkit";
 import type { BattleState, Unit } from "./types";
@@ -53,7 +54,7 @@ function taunt(ctx: Ctx, u: Unit) {
   for (const e of enemies(ctx.s)) {
     if (!isAdjacent(e, u)) continue;
     const intent = ctx.s.intents.find((i) => i.unitId === e.id);
-    if (!intent || (intent.kind !== "strike" && intent.kind !== "beam")) continue;
+    if (!intent || !AIMED.has(intent.kind)) continue;
     intent.dir = dirTo(here(e), here(u)) ?? dirToward(here(e), here(u));
     e.facing = intent.dir;
     ctx.events.push({ t: "taunt", id: e.id, by: u.id });

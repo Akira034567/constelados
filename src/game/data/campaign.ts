@@ -31,12 +31,14 @@ export const CHAPTERS: ChapterDef[] = [
 export const STAGES_PER_CHAPTER = 10;
 
 /** As lutas de cada capítulo, na ordem dos estágios (o último é o chefe). */
+// Os Eclipsados novos entram aos poucos: Cometa, Meteoro e Labareda no I; Pulsar, Asteroide, Anã
+// Branca e Magnetar no II; Espectro e Gigante Vermelha no III; Quasar no IV.
 const ROUTES: string[][] = [
-  ["vanguarda", "emboscada", "sentinelas", "vanguarda", "lentes-gemeas", "emboscada", "horizonte", "gravidade", "pinca", "eclipse"],
-  ["sentinelas", "lentes-gemeas", "horizonte", "pinca", "gravidade", "cerco", "horizonte", "vortice", "cerco", "eclipse"],
-  ["pinca", "gravidade", "cerco", "vortice", "horizonte", "abismo", "cerco", "vortice", "abismo", "eclipse-coroa"],
-  ["cerco", "vortice", "abismo", "pinca", "cerco", "abismo", "vortice", "cerco", "abismo", "eclipse-coroa"],
-  ["abismo", "cerco", "vortice", "abismo", "cerco", "vortice", "abismo", "cerco", "abismo", "eclipse-total"],
+  ["vanguarda", "emboscada", "sentinelas", "cauda", "lentes-gemeas", "chuva", "horizonte", "brasa", "pinca", "eclipse"],
+  ["sentinelas", "cauda", "farol", "cinturao", "gravidade", "escolta", "chuva", "campo", "cerco", "eclipse"],
+  ["farol", "sombras", "cerco", "escolta", "vortice", "berco", "campo", "abismo", "tempestade", "eclipse-coroa"],
+  ["cinturao", "vortice", "farol-abismo", "abismo", "berco", "bombardeio", "sombras", "tempestade", "abismo", "eclipse-penumbra"],
+  ["abismo", "farol-abismo", "tempestade", "berco", "bombardeio", "vortice", "farol-abismo", "cerco", "abismo", "eclipse-total"],
 ];
 
 /** Nível dos inimigos no 1º e no 9º estágio de cada capítulo (o chefe fica um acima do 9º). */

@@ -46,7 +46,9 @@ de cada capítulo é o chefe, e vencê-lo abre o próximo capítulo. A luta em a
 | V | Eclipse Total | Nv 36–45 | HP ×1,45, +2 de ataque |
 
 Dentro do capítulo, o reforço de HP cresce mais 0,6% por estágio. Os encontros também pesam mais:
-nos capítulos altos entram Sentinelas, Pinça, Cerco, Vórtice, Abismo e os Eclipses coroados.
+nos capítulos altos entram Cerco, Vórtice, Abismo, as lutas de cinco Eclipsados novos (Gigantes
+Vermelhas, Tempestade Solar, Bombardeio, Farol do Abismo) e os Eclipses coroados. Os dez Eclipsados
+novos entram aos poucos, do capítulo I ao IV ([INIMIGOS.md](INIMIGOS.md)).
 
 **Estrelas (até 3 por estágio):** vencer; nenhum herói cair; vencer dentro da meta de turnos.
 
@@ -276,6 +278,18 @@ B33…) fica no topo.
 | Lente | laser em linha até a borda; acerta todos no caminho, aliados dele inclusive |
 | Buraco Negro | puxa em cruz (até 3 casas) e fere quem terminar colado |
 | **Eclipse** (chefe) | 2×2, não pode ser deslocado. Alterna *Umbra* (raio de duas colunas para baixo) e *Corona* (anel ao redor). Com metade do HP entra na fase 2: invoca 2 Fragmentos e ganha +1 de ataque. |
+| Cometa | investe em linha até a primeira peça, fere e empurra |
+| Meteoro | cai 2 casas à frente, por cima, e espalha quem estiver colado no impacto |
+| Labareda | queima em leque as 3 casas à frente |
+| Pulsar | dois lasers opostos até a borda |
+| Asteroide | armadura 1; golpe que empurra |
+| Anã Branca | não ataca: dá 2 de escudo aos aliados colados (até 4) |
+| Magnetar | empurra em cruz para longe; as colisões dele doem 1 + o ataque |
+| Gigante Vermelha | golpe vizinho; ao cair, colapsa e fere as 8 casas em volta |
+| Espectro | salta por cima de tudo, até 4 casas, e golpeia |
+| Quasar | não anda; carrega numa rodada e dispara um raio de 3 faixas na outra |
+
+Fichas completas, lutas novas e onde cada um entra: [INIMIGOS.md](INIMIGOS.md).
 
 ## Observatório (gacha)
 

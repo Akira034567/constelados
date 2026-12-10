@@ -1062,6 +1062,7 @@ export function battleSfx(items: { at: number; event: BattleEvent }[]): void {
           cue("ult", when);
           break;
         case "supernova":
+        case "collapse":
           cue("nova", when);
           break;
         case "refund":

@@ -1,6 +1,6 @@
 import { DIRS, type Pos } from "../types";
 import { addShield, applyPoison, aw, damage, heal, moveAlong, proc, push, venomTurns, type Ctx, type Via } from "./effects";
-import { intentCells } from "./enemyAi";
+import { intentCells, threatens } from "./enemyAi";
 import { add, alive, byId, cells, dirToward, enemies, face, heroes, inBounds, isAdjacent, manhattan, opposite, unitAt } from "./grid";
 import { cleanse, fieldsOf, hasFlag, isMarked, isRooted, mark, setFlag, STATUS_TURNS } from "./status";
 import type { BattleState, Unit } from "./types";
@@ -315,7 +315,7 @@ export function moveBonus(s: BattleState, u: Unit): number {
 /** O inimigo vai atacar uma casa ocupada por esta unidade nesta rodada. */
 export function aimsAt(s: BattleState, enemyId: string, u: Unit): boolean {
   const intent = s.intents.find((i) => i.unitId === enemyId);
-  if (!intent || intent.kind === "pull") return false;
+  if (!intent || !threatens(intent.kind)) return false;
   const hit = intentCells(s, intent);
   return hit.some((c) => cells(u).some((p) => p.x === c.x && p.y === c.y));
 }

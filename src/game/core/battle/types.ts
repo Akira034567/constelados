@@ -81,7 +81,34 @@ export interface Unit {
   owner?: string;
 }
 
-export type IntentKind = "strike" | "beam" | "pull" | "umbra" | "corona";
+/**
+ * - `strike`: golpe na casa da frente (Fragmento, Gigante Vermelha, Espectro);
+ * - `beam`: laser até a borda (Lente);
+ * - `pull`: puxa em cruz (Buraco Negro);
+ * - `umbra` e `corona`: os dois ataques do Eclipse;
+ * - `charge`: investe até a primeira peça da linha, fere e empurra (Cometa);
+ * - `lob`: cai a 2 casas, por cima, e espalha os vizinhos do impacto (Meteoro);
+ * - `twin`: dois lasers opostos (Pulsar);
+ * - `shield`: escudo nos aliados colados (Anã Branca);
+ * - `repel`: empurra para longe em cruz (Magnetar);
+ * - `flare`: leque de 3 casas à frente (Labareda);
+ * - `bash`: golpe que empurra (Asteroide);
+ * - `wide`: raio de 3 casas de largura (Quasar).
+ */
+export type IntentKind =
+  | "strike"
+  | "beam"
+  | "pull"
+  | "umbra"
+  | "corona"
+  | "charge"
+  | "lob"
+  | "twin"
+  | "shield"
+  | "repel"
+  | "flare"
+  | "bash"
+  | "wide";
 
 /**
  * Intenção telegrafada. É relativa à unidade (posição + direção): empurrar, girar ou trocar o
@@ -167,6 +194,8 @@ export type BattleEvent =
   /** O inimigo perdeu a intenção deste turno. */
   | { t: "stun"; id: string }
   | { t: "supernova"; id: string; hp: number }
+  /** A Gigante Vermelha caiu e colapsou (o dano vem nos eventos seguintes). */
+  | { t: "collapse"; id: string }
   | { t: "intent"; id: string }
   /** Estado novo ou que saiu (preso, marcado, atordoado...). */
   | { t: "status"; id: string; status: "rooted" | "marked" | "stunned" | "weak" | "cleanse"; turns: number }

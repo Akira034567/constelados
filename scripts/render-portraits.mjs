@@ -19,7 +19,9 @@ mkdirSync(out, { recursive: true });
 // Todo herói com modelo final, na ordem de `STATIC_HEROES`.
 const registry = readFileSync(resolve(root, "src/game/render/staticHeroes.ts"), "utf8");
 const HEROES = [...registry.matchAll(/^\s+([a-z_]+): \{ close:/gm)].map((m) => m[1]);
-const ENEMIES = ["fragmento", "lente", "buraco", "eclipse"];
+// Todo Eclipsado, na ordem de `ENEMY_ORDER`.
+const enemyData = readFileSync(resolve(root, "src/game/data/enemies.ts"), "utf8");
+const ENEMIES = [...enemyData.match(/ENEMY_ORDER: EnemyKind\[\] = \[([^\]]*)\]/)[1].matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
 const only = process.argv.slice(2);
 const pick = (ids) => (only.length ? ids.filter((id) => only.includes(id)) : ids);
 

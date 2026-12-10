@@ -107,10 +107,32 @@ export function damage(ctx: Ctx, target: Unit, amount: number, opts: DamageOptio
     if (twin && twin.hp === 0) ctx.events.push({ t: "death", id: twin.id });
     onDeath(ctx, target, source);
     if (source && source.side === "hero" && target.side === "enemy") onKill(ctx, source, target);
+    if (target.side === "enemy" && target.kind === "gigante") collapse(ctx, target);
   } else if (target.kind === "eclipse" && target.phase === 1 && target.hp <= target.maxHp / 2) {
     enterBossPhase2(ctx, target);
   }
   return dealt;
+}
+
+/**
+ * Colapso (Gigante Vermelha): ao cair, fere as 8 casas em volta com o ataque dela + 1, aliados dela
+ * inclusive. Outra Gigante atingida que caia colapsa também, em cadeia.
+ */
+function collapse(ctx: Ctx, star: Unit): void {
+  const s = ctx.s;
+  ctx.events.push({ t: "collapse", id: star.id });
+  const ring: Pos[] = [];
+  for (let dy = -1; dy <= 1; dy++)
+    for (let dx = -1; dx <= 1; dx++) {
+      const c = { x: star.x + dx, y: star.y + dy };
+      if ((dx || dy) && inBounds(s, c)) ring.push(c);
+    }
+  const hit: Unit[] = [];
+  for (const c of ring) {
+    const other = unitAt(s, c);
+    if (other && other !== star && !hit.includes(other)) hit.push(other);
+  }
+  for (const other of hit) damage(ctx, other, star.atk + 1, { source: star, via: "ranged" });
 }
 
 /**
@@ -390,7 +412,7 @@ export function makeEnemy(s: BattleState, kind: EnemyKind, at: Pos, level = 1): 
     maxHp: stats.hp,
     atk: stats.atk,
     move: def.move,
-    armor: 0,
+    armor: def.armor ?? 0,
     shield: 0,
     mp: 0,
     acted: false,

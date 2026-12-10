@@ -14,6 +14,7 @@ import {
   same,
   skillLogic,
   skillTargets,
+  threatens,
   unitAt,
   type BattleEvent,
   type Unit,
@@ -225,7 +226,8 @@ function Highlights() {
   const queue = intentQueue(state);
 
   for (const info of queue) {
-    if (info.done) continue;
+    // O escudo da Anã Branca não é perigo: não listra casa nenhuma.
+    if (info.done || info.intent.kind === "shield") continue;
     const focus = info.unit.id === focusEnemy || info.current;
     for (const cell of intentCells(state, info.intent)) overlays.push({ cell, tone: focus ? "dangerFocus" : "danger", lift: focus ? 0.003 : 0 });
   }
@@ -456,8 +458,53 @@ function IntentTelegraphs({ queue, focus }: { queue: IntentInfo[]; focus: string
     const d = DIR_VEC[intent.dir];
     const along = new THREE.Vector3(d.x, 0, d.y);
     const id = unit.id;
-    if (intent.kind === "strike") {
+    if (intent.kind === "strike" || intent.kind === "bash" || intent.kind === "flare") {
       parts.push(<Arrow key={id} from={center.clone().addScaledVector(along, 0.34)} to={center.clone().addScaledVector(along, 0.92)} color={THREAT} width={0.08} size={0.24} intensity={intensity} depthTest />);
+    } else if (intent.kind === "charge" || intent.kind === "lob") {
+      // Investida: seta grossa até a peça que vai levar o encontrão. Queda: seta por cima até a casa
+      // do impacto, com pontas para fora mostrando para onde os vizinhos vão.
+      const cells = intentCells(useBattle.getState().state!, intent);
+      const last = cells[cells.length - 1];
+      if (last) {
+        const end = toWorld(last.x, last.y).setY(0.09);
+        parts.push(<Arrow key={id} from={center.clone().addScaledVector(along, 0.34)} to={end.clone().addScaledVector(along, -0.28)} color={THREAT} width={0.08} size={0.24} intensity={intensity} depthTest />);
+        if (intent.kind === "lob") {
+          for (const dir of [0, 1, 2, 3] as Dir[]) {
+            const v = DIR_VEC[dir];
+            const at = end.clone().add(new THREE.Vector3(v.x * 0.62, 0, v.y * 0.62));
+            if (!inBoard({ x: last.x + v.x, y: last.y + v.y })) continue;
+            parts.push(<Tip key={`${id}${dir}`} at={at} angle={Math.atan2(v.x, v.y)} material={overlay(THREAT, intensity, true)} size={0.16} />);
+          }
+        }
+      }
+    } else if (intent.kind === "twin" || intent.kind === "wide") {
+      // Um feixe por braço (Pulsar: para a frente e para trás) ou por faixa (Quasar: três lado a lado).
+      const cells = intentCells(useBattle.getState().state!, intent);
+      const groups = new Map<string, Pos[]>();
+      for (const c of cells) {
+        const g = intent.kind === "twin" ? `${Math.sign(c.x - unit.x)},${Math.sign(c.y - unit.y)}` : String(intent.dir % 2 === 0 ? c.x : c.y);
+        groups.set(g, [...(groups.get(g) ?? []), c]);
+      }
+      for (const [g, lane] of groups) {
+        const first = lane[0]!;
+        const last = lane[lane.length - 1]!;
+        const v = intent.kind === "twin" ? DIR_VEC[dirTo(unit, first) ?? intent.dir] : d;
+        const way = new THREE.Vector3(v.x, 0, v.y);
+        const start = toWorld(first.x, first.y).setY(0.09).addScaledVector(way, -0.14);
+        const end = toWorld(last.x, last.y).setY(0.09).addScaledVector(way, 0.32);
+        parts.push(<Arrow key={`${id}${g}`} from={start} to={end} color={THREAT} width={0.05} size={0.22} intensity={intensity} depthTest />);
+      }
+    } else if (intent.kind === "repel") {
+      // Pontas para fora no fim de cada braço: o contrário da atração.
+      const cells = intentCells(useBattle.getState().state!, intent);
+      for (const dir of [0, 1, 2, 3] as Dir[]) {
+        const v = DIR_VEC[dir];
+        const arm = cells.filter((c) => Math.sign(c.x - unit.x) === v.x && Math.sign(c.y - unit.y) === v.y);
+        const far = arm[arm.length - 1];
+        if (!far) continue;
+        const at = toWorld(far.x, far.y).setY(0.09);
+        parts.push(<Tip key={`${id}${dir}`} at={at} angle={Math.atan2(v.x, v.y)} material={overlay(THREAT, intensity, true)} size={0.24} />);
+      }
     } else if (intent.kind === "beam") {
       const cells = intentCells(useBattle.getState().state!, intent);
       const last = cells[cells.length - 1];
@@ -768,7 +815,7 @@ function IntentBadge({ info, focus }: { info: IntentInfo; focus: boolean }) {
     >
       <span className="grid size-[14px] place-items-center rounded-full bg-white text-[9px] text-[#3a0f1f]">{info.order}</span>
       <Icon size={10} strokeWidth={2.6} className="text-[#ffb3c1]" />
-      {info.intent.kind !== "pull" && info.damage}
+      {threatens(info.intent.kind) && info.damage}
     </span>
   );
 }
@@ -960,7 +1007,7 @@ function FloatingNumbers() {
   );
 }
 
-const FLOATING = new Set<BattleEvent["t"]>(["damage", "heal", "buff", "refund", "awaken", "stun", "supernova", "ult", "status", "immune", "revive", "form"]);
+const FLOATING = new Set<BattleEvent["t"]>(["damage", "heal", "buff", "refund", "awaken", "stun", "supernova", "collapse", "ult", "status", "immune", "revive", "form"]);
 
 const STATUS_FLOAT: Record<Extract<BattleEvent, { t: "status" }>["status"], string> = {
   rooted: "preso",
@@ -986,6 +1033,8 @@ function floatLabel(e: BattleEvent, kind: string): { text: string; color: string
       return { text: "tonto", color: "#c4b5fd" };
     case "supernova":
       return { text: "SUPERNOVA!", color: "#ffb36b", big: true, lift: 0.35 };
+    case "collapse":
+      return { text: "COLAPSO!", color: "#ff7a5c", big: true, lift: 0.35 };
     case "ult":
       return { text: "ULTIMATE", color: "#fff0b8", big: true, lift: 0.5 };
     case "status":

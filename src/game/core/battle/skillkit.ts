@@ -1,6 +1,7 @@
 import { DIRS, type Dir, type Pos } from "../types";
 import { addShield, damage, heal, type Ctx, type Via } from "./effects";
 import { add, alive, cells, dirTo, dirToward, enemies, heroes, inBounds, line, manhattan, neighbors, unitAt } from "./grid";
+import { AIMED } from "./enemyAi";
 import { hasFlag } from "./status";
 import { fieldAt } from "./status";
 import type { BattleState, FxStyle, Unit } from "./types";
@@ -218,13 +219,13 @@ export function hitAdjacent(ctx: Ctx, u: Unit, amount: number, via: Via = "melee
 }
 
 /**
- * Provocação: estes inimigos viram a mira (golpe e laser) para a unidade. Quem não está colado
+ * Provocação: estes inimigos viram a mira (todo ataque com direção, menos a Queda do Meteoro) para a unidade. Quem não está colado
  * golpeia a casa entre os dois.
  */
 export function taunt(ctx: Ctx, u: Unit, who: Unit[]): void {
   for (const e of who) {
     const intent = ctx.s.intents.find((i) => i.unitId === e.id);
-    if (!intent || (intent.kind !== "strike" && intent.kind !== "beam")) continue;
+    if (!intent || !AIMED.has(intent.kind)) continue;
     intent.dir = dirTo(here(e), here(u)) ?? dirToward(here(e), here(u));
     e.facing = intent.dir;
     ctx.events.push({ t: "taunt", id: e.id, by: u.id });

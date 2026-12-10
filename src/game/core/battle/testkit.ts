@@ -50,7 +50,7 @@ export function foe(kind: EnemyKind, x: number, y: number, extra: Partial<Unit> 
     maxHp: def.hp,
     atk: def.atk,
     move: def.move,
-    armor: 0,
+    armor: def.armor ?? 0,
     shield: 0,
     mp: 0,
     acted: false,

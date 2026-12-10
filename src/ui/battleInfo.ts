@@ -1,5 +1,5 @@
-import { ArrowDownToLine, Magnet, Sun, Swords, Zap, type LucideIcon } from "lucide-react";
-import { forecastIntent, intentCells, intentDamage, type BattleState, type Intent, type Unit } from "../game/core/battle";
+import { ArrowDownToLine, ChevronsRight, Columns3, Crosshair, Expand, Flame, Magnet, MoveVertical, Rocket, ShieldPlus, Sun, Swords, Zap, type LucideIcon } from "lucide-react";
+import { DWARF_SHIELD, forecastIntent, intentCells, intentDamage, quasarCharging, threatens, type BattleState, type Intent, type Unit } from "../game/core/battle";
 import type { HeroId } from "../game/data/heroes";
 
 /**
@@ -13,6 +13,14 @@ export const INTENT_ICON: Record<Intent["kind"], LucideIcon> = {
   pull: Magnet,
   umbra: ArrowDownToLine,
   corona: Sun,
+  charge: Rocket,
+  lob: Crosshair,
+  twin: MoveVertical,
+  shield: ShieldPlus,
+  repel: Expand,
+  flare: Flame,
+  bash: ChevronsRight,
+  wide: Columns3,
 };
 
 export const INTENT_LABEL: Record<Intent["kind"], string> = {
@@ -21,13 +29,24 @@ export const INTENT_LABEL: Record<Intent["kind"], string> = {
   pull: "Atração",
   umbra: "Umbra",
   corona: "Corona",
+  charge: "Investida",
+  lob: "Queda",
+  twin: "Feixe duplo",
+  shield: "Escudo",
+  repel: "Repulsão",
+  flare: "Leque",
+  bash: "Encontrão",
+  wide: "Raio largo",
 };
+
+/** Intenções que miram uma direção (a frase mostra a seta). */
+const POINTED = new Set<Intent["kind"]>(["strike", "beam", "charge", "lob", "twin", "flare", "bash", "wide"]);
 
 export const ARROW = ["↑", "→", "↓", "←"] as const;
 
 /** Um estado na peça: o ícone curto da plaquinha e a explicação da ficha. */
 export interface StatusInfo {
-  key: "poison" | "rooted" | "marked" | "stunned" | "weak" | "hidden" | "anchored" | "cord";
+  key: "poison" | "rooted" | "marked" | "stunned" | "weak" | "hidden" | "anchored" | "cord" | "charging";
   icon: string;
   label: string;
   /** Rodadas que faltam, quando o estado conta rodadas. */
@@ -46,6 +65,7 @@ export function unitStatuses(u: Unit): StatusInfo[] {
   if (u.hidden) out.push({ key: "hidden", icon: "◌", label: "Camuflado", desc: "Nenhum inimigo pode mirá-lo nesta rodada." });
   if (u.anchored) out.push({ key: "anchored", icon: "⊥", label: "Fixo", desc: "Não pode ser deslocado até o próximo turno." });
   if (u.cord) out.push({ key: "cord", icon: "∞", label: "Cordão", desc: "Divide dano, cura e escudo com o aliado ligado." });
+  if (u.side === "enemy" && quasarCharging(u)) out.push({ key: "charging", icon: "◔", label: "Carregando", desc: "Não ataca nesta rodada; dispara o Raio Largo na próxima." });
   return out;
 }
 
@@ -67,6 +87,8 @@ export interface IntentInfo {
   heroesHit: Unit[];
   /** Inimigos que o próprio ataque acerta (o laser não poupa ninguém). */
   enemiesHit: Unit[];
+  /** Heróis colados na casa da Queda do Meteoro: vão ser jogados 1 casa para fora. */
+  scattered: Unit[];
   /** Já aconteceu nesta fase inimiga. */
   done: boolean;
   /** É o ataque acontecendo agora. */
@@ -88,8 +110,13 @@ export function intentQueue(state: BattleState): IntentInfo[] {
       unit,
       order: out.length + 1,
       damage: intentDamage(state, unit),
-      heroesHit: intent.kind === "pull" ? [] : living.filter((u) => u.side === "hero" && at(u)),
-      enemiesHit: intent.kind === "beam" ? living.filter((u) => u.side === "enemy" && at(u)) : [],
+      heroesHit: threatens(intent.kind) ? living.filter((u) => u.side === "hero" && at(u)) : [],
+      // Inimigos na área: os que o ataque fere por tabela, ou os aliados que a Anã Branca protege.
+      enemiesHit: threatens(intent.kind) || intent.kind === "shield" ? living.filter((u) => u.side === "enemy" && at(u)) : [],
+      scattered:
+        intent.kind === "lob" && cells[0]
+          ? living.filter((u) => u.side === "hero" && Math.abs(u.x - cells[0]!.x) + Math.abs(u.y - cells[0]!.y) === 1)
+          : [],
       done: enemyPhase && index < state.enemyCursor - 1,
       current: enemyPhase && index === state.enemyCursor - 1,
     });
@@ -104,7 +131,7 @@ export function threatOn(state: BattleState, id: string): number {
   let total = 0;
   for (const intent of state.intents) {
     const attacker = state.units.find((u) => u.id === intent.unitId);
-    if (!attacker || attacker.hp <= 0 || intent.kind === "pull") continue;
+    if (!attacker || attacker.hp <= 0 || !threatens(intent.kind)) continue;
     if (intentCells(state, intent).some((c) => c.x === unit.x && c.y === unit.y)) total += intentDamage(state, attacker);
   }
   return total;
@@ -115,7 +142,7 @@ export function threatAt(state: BattleState, cell: { x: number; y: number }): nu
   let total = 0;
   for (const intent of state.intents) {
     const attacker = state.units.find((u) => u.id === intent.unitId);
-    if (!attacker || attacker.hp <= 0 || intent.kind === "pull") continue;
+    if (!attacker || attacker.hp <= 0 || !threatens(intent.kind)) continue;
     if (intentCells(state, intent).some((c) => c.x === cell.x && c.y === cell.y)) total += intentDamage(state, attacker);
   }
   return total;
@@ -123,12 +150,27 @@ export function threatAt(state: BattleState, cell: { x: number; y: number }): nu
 
 /** Frase do ataque: "Golpe ↓ · 4 de dano no Lince". */
 export function intentSentence(info: IntentInfo, names: (u: Unit) => string): string {
-  const dir = info.intent.kind === "strike" || info.intent.kind === "beam" ? ` ${ARROW[info.intent.dir]}` : "";
-  const label = `${INTENT_LABEL[info.intent.kind]}${dir}`;
-  if (info.intent.kind === "pull") return `${label}: puxa em cruz e fere quem terminar colado`;
+  const kind = info.intent.kind;
+  const dir = POINTED.has(kind) ? ` ${ARROW[info.intent.dir]}` : "";
+  const label = `${INTENT_LABEL[kind]}${dir}`;
+  if (kind === "pull") return `${label}: puxa em cruz e fere quem terminar colado`;
+  if (kind === "repel") return `${label}: empurra em cruz; quem bater leva ${info.damage + 1}`;
+  if (kind === "shield") {
+    const allies = info.enemiesHit.map(names);
+    return allies.length === 0 ? `${label}: nenhum aliado colado` : `${label} · +${DWARF_SHIELD} no ${allies.join(" e no ")}`;
+  }
   const who = info.heroesHit.map(names);
   const target = who.length === 0 ? "sem herói na mira" : `no ${who.join(" e no ")}`;
-  return `${label} · ${info.damage} de dano ${target}`;
+  const scattered = info.scattered.map(names);
+  const extra =
+    kind === "charge" || kind === "bash"
+      ? who.length
+        ? " e empurra"
+        : ""
+      : kind === "lob" && scattered.length
+        ? `; joga o ${scattered.join(" e o ")} para fora`
+        : "";
+  return `${label} · ${info.damage} de dano ${target}${extra}`;
 }
 
 /**

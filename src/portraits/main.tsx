@@ -35,6 +35,8 @@ const [W, H] = SIZE[framing];
 function frameFor(subject: Subject): { y: number; fit: number; yaw: number } {
   if (subject.kind === "enemy") {
     if (subject.id === "eclipse") return { y: 1.05, fit: 2.15, yaw: 0 };
+    // Cauda do Cometa e feixes do Pulsar ficam escondidos de frente: de três quartos.
+    if (subject.id === "cometa" || subject.id === "pulsar") return { y: 0.5, fit: 1.12, yaw: 0.95 };
     return { y: 0.48, fit: 1.12, yaw: 0 };
   }
   const eyeY = heroEyeY(subject.id as HeroId);
@@ -112,7 +114,11 @@ function EnemySubject({ kind, onReady }: { kind: EnemyKind; onReady(): void }) {
   useFrame(() => {
     if (++frames.current === 6) onReady();
   });
-  return <EnemyFigure kind={kind} />;
+  return (
+    <group rotation={[0, frameFor({ kind: "enemy", id: kind }).yaw, 0]}>
+      <EnemyFigure kind={kind} />
+    </group>
+  );
 }
 
 /** Copia o quadro do WebGL reduzindo para o tamanho final (com alfa). */

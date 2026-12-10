@@ -27,7 +27,7 @@ export const NEBULAE: NebulaDef[] = [
     level: 1,
     dust: 6,
     elixirs: 2,
-    encounters: ["vanguarda", "emboscada"],
+    encounters: ["vanguarda", "emboscada", "cauda", "brasa"],
     lore: "Uma lagoa de gás rosado em Sagitário. Até a olho nu ela aparece, como uma mancha de luz.",
   },
   {
@@ -37,7 +37,7 @@ export const NEBULAE: NebulaDef[] = [
     level: 10,
     dust: 10,
     elixirs: 4,
-    encounters: ["vanguarda", "lentes-gemeas", "emboscada"],
+    encounters: ["vanguarda", "lentes-gemeas", "emboscada", "farol"],
     lore: "O que sobrou de uma estrela que explodiu em 1054. No coração, um pulsar ainda gira 30 vezes por segundo.",
   },
   {
@@ -47,7 +47,7 @@ export const NEBULAE: NebulaDef[] = [
     level: 20,
     dust: 16,
     elixirs: 6,
-    encounters: ["lentes-gemeas", "horizonte"],
+    encounters: ["lentes-gemeas", "horizonte", "cinturao", "chuva"],
     lore: "Abriga os Pilares da Criação, colunas de poeira onde estrelas novas estão nascendo agora mesmo.",
   },
   {
@@ -57,7 +57,7 @@ export const NEBULAE: NebulaDef[] = [
     level: 30,
     dust: 24,
     elixirs: 8,
-    encounters: ["horizonte", "gravidade"],
+    encounters: ["horizonte", "gravidade", "sombras", "escolta"],
     lore: "Uma nuvem escura recortada contra o brilho vermelho atrás dela, logo abaixo do cinturão do Órion.",
   },
   {
@@ -67,7 +67,7 @@ export const NEBULAE: NebulaDef[] = [
     level: 40,
     dust: 32,
     elixirs: 10,
-    encounters: ["gravidade", "horizonte", "lentes-gemeas"],
+    encounters: ["gravidade", "horizonte", "lentes-gemeas", "berco"],
     lore: "Quatro vezes maior que a de Órion e só visível do hemisfério sul. Ali mora Eta Carinae, prestes a explodir.",
   },
 ];

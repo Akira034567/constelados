@@ -30,6 +30,7 @@ import {
   canUse,
   heroes,
   skillLogic,
+  threatens,
   type BattleState,
   type SkillSlot,
   type Unit,
@@ -474,7 +475,7 @@ function IntentChip({
         strokeWidth={2.4}
         className={info.current ? "text-white" : "text-danger"}
       />
-      {info.intent.kind !== "pull" && (
+      {threatens(info.intent.kind) && (
         <span className="tabular-nums">{info.damage}</span>
       )}
       {hit.length > 0 ? (
@@ -511,7 +512,15 @@ function IntentChip({
         <span
           className={`pr-1 font-semibold ${info.current ? "text-white/80" : "text-faint"}`}
         >
-          {info.intent.kind === "pull" ? "puxa" : "sem alvo"}
+          {info.intent.kind === "pull"
+            ? "puxa"
+            : info.intent.kind === "repel"
+              ? "empurra"
+              : info.intent.kind === "shield"
+                ? "sem aliado"
+                : info.scattered.length > 0
+                  ? "espalha"
+                  : "sem alvo"}
         </span>
       )}
     </motion.button>
