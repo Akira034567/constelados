@@ -24,6 +24,7 @@ import { DIR_VEC } from "../core/types";
 import { awakeningLabel } from "../data/awakenings";
 import type { EnemyKind } from "../data/enemies";
 import type { HeroId } from "../data/heroes";
+import { twinOf } from "../data/twins";
 import {
   cancelAim,
   dragPointer,
@@ -753,8 +754,8 @@ function UnitPiece({ unit }: { unit: Unit }) {
           <Figurine
             heroId={unit.kind as HeroId}
             detail="board"
-            // Os Gêmeos: o modelo traz os dois irmãos; Castor (cabelo escuro) é o lado −x.
-            half={unit.twin ? (unit.id.endsWith(":polux") ? "right" : "left") : undefined}
+            // Os Gêmeos: cada peça mostra só o seu irmão.
+            twin={twinOf(unit)}
           />
         ) : unit.side === "neutral" ? (
           <StoneBlock />

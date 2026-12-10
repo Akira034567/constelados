@@ -46,15 +46,20 @@ const countTriangles = (doc) =>
     .flatMap((m) => m.listPrimitives())
     .reduce((n, p) => n + (p.getIndices()?.getCount() ?? p.getAttribute("POSITION").getCount()) / 3, 0);
 
-/** Simplifica pesando as normais junto com a forma, e deixa só os vértices usados. */
+/**
+ * Simplifica pesando as normais junto com a forma, e deixa só os vértices usados. Com mais de uma peça
+ * no arquivo (os Gêmeos: um irmão em cada), a meta se divide entre elas pelo tamanho de cada uma.
+ */
 function simplifyWithNormals(doc, triangles, weight) {
+  const total = countTriangles(doc);
   for (const mesh of doc.getRoot().listMeshes()) {
     for (const prim of mesh.listPrimitives()) {
       const indices = new Uint32Array(prim.getIndices().getArray());
       const positions = prim.getAttribute("POSITION").getArray();
       const normals = prim.getAttribute("NORMAL").getArray();
+      const target = Math.round((triangles * indices.length) / 3 / total);
       const [kept] = MeshoptSimplifier.simplifyWithAttributes(
-        indices, positions, 3, normals, 3, [weight, weight, weight], null, triangles * 3, 1, [],
+        indices, positions, 3, normals, 3, [weight, weight, weight], null, target * 3, 1, [],
       );
       const remap = new Int32Array(positions.length / 3).fill(-1);
       let used = 0;

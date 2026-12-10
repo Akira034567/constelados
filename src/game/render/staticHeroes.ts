@@ -1,4 +1,5 @@
 import type { HeroId } from "../data/heroes";
+import type { Twin } from "../data/twins";
 
 /**
  * Heróis com modelo final pronto (feito fora do jogo e reduzido por `scripts/reduce-hero.mjs`):
@@ -127,6 +128,27 @@ export const STATIC_HEROES: Partial<Record<HeroId, StaticHeroModel>> = {
   raposa: { close: "raposa-perto.glb", board: "raposa-tabuleiro.glb", height: 1.95, eyeY: 1.66 },
   taca: { close: "taca-perto.glb", board: "taca-tabuleiro.glb", height: 1.82, eyeY: 1.66 },
   triangulo: { close: "triangulo-perto.glb", board: "triangulo-tabuleiro.glb", height: 1.8, eyeY: 1.66 },
+};
+
+/**
+ * Os Gêmeos: o arquivo traz cada irmão como uma peça própria do modelo, com o nome dele (`castor`,
+ * `polux`), dividindo material e texturas. Na ficha, na Coleção e no Observatório os dois aparecem
+ * juntos, como no arquivo; no tabuleiro cada peça mostra só o seu irmão. No arquivo os dois ficam em V,
+ * cada um girado para fora, então a peça sozinha gira para olhar para a frente, em torno do quadril.
+ */
+export interface TwinModel {
+  /** Ponto do chão sob o quadril do irmão (x, z), no espaço do arquivo. */
+  pivot: [number, number];
+  /** Giro (rad) que o põe de frente. */
+  facing: number;
+}
+
+const deg = (d: number) => (d * Math.PI) / 180;
+
+export const TWIN_MODELS: Record<Twin, TwinModel> = {
+  // Castor olha 45° para a esquerda do par; Pólux, 65° para a direita.
+  castor: { pivot: [-0.23, 0.03], facing: deg(45) },
+  polux: { pivot: [0.39, -0.075], facing: deg(-65) },
 };
 
 /** Qual versão do modelo a cena pede. */

@@ -1,12 +1,13 @@
-import { useFrame, useThree } from "@react-three/fiber";
+import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { Rarity } from "../core/types";
 import { HERO_RECIPES } from "../../art3d/heroes3d";
 import { HEROES, type HeroId } from "../data/heroes";
+import type { Twin } from "../data/twins";
 import { ConstellationHalo } from "./ConstellationHalo";
 import { acquireHero, releaseHero, type HeroInstance } from "./heroModels";
-import { STATIC_HEROES, type HeroDetail } from "./staticHeroes";
+import { STATIC_HEROES, TWIN_MODELS, type HeroDetail } from "./staticHeroes";
 import { GEO, glow } from "./toon";
 
 /** Cor do filete aceso no pedestal, pela raridade. */
@@ -59,66 +60,54 @@ function Forming({ color }: { color: string }) {
   return <mesh ref={ref} geometry={GEO.orb} material={material} position={[0, 0.55, 0]} />;
 }
 
-/** Metade do modelo que fica visível: `left` é o lado −x do modelo, `right` o lado +x. */
-export type FigurineHalf = "left" | "right";
+/** Onde fica um irmão dos Gêmeos sozinho: o deslocamento que leva o quadril dele ao centro e o giro. */
+export interface TwinPlace {
+  offset: THREE.Vector3;
+  facing: number;
+  /** Mostra o outro irmão de novo (o herói montado volta ao conjunto e pode servir ao par depois). */
+  restore(): void;
+}
 
 /**
- * Corta o modelo ao meio (plano no centro dele) e o recentra na casa. Serve aos Gêmeos: o modelo
- * traz os dois irmãos lado a lado, e no tabuleiro cada irmão é uma peça. Troca os materiais por
- * cópias com o plano de corte, para não cortar as outras instâncias que dividem o mesmo arquivo.
+ * Deixa só um irmão dos Gêmeos à vista: esconde a peça do outro no modelo e diz como pôr o modelo para o
+ * quadril do irmão ficar no meio da casa, de frente (veja `TWIN_MODELS`). O deslocamento é no espaço do
+ * herói montado, antes da escala da miniatura.
  */
-function useHalf(instance: HeroInstance | null, half: FigurineHalf | undefined): number {
-  const gl = useThree((s) => s.gl);
-  const plane = useMemo(() => new THREE.Plane(), []);
-  const [shift, setShift] = useState(0);
-  useEffect(() => {
-    if (!instance || !half) return;
-    gl.localClippingEnabled = true;
-    const root = instance.hero.root;
-    root.updateWorldMatrix(true, true);
-    const toRoot = root.matrixWorld.clone().invert();
-    const box = new THREE.Box3();
-    const swapped: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
-    const cut = (m: THREE.Material) => {
-      const c = m.clone();
-      c.clippingPlanes = [plane];
-      c.clipShadows = true;
-      return c;
-    };
-    root.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      mesh.geometry.computeBoundingBox();
-      box.union(mesh.geometry.boundingBox!.clone().applyMatrix4(toRoot.clone().multiply(mesh.matrixWorld)));
-      swapped.push([mesh, mesh.material]);
-      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(cut) : cut(mesh.material);
-    });
-    // O irmão que fica está a um quarto da largura do centro: puxa-o de volta para o meio da casa.
-    const quarter = (box.max.x - box.min.x) / 4;
-    setShift((half === "left" ? quarter : -quarter) * SCALE);
-    return () => {
-      for (const [mesh, original] of swapped) {
-        const current = mesh.material;
-        for (const m of Array.isArray(current) ? current : [current]) m.dispose();
-        mesh.material = original;
-      }
-      setShift(0);
-    };
-  }, [instance, half, gl, plane]);
-  useFrame(() => {
-    if (!instance || !half) return;
-    // O plano é do mundo: acompanha a peça que anda e gira.
-    const root = instance.hero.root;
-    const normal = new THREE.Vector3(half === "left" ? -1 : 1, 0, 0).transformDirection(root.matrixWorld);
-    plane.setFromNormalAndCoplanarPoint(normal, new THREE.Vector3().setFromMatrixPosition(root.matrixWorld));
+export function isolateTwin(root: THREE.Object3D, twin: Twin): TwinPlace {
+  const hidden: THREE.Object3D[] = [];
+  root.traverse((o) => {
+    if (o.name in TWIN_MODELS && o.name !== twin && o.visible) {
+      o.visible = false;
+      hidden.push(o);
+    }
   });
-  return shift;
+  // O arquivo entra escalado e assentado no chão (`buildStatic`): o pivô vai junto.
+  const body = root.children[0]!;
+  body.updateMatrix();
+  const { pivot, facing } = TWIN_MODELS[twin];
+  const at = new THREE.Vector3(pivot[0], 0, pivot[1]).applyMatrix4(body.matrix);
+  return {
+    offset: new THREE.Vector3(-at.x, 0, -at.z),
+    facing,
+    restore: () => {
+      for (const o of hidden) o.visible = true;
+    },
+  };
 }
 
 /** O herói 3D, emprestado do conjunto de heróis montados enquanto está na cena. */
-function HeroBody({ heroId, detail, half }: { heroId: HeroId; detail: HeroDetail; half?: FigurineHalf }) {
+function HeroBody({ heroId, detail, twin }: { heroId: HeroId; detail: HeroDetail; twin?: Twin }) {
   const [instance, setInstance] = useState<HeroInstance | null>(null);
-  const shift = useHalf(instance, half);
+  const [place, setPlace] = useState<TwinPlace | null>(null);
+  useEffect(() => {
+    if (!instance || !twin) return;
+    const got = isolateTwin(instance.hero.root, twin);
+    setPlace(got);
+    return () => {
+      got.restore();
+      setPlace(null);
+    };
+  }, [instance, twin]);
   useEffect(() => {
     let alive = true;
     let held: HeroInstance | null = null;
@@ -143,10 +132,14 @@ function HeroBody({ heroId, detail, half }: { heroId: HeroId; detail: HeroDetail
     instance.hero.update(clock.elapsedTime, "pose");
   });
 
-  if (!instance) return <Forming color={HEROES[heroId].palette.accent} />;
+  // Um irmão só: até saber onde ele fica, nada de mostrar o par inteiro por um quadro.
+  if (!instance || (twin && !place)) return <Forming color={HEROES[heroId].palette.accent} />;
+  if (!place) return <primitive object={instance.hero.root} dispose={null} scale={SCALE} />;
   return (
-    <group position={[shift, 0, 0]}>
-      <primitive object={instance.hero.root} dispose={null} scale={SCALE} />
+    <group rotation={[0, place.facing, 0]}>
+      <group position={[place.offset.x * SCALE, 0, place.offset.z * SCALE]}>
+        <primitive object={instance.hero.root} dispose={null} scale={SCALE} />
+      </group>
     </group>
   );
 }
@@ -158,18 +151,18 @@ interface FigurineProps {
   pedestal?: boolean;
   /** `board` onde a peça aparece pequena (tabuleiro, início): a versão leve do modelo. */
   detail?: HeroDetail;
-  /** Só uma metade do modelo (os Gêmeos no tabuleiro: um irmão por peça). */
-  half?: FigurineHalf;
+  /** Só um dos irmãos (os Gêmeos no tabuleiro: um irmão por peça). */
+  twin?: Twin;
 }
 
 /** Miniatura do herói: o herói 3D de pé no pedestal da cor da raridade. */
-export function Figurine({ heroId, halo = false, pedestal = true, detail = "close", half }: FigurineProps) {
+export function Figurine({ heroId, halo = false, pedestal = true, detail = "close", twin }: FigurineProps) {
   const def = HEROES[heroId];
   return (
     <group>
       {pedestal && <Pedestal rarity={def.rarity} />}
       <group position={[0, pedestal ? PEDESTAL_TOP : 0, 0]}>
-        <HeroBody heroId={heroId} detail={detail} half={half} />
+        <HeroBody heroId={heroId} detail={detail} twin={twin} />
       </group>
       {halo && <ConstellationHalo constellationId={heroId} size={1.5} position={[0, 1.05, -0.55]} />}
     </group>

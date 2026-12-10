@@ -7,7 +7,8 @@ import type { EnemyKind } from "../game/data/enemies";
 import type { HeroId } from "../game/data/heroes";
 import { EnemyFigure } from "../game/render/EnemyFigure";
 import { ENEMY_MODELS, loadEnemyModel } from "../game/render/enemyModels";
-import { heroEyeY } from "../game/render/Figurine";
+import type { Twin } from "../game/data/twins";
+import { heroEyeY, isolateTwin } from "../game/render/Figurine";
 import { acquireHero, type HeroInstance } from "../game/render/heroModels";
 
 /**
@@ -24,6 +25,8 @@ type Framing = "bust" | "full" | "enemy";
 export interface Subject {
   kind: "hero" | "enemy";
   id: string;
+  /** Um irmão só dos Gêmeos (o busto de cada peça da batalha). */
+  twin?: Twin;
 }
 
 const params = new URLSearchParams(location.search);
@@ -66,7 +69,8 @@ function findHead(root: THREE.Object3D, eyeY: number): THREE.Vector3 {
   const zs: number[] = [];
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh) return;
+    // O irmão escondido dos Gêmeos não conta.
+    if (!mesh.isMesh || !mesh.visible) return;
     local.multiplyMatrices(toRoot, mesh.matrixWorld);
     const pos = mesh.geometry.getAttribute("position");
     for (let i = 0; i < pos.count; i++) {
@@ -200,15 +204,32 @@ function Studio() {
   );
 }
 
-function HeroSubject({ id, head, onHead, onReady }: { id: HeroId; head: THREE.Vector3 | null; onHead(p: THREE.Vector3): void; onReady(): void }) {
+function HeroSubject({ id, twin, head, onHead, onReady }: { id: HeroId; twin?: Twin; head: THREE.Vector3 | null; onHead(p: THREE.Vector3): void; onReady(): void }) {
   const [instance, setInstance] = useState<HeroInstance | null>(null);
+  /** O que vai para a foto: o herói, ou um irmão só dos Gêmeos, centrado e de frente como no tabuleiro. */
+  const [subject, setSubject] = useState<THREE.Object3D | null>(null);
   const { yaw } = frameFor({ kind: "hero", id });
   useEffect(() => {
     let alive = true;
     void acquireHero(id).then((got) => {
       if (!alive) return;
       got.hero.root.rotation.set(0, 0, 0);
-      onHead(findHead(got.hero.root, heroEyeY(id)));
+      let shot: THREE.Object3D = got.hero.root;
+      if (twin) {
+        const place = isolateTwin(got.hero.root, twin);
+        const shift = new THREE.Group();
+        shift.position.copy(place.offset);
+        shift.add(got.hero.root);
+        const turn = new THREE.Group();
+        turn.rotation.y = place.facing;
+        turn.add(shift);
+        shot = new THREE.Group().add(turn);
+      }
+      // O par dos Gêmeos: o busto procura a cabeça de Castor (o rosto da carta), com Pólux ao lado.
+      const solo = id === "gemeos" && !twin ? isolateTwin(got.hero.root, "castor") : null;
+      onHead(findHead(shot, heroEyeY(id)));
+      solo?.restore();
+      setSubject(shot);
       setInstance(got);
     });
     return () => {
@@ -223,10 +244,10 @@ function HeroSubject({ id, head, onHead, onReady }: { id: HeroId; head: THREE.Ve
     instance.hero.update(0.8, "pose");
     if (++frames.current === 4) onReady();
   });
-  if (!instance) return null;
+  if (!instance || !subject) return null;
   return (
     <>
-      <primitive object={instance.hero.root} rotation={[0, yaw, 0]} />
+      <primitive object={subject} rotation={[0, yaw, 0]} />
       {debugHead && head && (
         <mesh position={turned(head, yaw)}>
           <sphereGeometry args={[0.012, 12, 8]} />
@@ -287,7 +308,7 @@ function Shooter({ job, done }: { job: Job; done(): void }) {
     <>
       <Rig subject={subject} head={head} />
       {subject.kind === "hero" ? (
-        <HeroSubject id={subject.id as HeroId} head={head} onHead={setHead} onReady={ready} />
+        <HeroSubject id={subject.id as HeroId} twin={subject.twin} head={head} onHead={setHead} onReady={ready} />
       ) : (
         <EnemySubject kind={subject.id as EnemyKind} onReady={ready} />
       )}
@@ -312,7 +333,7 @@ function App() {
     <div style={{ width: W, height: H }}>
       <Canvas flat dpr={SUPER} gl={{ alpha: true, antialias: true, preserveDrawingBuffer: true }} camera={{ fov: 26 }}>
         <Studio />
-        {job && <Shooter key={`${job.subject.kind}:${job.subject.id}`} job={job} done={() => setJob(null)} />}
+        {job && <Shooter key={`${job.subject.kind}:${job.subject.id}:${job.subject.twin ?? ""}`} job={job} done={() => setJob(null)} />}
       </Canvas>
     </div>
   );

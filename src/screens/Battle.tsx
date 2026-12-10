@@ -38,6 +38,7 @@ import {
 import { ENEMIES, type EnemyKind } from "../game/data/enemies";
 import { classLabel, HEROES, type HeroId } from "../game/data/heroes";
 import { MAX_LEVEL } from "../game/data/progression";
+import { TWIN_NAME, twinOf } from "../game/data/twins";
 import { boardBridge, isOverHud } from "../game/render/boardBridge";
 import {
   beginSkill,
@@ -90,9 +91,15 @@ import { Sheet } from "../ui/Sheet";
 import { KIND_COLOR, SkillIcon } from "../ui/SkillIcon";
 import { setCampaignTrack, setExpeditionView } from "./Expedition";
 
+/** Nome da peça; cada irmão dos Gêmeos pelo nome dele. */
+const unitHeroName = (u: Unit) => {
+  const twin = twinOf(u);
+  return twin ? TWIN_NAME[twin] : HEROES[u.kind as HeroId].name;
+};
+
 const heroName = (u: Unit) =>
   u.side === "hero"
-    ? HEROES[u.kind as HeroId].name
+    ? unitHeroName(u)
     : u.side === "neutral"
       ? "Bloco de pedra"
       : ENEMIES[u.kind as EnemyKind].name;
@@ -494,6 +501,7 @@ function IntentChip({
                 <Portrait
                   key={u.id}
                   heroId={u.kind as HeroId}
+                  twin={twinOf(u)}
                   className={`size-6 rounded-full ring-[1.5px] ring-danger ${i > 0 ? "-ml-1.5" : ""}`}
                 />
               ) : u.side === "neutral" ? (
@@ -752,26 +760,28 @@ function EndTurnButton({
 
 function HeroHead({ unit }: { unit: Unit }) {
   const def = HEROES[unit.kind as HeroId];
+  const name = unitHeroName(unit);
   // O nome vem antes de tudo: nomes compridos descem um pouco a letra em vez de virar "Capricór…".
-  const nameSize = def.name.length <= 12 ? "text-[17px]" : def.name.length <= 15 ? "text-[15px]" : "text-[13px]";
+  const nameSize = name.length <= 12 ? "text-[17px]" : name.length <= 15 ? "text-[15px]" : "text-[13px]";
   return (
     <>
       {/* O retrato abre a ficha (o mesmo que a passiva ao lado): sem um botão (i) a mais na linha. */}
       <button
         type="button"
-        aria-label={`Detalhes de ${def.name}`}
+        aria-label={`Detalhes de ${name}`}
         onClick={() => inspect(unit.id)}
         className="shrink-0 rounded-full"
       >
         <Portrait
           heroId={unit.kind as HeroId}
+          twin={twinOf(unit)}
           className="size-8 rounded-full ring-1 ring-white/15"
         />
       </button>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1">
           <span className={`display truncate leading-none ${nameSize}`}>
-            {def.name}
+            {name}
           </span>
           <Stars rarity={def.rarity} size={7} compact className="shrink-0" />
         </div>
@@ -1139,7 +1149,15 @@ function HeroChip({
       <div
         className={`relative size-full overflow-hidden rounded-[14px] ${down ? "opacity-35 grayscale" : acted ? "grayscale-[0.85] brightness-[0.6]" : ""}`}
       >
-        <Portrait heroId={unit.kind as HeroId} className="absolute inset-0" />
+        {unit.kind === "gemeos" ? (
+          // Uma carta para as duas peças: Castor de um lado, Pólux do outro.
+          <div className="absolute inset-0 flex">
+            <Portrait heroId="gemeos" twin="castor" className="h-full w-1/2" />
+            <Portrait heroId="gemeos" twin="polux" className="h-full w-1/2" />
+          </div>
+        ) : (
+          <Portrait heroId={unit.kind as HeroId} className="absolute inset-0" />
+        )}
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink-950 via-ink-950/85 to-transparent px-1.5 pt-3 pb-1">
           <div className="flex items-center gap-1">
             <span className="text-[10px] leading-none font-extrabold text-star tabular-nums">
@@ -1326,6 +1344,7 @@ function InspectSheet({ state }: { state: BattleState }) {
             {hero ? (
               <Portrait
                 heroId={unit.kind as HeroId}
+                twin={twinOf(unit)}
                 className="size-16 shrink-0 rounded-2xl ring-1 ring-white/15"
               />
             ) : block ? (
@@ -1341,11 +1360,11 @@ function InspectSheet({ state }: { state: BattleState }) {
               <div
                 className={`display text-[24px] leading-tight ${enemy ? "text-[#ffb3c1]" : ""}`}
               >
-                {hero?.name ?? enemy?.name ?? "Bloco de pedra"}
+                {hero ? unitHeroName(unit) : (enemy?.name ?? "Bloco de pedra")}
               </div>
               <div className="text-xs text-dim">
                 {block ? "Obra do Escultor" : `Nv ${unit.level ?? 1}`}
-                {hero && ` · ${classLabel(hero)} · ${hero.title}`}
+                {hero && ` · ${classLabel(hero)} · ${twinOf(unit) ? hero.name : hero.title}`}
               </div>
             </div>
           </div>

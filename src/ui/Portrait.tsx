@@ -1,16 +1,19 @@
 import { useState } from "react";
 import type { EnemyKind } from "../game/data/enemies";
 import { HEROES, type HeroId } from "../game/data/heroes";
+import type { Twin } from "../game/data/twins";
 import { RARITY_COLOR } from "./bits";
 import { ConstellationArt } from "./ConstellationArt";
 
 /**
  * Retratos dos heróis 3D, fotografados do próprio modelo (`npm run portraits` gera
- * `public/portraits/`). `bust`: cabeça e ombros; `full`: corpo inteiro.
+ * `public/portraits/`). `bust`: cabeça e ombros; `full`: corpo inteiro. Cada irmão dos Gêmeos também
+ * tem o seu busto (`gemeos-castor-bust.webp`), para as peças da batalha.
  */
 export type PortraitFraming = "bust" | "full";
 
-export const portraitUrl = (heroId: HeroId, framing: PortraitFraming = "bust") => `${import.meta.env.BASE_URL}portraits/${heroId}-${framing}.webp`;
+export const portraitUrl = (heroId: HeroId, framing: PortraitFraming = "bust", twin?: Twin) =>
+  `${import.meta.env.BASE_URL}portraits/${heroId}${twin ? `-${twin}` : ""}-${framing}.webp`;
 export const enemyPortraitUrl = (kind: EnemyKind) => `${import.meta.env.BASE_URL}portraits/enemy-${kind}.webp`;
 
 /** Fundo atrás do retrato: um céu na cor do herói, mais claro em cima, como luz de estúdio. */
@@ -31,6 +34,8 @@ const positioned = (className: string) => (/(^|\s)(absolute|fixed|sticky)(\s|$)/
 interface Props {
   heroId: HeroId;
   framing?: PortraitFraming;
+  /** Um irmão só dos Gêmeos (só no busto). */
+  twin?: Twin;
   /** Não despertado: só a silhueta escura. */
   silhouette?: boolean;
   /** Desenha o fundo de estúdio (desligue quando o pai já pinta o fundo). */
@@ -42,7 +47,7 @@ interface Props {
 }
 
 /** O herói em pessoa (retrato do modelo 3D), com a constelação como reserva se a imagem faltar. */
-export function Portrait({ heroId, framing = "bust", silhouette = false, backdrop = true, constellation = false, className = "", imgClassName = "" }: Props) {
+export function Portrait({ heroId, framing = "bust", twin, silhouette = false, backdrop = true, constellation = false, className = "", imgClassName = "" }: Props) {
   const [failed, setFailed] = useState(false);
   return (
     <div className={`${positioned(className)} overflow-hidden ${className}`} style={backdrop ? { background: silhouette ? "linear-gradient(180deg,#131834,#070a17)" : portraitBackdrop(heroId) } : undefined}>
@@ -51,7 +56,7 @@ export function Portrait({ heroId, framing = "bust", silhouette = false, backdro
       )}
       {!failed && (
         <img
-          src={portraitUrl(heroId, framing)}
+          src={portraitUrl(heroId, framing, twin)}
           alt=""
           draggable={false}
           decoding="async"
