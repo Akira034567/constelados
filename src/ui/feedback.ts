@@ -1,5 +1,6 @@
 import type { Rarity } from "../game/core/types";
 import { useMeta } from "../store/meta";
+import { unlockSynth } from "./audio";
 
 /**
  * Vibração e sons. Os dois respeitam as configurações, e nada aqui lança: no iOS `vibrate` não
@@ -48,6 +49,8 @@ let engine: Promise<typeof import("zzfx")> | null = null;
 
 /** Chamado no primeiro toque: cria o contexto de áudio dentro do gesto, como o iOS pede. */
 export function unlockAudio(): void {
+  // O sintetizador do Observatório (sinos, acordes) nasce no mesmo gesto.
+  unlockSynth();
   engine ??= import("zzfx");
   void engine.then(({ ZZFX }) => {
     ZZFX.volume = 0.35;

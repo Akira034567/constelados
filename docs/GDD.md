@@ -107,6 +107,34 @@ com "sem alvo", e soltar ali não faz nada. As outras (curas, trocas, ultimates 
 alvo válido mais perto do dedo. A prévia desenha o que vai acontecer: rastro da investida, feixe,
 setas de empurrão, colisões em vermelho e o anel do Trono com o sentido do giro.
 
+### Lendo a batalha (HUD)
+
+A tela responde sempre a quatro perguntas: **quem ataca, quando, quanto e onde**.
+
+- **Fila de ataques (topo):** um chip por inimigo, na ordem em que vão atacar: retrato, número da
+  ordem, tipo (golpe, laser, puxão, Umbra), dano e o rosto de quem vai ser atingido ("sem alvo" se
+  o ataque cai no vazio). Na vez do Eclipse, o chip do ataque em curso acende e os já resolvidos
+  apagam com um ✓. Tocar no chip seleciona o inimigo.
+- **No tabuleiro:** as casas que vão ser atingidas ficam listradas; uma seta sai de cada inimigo
+  até o alvo; o selo com o número da ordem fica sobre a vida do inimigo; o herói ameaçado mostra
+  "−N" em vermelho.
+- **Placa de vida:** barra segmentada (um traço a cada 5 de HP), escudo ◆ e veneno ☠ ao lado, e a
+  **carga da ultimate em estrelas** logo abaixo, que vão se acendendo. Todas acesas: pronta.
+  Prévia de dano aparece como um fantasma piscando na barra.
+- **Movimento:** casas azuis mostram até onde o herói anda; o caminho aparece em pontos com "N passos"
+  ou "perigo −N" se o destino estiver na mira de algum inimigo.
+- **Painel de ação (embaixo, altura fixa):** sem seleção, os 3 passos do turno (Mover → Agir →
+  Encerrar) com o passo da vez aceso; com herói, retrato, pegadas de movimento restante e os botões
+  das habilidades com etiquetas curtas ("avança 2", "2 dano", "empurra"); mirando, o que fazer e
+  Cancelar/Confirmar; com inimigo, a frase do ataque ("Golpe ↓ · 2 de dano no Corvo").
+- **Bandeja do esquadrão:** rosto de cada herói com vida, estrelas da ultimate, ponto dourado se
+  ainda pode agir e ✓ se já agiu. O botão Encerrar diz quantos ainda estão prontos e pulsa em ouro
+  quando ninguém falta.
+- **Câmera:** enquadra o tabuleiro no vão entre a fila de cima e o painel de baixo, em qualquer
+  tamanho de tela; em telas baixas o HUD encolhe.
+- **"?":** folha "Como jogar" com os 3 passos, a legenda das cores e as dicas de colisão e
+  intenção relativa.
+
 ### Classes
 
 | Classe | Papel | Traço |
@@ -123,7 +151,8 @@ Duas ou mais da mesma família no esquadrão ativam o bônus:
 
 - **Boreal — Aurora:** os Boreais começam a luta com 2 de escudo.
 - **Austral — Cruzeiro:** os Austrais ganham +1 de ataque.
-- **Zodíaco:** reservada para os próximos banners.
+- **Zodíaco — Eclíptica:** os Zodiacais começam a luta com 1 de carga na ultimate. Os 12 signos
+  formam esta família, e todos são ★6.
 
 ## Raridade: complexidade e quebra de regras
 
@@ -134,6 +163,9 @@ Duas ou mais da mesma família no esquadrão ativam o bônus:
 | ★5 | Supergigante | habilidade + passiva + ultimate que mexe na grade | estrela do time |
 | ★6 | Nova | quebra uma regra do jogo | caça do banner |
 
+- **Elenco completo:** 100 heróis, contando os 8 da fatia vertical. São 15 ★6 (os 12 signos do
+  Zodíaco, Órion, Cruzeiro do Sul e Dragão), 20 ★5, 55 ★4 e 10 ★3. Cada ★6 quebra uma regra
+  diferente do jogo. Lista, kits e regras quebradas em [ELENCO.md](ELENCO.md).
 - **Magnitude:** brilho em astronomia vira custo de esquadrão (★3=1, ★4=2, ★5=3, ★6=4). Alguns
   modos (torre, eventos) terão teto de Magnitude, então os ★3 continuam úteis.
 - **Ultimate:** só ★5 e ★6. A carga sobe +1 por ação usada e +1 por dano recebido.
@@ -203,8 +235,8 @@ Nebulosa durante uma luta da Expedição, nem o contrário.
 | ★3 | **Corvo** | Lâmina | Austral | **Bicada:** golpe adjacente; +2 de dano se o alvo estiver isolado. |
 | ★4 | **Lira** | Curandeira | Boreal | **Acorde:** cura 4 (+1 a cada 10 níveis) a até 3 casas. *Ressonância:* o curado ganha +1 de movimento. |
 | ★4 | **Cisne** | Místico | Boreal | **Asas:** empurra todas as unidades adjacentes e causa 1 de dano aos inimigos. *Corrente de ar:* colisões causadas pelo Cisne doem +1. |
-| ★5 | **Escorpião** | Lâmina | Austral | **Ferrão:** dano + veneno e atravessa o alvo. *Peçonha:* inimigos envenenados causam −1 de dano. **Ult — Bote Final:** salta em qualquer envenenado e executa se ele ficar abaixo de 30%. |
 | ★5 | **Cassiopeia** | Mística | Boreal | **Reflexo:** troca duas unidades de lugar. *Espelho:* inimigos deslocados por ela levam 1 de dano. **Ult — Trono:** gira uma área 3×3 em 90°, inclusive a mira dos inimigos. |
+| ★6 | **Escorpião** | Lâmina | Zodíaco | **Ferrão:** dano + veneno e atravessa o alvo. *Peçonha:* inimigos envenenados causam −1 de dano, e fora do turno ele revida: inimigo colado que o atacar é envenenado na hora (quebra a regra de só agir no próprio turno). **Ult — Bote Final:** salta em qualquer envenenado e executa se ele ficar abaixo de 30%. |
 | ★6 | **Órion** | Arqueiro | Austral | **Lança de Luz:** raio perfurante que só fere inimigos. *Caçada:* o 1º abate do turno devolve a ação (quebra a regra de uma ação). **Ult — Três Marias:** três tiros marcados em quaisquer inimigos. |
 
 ### Eclipsados (inimigos)
@@ -219,7 +251,9 @@ Nebulosa durante uma luta da Expedição, nem o contrário.
 ### Próximos banners
 
 - **Cruzeiro do Sul** (★6, Austral): cancela todas as intenções inimigas por 1 turno.
-- **Zodíaco:** Leão, Gêmeos e Sagitário.
+- **Zodíaco:** os outros 11 signos, todos ★6, a começar por Leão, Gêmeos e Sagitário.
+- **Dragão** (★6, Boreal): uma serpente de 3 casas.
+- O resto do elenco de 100 está em [ELENCO.md](ELENCO.md).
 
 ## Observatório (gacha)
 
@@ -235,6 +269,8 @@ Nebulosa durante uma luta da Expedição, nem o contrário.
 - **Banner:**
   - ★6 em destaque no 50/50; quem perde tem o próximo garantido;
   - os ★5 em destaque ficam com metade das saídas ★5.
+- **Banner atual (O Cinturão do Caçador):** Órion em destaque e Cassiopeia com taxa aumentada.
+  Quem perde o 50/50 leva o Escorpião, o rival do Órion.
 - **Faísca (spark):** 150 puxadas no mesmo banner permitem escolher o ★6 em destaque.
 - **Custo:** 100 Fragmentos por puxada, 1000 a 10x.
 - **Conta nova:** Lince, Flecha e Corvo, mais 2000 Fragmentos (20 puxadas).
@@ -257,8 +293,12 @@ Dá para pular a qualquer momento. Vibração e som escalam com a raridade.
 
 O conceito é **peças de um tabuleiro astral**.
 
-- **Heróis:** miniaturas 3D low-poly com flat shading e toon shader, sobre pedestais hexagonais.
-  O pedestal muda com a raridade: prata, violeta, ouro ou holográfico.
+- **Heróis:** miniaturas 3D sobre pedestais hexagonais de pedra escura, com um filete que acende
+  na cor da raridade: prata, violeta, ouro ou holográfico.
+- **Retratos:** cada herói e inimigo é fotografado do próprio modelo 3D (`npm run portraits`), e
+  esse rosto aparece nas fichas, no HUD da batalha e no gacha.
+- **Interface:** vidro escuro, ouro só no que importa (ação principal, raridade alta), títulos em
+  Marcellus, frases de lore em Cormorant itálico, texto em Outfit.
 - **Constelação real:** um halo de estrelas emissivas atrás de cada miniatura desenha a constelação
   do herói.
 - **Tabuleiro:** uma carta celeste flutuante num céu de nebulosa. Bloom só nas estrelas e nas
@@ -287,7 +327,7 @@ O conceito é **peças de um tabuleiro astral**.
 | Marco | Conteúdo |
 |---|---|
 | 0 — fatia vertical (este repo) | gacha completo, 8 heróis, 3 inimigos + chefe, expedição de 5 camadas, PWA |
-| 1 — profundidade | ~~níveis de herói~~ (feito: nível, Ascensão Estelar, Nebulosas, Céus), Elite, Eventos, Loja de Astrolábios, segundo banner |
+| 1 — profundidade | ~~níveis de herói~~ (feito: nível, Ascensão Estelar, Nebulosas, Céus), Elite, Eventos, Loja de Astrolábios, segundo banner, novos heróis do [elenco de 100](ELENCO.md) |
 | 2 — conta na nuvem | Supabase: save na nuvem e puxadas validadas no servidor (Edge Function) |
 | 3 — arte | modelos GLB animados, trilha sonora, dublagem curta |
 | 4 — lojas | empacotar com Capacitor para Android/iOS |

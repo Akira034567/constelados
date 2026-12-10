@@ -1,0 +1,45 @@
+/* Animações das telas de fora da batalha (mapa da expedição, nebulosas). */
+
+/** Anel que se abre em volta da parada disponível. */
+.map-ping {
+  animation: map-ping 1.8s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+}
+
+@keyframes map-ping {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
+/** O Eclipse respira quando é a próxima parada. */
+.map-pulse {
+  animation: map-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes map-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 6px rgba(246, 217, 140, 0.45));
+  }
+  50% {
+    transform: scale(1.06);
+    filter: drop-shadow(0 0 16px rgba(246, 217, 140, 0.85));
+  }
+}
+
+/** Traço tracejado que anda do lugar atual para as próximas paradas. */
+.map-march {
+  animation: map-march 1.1s linear infinite;
+}
+
+@keyframes map-march {
+  to {
+    stroke-dashoffset: -9;
+  }
+}

@@ -1,5 +1,6 @@
 import { Html } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { Check } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import {
@@ -8,7 +9,6 @@ import {
   dirToward,
   facingOf,
   intentCells,
-  intentDamage,
   key,
   moveOptions,
   same,
@@ -16,7 +16,6 @@ import {
   skillTargets,
   unitAt,
   type BattleEvent,
-  type BattleState,
   type Unit,
 } from "../core/battle";
 import type { Dir, Pos } from "../core/types";
@@ -38,15 +37,18 @@ import {
   useBattle,
   type FxItem,
 } from "../../store/battle";
+import { INTENT_ICON, intentQueue, threatAt, threatOn, type IntentInfo } from "../../ui/battleInfo";
+import { UltStars } from "../../ui/bits";
 import { haptic } from "../../ui/feedback";
+import { BOARD_H, BOARD_MARGIN, BOARD_W, boardTexture, dangerTileTexture, dashedRingTexture, dotTexture, softRingTexture, tileTexture } from "./boardArt";
 import { boardBridge, isOverHud } from "./boardBridge";
 import { EnemyFigure } from "./EnemyFigure";
 import { Figurine } from "./Figurine";
 import { useReducedMotion } from "./quality";
-import { dangerTexture, GEO, glow, toon } from "./toon";
+import { GEO, glow } from "./toon";
 
-const W = 5;
-const H = 6;
+const W = BOARD_W;
+const H = BOARD_H;
 /** Centro da casa no mundo. Unidades 2×2 ficam no centro da pegada. */
 export const toWorld = (x: number, y: number, size = 1) => new THREE.Vector3(x + (size - 1) / 2 - (W - 1) / 2, 0, y + (size - 1) / 2 - (H - 1) / 2);
 const toCell = (p: THREE.Vector3): Pos => ({ x: Math.round(p.x + (W - 1) / 2), y: Math.round(p.z + (H - 1) / 2) });
@@ -59,84 +61,151 @@ const LIFT = 0.95;
 
 // ------------------------------------------------------------------ câmera
 
+const ELEVATION = THREE.MathUtils.degToRad(57);
+const LOOK = new THREE.Vector3(0, 0, 0.3);
+/** Pontos que precisam caber na tela: os cantos da carta e o alto das peças da fileira de trás. */
+const FRAME_POINTS = [
+  new THREE.Vector3(-(W / 2 + BOARD_MARGIN), 0, -(H / 2 + BOARD_MARGIN)),
+  new THREE.Vector3(W / 2 + BOARD_MARGIN, 0, -(H / 2 + BOARD_MARGIN)),
+  new THREE.Vector3(-(W / 2 + BOARD_MARGIN), 0, H / 2 + BOARD_MARGIN),
+  new THREE.Vector3(W / 2 + BOARD_MARGIN, 0, H / 2 + BOARD_MARGIN),
+  new THREE.Vector3(-(W / 2 - 0.5), 1.95, -(H / 2 - 0.5)),
+  new THREE.Vector3(W / 2 - 0.5, 1.95, -(H / 2 - 0.5)),
+];
+
+/**
+ * Enquadra o tabuleiro no vão livre entre a barra de cima e o HUD de baixo (`boardBridge.insets`):
+ * acha a distância em que tudo cabe e desloca o centro da imagem para o meio do vão.
+ */
+function frameBoard(cam: THREE.PerspectiveCamera, width: number, height: number, insets: { top: number; bottom: number }) {
+  cam.fov = 40;
+  cam.clearViewOffset();
+  cam.aspect = width / height;
+  const free = Math.max(120, height - insets.top - insets.bottom);
+  const v = new THREE.Vector3();
+  let distance = 10;
+  let bounds = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+  for (let i = 0; i < 4; i++) {
+    cam.position.set(0, Math.sin(ELEVATION) * distance, Math.cos(ELEVATION) * distance).add(LOOK);
+    cam.lookAt(LOOK);
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+    bounds = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+    for (const p of FRAME_POINTS) {
+      v.copy(p).project(cam);
+      const x = ((v.x + 1) / 2) * width;
+      const y = ((1 - v.y) / 2) * height;
+      bounds.minX = Math.min(bounds.minX, x);
+      bounds.maxX = Math.max(bounds.maxX, x);
+      bounds.minY = Math.min(bounds.minY, y);
+      bounds.maxY = Math.max(bounds.maxY, y);
+    }
+    const scale = Math.max((bounds.maxX - bounds.minX) / (width - 12), (bounds.maxY - bounds.minY) / (free - 8));
+    distance *= scale;
+  }
+  // O centro do que foi projetado vai para o meio do vão livre.
+  const centerY = (bounds.minY + bounds.maxY) / 2;
+  const target = insets.top + free / 2;
+  cam.setViewOffset(width, height, 0, centerY - target, width, height);
+  cam.updateProjectionMatrix();
+  return cam.position.clone();
+}
+
 function BattleCamera() {
   const { camera, size } = useThree();
   const reduced = useReducedMotion();
   const base = useRef(new THREE.Vector3());
-  const target = useMemo(() => new THREE.Vector3(0, 0, 0.75), []);
+  const framed = useRef("");
 
   useEffect(() => {
     const cam = camera as THREE.PerspectiveCamera;
-    cam.fov = 42;
-    const aspect = size.width / size.height;
-    const vTan = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
-    // Cabe a largura do tabuleiro (5 casas + margem) no campo de visão horizontal...
-    const widthFit = 3.25 / (vTan * aspect);
-    // ...e, em tela mais baixa, a profundidade projetada (com as peças) em ~56% da altura, que o
-    // resto é da barra de cima e da bandeja de baixo.
-    const heightFit = 6.8 / (2 * 0.56 * vTan);
-    const distance = Math.max(9, widthFit, heightFit);
-    const elevation = THREE.MathUtils.degToRad(58);
-    base.current.set(0, Math.sin(elevation) * distance, Math.cos(elevation) * distance).add(target);
-    cam.position.copy(base.current);
-    cam.lookAt(target);
-    cam.updateProjectionMatrix();
-  }, [camera, size, target]);
+    return () => {
+      // A câmera é a mesma das outras telas: tira o deslocamento ao sair da batalha.
+      cam.clearViewOffset();
+      cam.updateProjectionMatrix();
+    };
+  }, [camera]);
 
   useFrame(({ clock }) => {
+    const cam = camera as THREE.PerspectiveCamera;
+    const { insets } = boardBridge;
+    const id = `${size.width}x${size.height}:${Math.round(insets.top)}:${Math.round(insets.bottom)}`;
+    if (framed.current !== id) {
+      framed.current = id;
+      base.current.copy(frameBoard(cam, size.width, size.height, insets));
+    }
     const now = performance.now();
     const shake = useBattle
       .getState()
       .fx.filter((f) => f.event.t === "damage" && now >= f.at && now - f.at < 180)
       .reduce((acc, f) => acc + (f.event.t === "damage" ? f.event.amount : 0), 0);
     const t = clock.elapsedTime;
-    const sway = reduced ? 0 : 0.06;
+    const sway = reduced ? 0 : 0.05;
     camera.position.set(
       base.current.x + Math.sin(t * 0.3) * sway + (reduced ? 0 : (Math.random() - 0.5) * Math.min(shake, 6) * 0.012),
       base.current.y + (reduced ? 0 : (Math.random() - 0.5) * Math.min(shake, 6) * 0.012),
       base.current.z,
     );
-    camera.lookAt(target);
+    camera.lookAt(LOOK);
   });
   return null;
 }
 
 // ------------------------------------------------------------------ tabuleiro
 
-function Tiles() {
-  const tiles = [];
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const p = toWorld(x, y);
-      tiles.push(<mesh key={`${x},${y}`} geometry={GEO.tile} material={toon((x + y) % 2 ? "#1b2452" : "#222c62")} position={[p.x, -0.08, p.z]} />);
-    }
-  }
+const SLAB = new THREE.MeshStandardMaterial({ color: "#0b0f24", metalness: 0.55, roughness: 0.42 });
+const SURFACE = new THREE.MeshBasicMaterial({ map: boardTexture, toneMapped: false });
+const UNDERGLOW = (() => {
+  if (typeof document === "undefined") return new THREE.MeshBasicMaterial();
+  const el = document.createElement("canvas");
+  el.width = el.height = 128;
+  const g = el.getContext("2d")!;
+  const grad = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+  grad.addColorStop(0, "rgba(120,110,255,0.55)");
+  grad.addColorStop(0.5, "rgba(80,70,200,0.18)");
+  grad.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(el);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+})();
+
+/** A carta celeste flutuando: laje de pedra escura, a carta por cima e um halo por baixo. */
+function BoardSurface() {
+  const bw = W + BOARD_MARGIN * 2;
+  const bh = H + BOARD_MARGIN * 2;
   return (
     <group>
-      {tiles}
-      {/* Laje da carta celeste e o aro brilhante. */}
-      <mesh geometry={GEO.box} material={toon("#0f1538")} position={[0, -0.32, 0]} scale={[W + 0.5, 0.3, H + 0.5]} />
-      <mesh geometry={GEO.box} material={glow("#6d7cff", 1.2)} position={[0, -0.17, 0]} scale={[W + 0.56, 0.02, H + 0.56]} />
+      <mesh geometry={GEO.plane} material={UNDERGLOW} position={[0, -0.6, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[bw * 1.9, bh * 1.7, 1]} />
+      <mesh geometry={GEO.box} material={SLAB} position={[0, -0.16, 0]} scale={[bw + 0.04, 0.3, bh + 0.04]} />
+      <mesh geometry={GEO.box} material={glow("#edc56b", 1.05)} position={[0, -0.012, 0]} scale={[bw + 0.07, 0.022, bh + 0.07]} />
+      <mesh geometry={GEO.plane} material={SURFACE} position={[0, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[bw, bh, 1]} />
     </group>
   );
 }
 
-type Tone = "move" | "hover" | "target" | "pick" | "danger" | "dangerFocus" | "select";
+type Tone = "move" | "hover" | "target" | "pick" | "danger" | "dangerFocus";
 
-const TONE: Record<Exclude<Tone, "danger" | "dangerFocus">, THREE.Material> = {
-  move: new THREE.MeshBasicMaterial({ color: "#67e8f9", transparent: true, opacity: 0.28, depthWrite: false }),
-  hover: new THREE.MeshBasicMaterial({ color: "#a5f3fc", transparent: true, opacity: 0.6, depthWrite: false }),
-  target: new THREE.MeshBasicMaterial({ color: "#f5c04a", transparent: true, opacity: 0.36, depthWrite: false }),
-  pick: new THREE.MeshBasicMaterial({ color: "#fff3c4", transparent: true, opacity: 0.75, depthWrite: false }),
-  select: new THREE.MeshBasicMaterial({ color: "#f5c04a", transparent: true, opacity: 0.5, depthWrite: false }),
+const tileMaterial = (color: string, opacity: number, order = 2) => {
+  const m = new THREE.MeshBasicMaterial({ map: tileTexture, color, transparent: true, opacity, depthWrite: false, toneMapped: false });
+  m.userData.order = order;
+  return m;
 };
-const DANGER = new THREE.MeshBasicMaterial({ map: dangerTexture, transparent: true, opacity: 0.85, depthWrite: false });
-const DANGER_FOCUS = new THREE.MeshBasicMaterial({ map: dangerTexture, transparent: true, opacity: 1, depthWrite: false, color: "#ffd0d8" });
+const TONE: Record<Tone, THREE.MeshBasicMaterial> = {
+  move: tileMaterial("#6ad5ff", 0.62),
+  hover: tileMaterial("#d4f6ff", 1, 3),
+  target: tileMaterial("#edc56b", 0.78),
+  pick: tileMaterial("#fff3c4", 1, 3),
+  danger: new THREE.MeshBasicMaterial({ map: dangerTileTexture, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false }),
+  dangerFocus: new THREE.MeshBasicMaterial({ map: dangerTileTexture, transparent: true, opacity: 1, depthWrite: false, toneMapped: false, color: "#ffe0e6" }),
+};
 
 function Overlay({ cell, tone, lift = 0 }: { cell: Pos; tone: Tone; lift?: number }) {
   const p = toWorld(cell.x, cell.y);
-  const material = tone === "danger" ? DANGER : tone === "dangerFocus" ? DANGER_FOCUS : TONE[tone];
-  return <mesh geometry={GEO.plane} material={material} position={[p.x, 0.005 + lift, p.z]} rotation={[-Math.PI / 2, 0, 0]} scale={0.9} />;
+  const material = TONE[tone];
+  const order = tone === "danger" || tone === "dangerFocus" ? 1 : ((material.userData.order as number) ?? 2);
+  return <mesh geometry={GEO.plane} material={material} renderOrder={order} position={[p.x, 0.006 + lift, p.z]} rotation={[-Math.PI / 2, 0, 0]} scale={0.94} />;
 }
 
 function Highlights() {
@@ -153,10 +222,12 @@ function Highlights() {
   const overlays: { cell: Pos; tone: Tone; lift: number }[] = [];
   const selected = selectedId ? state.units.find((u) => u.id === selectedId) : undefined;
   const focusEnemy = selected?.side === "enemy" ? selected.id : null;
+  const queue = intentQueue(state);
 
-  for (const intent of state.intents) {
-    const focus = intent.unitId === focusEnemy;
-    for (const cell of intentCells(state, intent)) overlays.push({ cell, tone: focus ? "dangerFocus" : "danger", lift: focus ? 0.004 : 0 });
+  for (const info of queue) {
+    if (info.done) continue;
+    const focus = info.unit.id === focusEnemy || info.current;
+    for (const cell of intentCells(state, info.intent)) overlays.push({ cell, tone: focus ? "dangerFocus" : "danger", lift: focus ? 0.003 : 0 });
   }
   if (selected?.side === "hero" && state.phase === "player") {
     if (mode === "idle") {
@@ -170,18 +241,49 @@ function Highlights() {
       for (const cell of picks) overlays.push({ cell, tone: "pick", lift: 0.012 });
       if (aimTarget) overlays.push({ cell: aimTarget, tone: "pick", lift: 0.012 });
     }
-    overlays.push({ cell: selected, tone: "select", lift: 0.01 });
   }
-  if (dragId && hovered && moveOptions(state, dragId).has(key(hovered))) overlays.push({ cell: hovered, tone: "hover", lift: 0.014 });
+  const dragPath = dragId && hovered ? moveOptions(state, dragId).get(key(hovered)) : undefined;
+  if (dragPath) overlays.push({ cell: hovered!, tone: "hover", lift: 0.014 });
 
   return (
     <group>
       {overlays.map((o, i) => (
         <Overlay key={i} cell={o.cell} tone={o.tone} lift={o.lift} />
       ))}
-      <IntentArrows state={state} />
+      {dragPath && <MovePath path={dragPath} danger={threatAt(state, hovered!)} />}
+      <IntentTelegraphs queue={queue} focus={focusEnemy} />
       <PreviewTrails />
       <AimIndicator />
+    </group>
+  );
+}
+
+// ------------------------------------------------------------------ caminho do movimento
+
+const DOT = new THREE.MeshBasicMaterial({ map: dotTexture, color: "#9fe7ff", transparent: true, depthWrite: false, toneMapped: false });
+
+/** Pontinhos casa a casa até onde a peça vai, e o aviso se a casa de chegada leva ataque. */
+function MovePath({ path, danger }: { path: Pos[]; danger: number }) {
+  const end = path[path.length - 1]!;
+  const tip = toWorld(end.x, end.y);
+  const dots: THREE.Vector3[] = [];
+  for (let k = 1; k < path.length; k++) {
+    const a = toWorld(path[k - 1]!.x, path[k - 1]!.y);
+    const b = toWorld(path[k]!.x, path[k]!.y);
+    for (const t of [0.5, 1]) if (!(k === path.length - 1 && t === 1)) dots.push(a.clone().lerp(b, t));
+  }
+  return (
+    <group>
+      {dots.map((p, i) => (
+        <mesh key={i} geometry={GEO.plane} material={DOT} renderOrder={6} position={[p.x, 0.03, p.z]} rotation={[-Math.PI / 2, 0, 0]} scale={0.2} />
+      ))}
+      <Html position={[tip.x, 0.15, tip.z + 0.36]} center zIndexRange={[25, 20]} style={{ pointerEvents: "none" }}>
+        <span
+          className={`block rounded-full px-2 py-[1px] text-[10px] font-extrabold whitespace-nowrap shadow-lg ${danger > 0 ? "bg-danger text-white" : "bg-ink-950/85 text-cyan ring-1 ring-cyan/40"}`}
+        >
+          {danger > 0 ? `perigo −${danger}` : `${path.length - 1} ${path.length - 1 === 1 ? "passo" : "passos"}`}
+        </span>
+      </Html>
     </group>
   );
 }
@@ -191,14 +293,14 @@ function Highlights() {
 const TRAIL_Y = 0.07;
 const overlayCache = new Map<string, THREE.MeshBasicMaterial>();
 /** Brilho desenhado por cima das peças: a mira não pode sumir atrás de uma miniatura. */
-function overlay(color: string, intensity = 1.7): THREE.MeshBasicMaterial {
-  const id = `${color}:${intensity}`;
+function overlay(color: string, intensity = 1.7, depthTest = false): THREE.MeshBasicMaterial {
+  const id = `${color}:${intensity}:${depthTest}`;
   let material = overlayCache.get(id);
   if (!material) {
     material = new THREE.MeshBasicMaterial({
       color: new THREE.Color(color).multiplyScalar(intensity),
       toneMapped: false,
-      depthTest: false,
+      depthTest,
       depthWrite: false,
       transparent: true,
       opacity: 0.92,
@@ -210,7 +312,7 @@ function overlay(color: string, intensity = 1.7): THREE.MeshBasicMaterial {
 const world = (p: Pos) => toWorld(p.x, p.y).setY(TRAIL_Y);
 
 /** Faixa reta deitada no tabuleiro entre dois pontos. */
-function Segment({ from, to, color, width = 0.06 }: { from: THREE.Vector3; to: THREE.Vector3; color: string; width?: number }) {
+function Segment({ from, to, material, width = 0.06 }: { from: THREE.Vector3; to: THREE.Vector3; material: THREE.Material; width?: number }) {
   const dx = to.x - from.x;
   const dz = to.z - from.z;
   const length = Math.hypot(dx, dz);
@@ -218,9 +320,9 @@ function Segment({ from, to, color, width = 0.06 }: { from: THREE.Vector3; to: T
   return (
     <mesh
       geometry={GEO.box}
-      material={overlay(color, 1.6)}
+      material={material}
       renderOrder={20}
-      position={[(from.x + to.x) / 2, TRAIL_Y, (from.z + to.z) / 2]}
+      position={[(from.x + to.x) / 2, from.y, (from.z + to.z) / 2]}
       rotation={[0, Math.atan2(dx, dz), 0]}
       scale={[width, 0.015, length]}
     />
@@ -228,29 +330,30 @@ function Segment({ from, to, color, width = 0.06 }: { from: THREE.Vector3; to: T
 }
 
 /** Ponta de seta em `at`, apontando no ângulo dado (0 = para baixo na tela). */
-function Tip({ at, angle, color, size = 0.2 }: { at: THREE.Vector3; angle: number; color: string; size?: number }) {
+function Tip({ at, angle, material, size = 0.2 }: { at: THREE.Vector3; angle: number; material: THREE.Material; size?: number }) {
   return (
-    <group position={[at.x, TRAIL_Y, at.z]} rotation={[0, angle, 0]}>
-      <mesh geometry={GEO.cone} material={overlay(color, 1.9)} renderOrder={21} rotation={[Math.PI / 2, 0, 0]} scale={[size * 0.6, size, size * 0.25]} />
+    <group position={[at.x, at.y, at.z]} rotation={[0, angle, 0]}>
+      <mesh geometry={GEO.cone} material={material} renderOrder={21} rotation={[Math.PI / 2, 0, 0]} scale={[size * 0.6, size, size * 0.25]} />
     </group>
   );
 }
 
-function Arrow({ from, to, color, width, size }: { from: THREE.Vector3; to: THREE.Vector3; color: string; width?: number; size?: number }) {
+function Arrow({ from, to, color, width, size, intensity = 1.7, depthTest = false }: { from: THREE.Vector3; to: THREE.Vector3; color: string; width?: number; size?: number; intensity?: number; depthTest?: boolean }) {
   const angle = Math.atan2(to.x - from.x, to.z - from.z);
   const tipSize = size ?? 0.2;
   // A haste para antes da ponta, para a ponta ficar nítida.
   const shaftEnd = to.clone().sub(new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle)).multiplyScalar(tipSize * 0.5));
   return (
     <>
-      <Segment from={from} to={shaftEnd} color={color} width={width} />
-      <Tip at={to} angle={angle} color={color} size={tipSize} />
+      <Segment from={from} to={shaftEnd} material={overlay(color, intensity * 0.94, depthTest)} width={width} />
+      <Tip at={to} angle={angle} material={overlay(color, intensity * 1.1, depthTest)} size={tipSize} />
     </>
   );
 }
 
-const AIM_OK = "#f5c04a";
+const AIM_OK = "#edc56b";
 const AIM_NONE = "#ff4f7a";
+const THREAT = "#ff5f78";
 
 /** A seta que sai do herói enquanto o jogador arrasta a mira. */
 function AimIndicator() {
@@ -285,7 +388,7 @@ function AimIndicator() {
       )}
       {!aim.target && (
         <Html position={[end.x, 0.5, end.z]} center zIndexRange={[30, 20]} style={{ pointerEvents: "none" }}>
-          <span className="block rounded-full bg-danger/90 px-2 py-0.5 text-[11px] font-extrabold whitespace-nowrap text-white shadow-lg">sem alvo</span>
+          <span className="block rounded-full bg-danger/95 px-2 py-0.5 text-[11px] font-extrabold whitespace-nowrap text-white shadow-lg">sem alvo</span>
         </Html>
       )}
     </group>
@@ -300,10 +403,11 @@ function PreviewTrails() {
   preview.events.forEach((e, i) => {
     switch (e.t) {
       case "move":
-        for (let k = 1; k < e.path.length; k++) parts.push(<Segment key={`${i}m${k}`} from={world(e.path[k - 1]!)} to={world(e.path[k]!)} color="#67e8f9" width={0.07} />);
+        for (let k = 1; k < e.path.length; k++)
+          parts.push(<Segment key={`${i}m${k}`} from={world(e.path[k - 1]!)} to={world(e.path[k]!)} material={overlay("#6ad5ff", 1.6)} width={0.07} />);
         break;
       case "beam":
-        parts.push(<Segment key={`${i}b`} from={world(e.from)} to={world(e.to)} color={e.style === "dark" ? "#ff4fd8" : "#fff3c4"} width={0.05} />);
+        parts.push(<Segment key={`${i}b`} from={world(e.from)} to={world(e.to)} material={overlay(e.style === "dark" ? "#ff4fd8" : "#fff3c4", 1.6)} width={0.05} />);
         break;
       case "push":
         parts.push(<Arrow key={`${i}p`} from={world(e.from)} to={world(e.to)} color="#fff3c4" width={0.07} />);
@@ -327,8 +431,8 @@ function PreviewTrails() {
         );
         // Setas tangentes no topo (e embaixo, na meia-volta) mostrando o sentido.
         const cw = e.turns !== 3;
-        parts.push(<Tip key={`${i}r1`} at={c.clone().add(new THREE.Vector3(0, 0, -1.25))} angle={cw ? Math.PI / 2 : -Math.PI / 2} color="#ffd86b" size={0.3} />);
-        if (e.turns === 2) parts.push(<Tip key={`${i}r2`} at={c.clone().add(new THREE.Vector3(0, 0, 1.25))} angle={-Math.PI / 2} color="#ffd86b" size={0.3} />);
+        parts.push(<Tip key={`${i}r1`} at={c.clone().add(new THREE.Vector3(0, 0, -1.25))} angle={cw ? Math.PI / 2 : -Math.PI / 2} material={overlay("#ffd86b", 1.9)} size={0.3} />);
+        if (e.turns === 2) parts.push(<Tip key={`${i}r2`} at={c.clone().add(new THREE.Vector3(0, 0, 1.25))} angle={-Math.PI / 2} material={overlay("#ffd86b", 1.9)} size={0.3} />);
         break;
       }
     }
@@ -336,24 +440,49 @@ function PreviewTrails() {
   return <group>{parts}</group>;
 }
 
-/** Seta da direção do ataque de cada inimigo (golpe e laser). */
-function IntentArrows({ state }: { state: BattleState }) {
-  return (
-    <>
-      {state.intents.map((intent) => {
-        const u = state.units.find((unit) => unit.id === intent.unitId);
-        if (!u || u.hp <= 0 || (intent.kind !== "strike" && intent.kind !== "beam")) return null;
-        const p = toWorld(u.x, u.y, u.size);
-        const d = DIR_VEC[intent.dir];
-        const angle = Math.atan2(d.x, d.y);
-        return (
-          <group key={intent.unitId} position={[p.x + d.x * 0.44, 0.08, p.z + d.y * 0.44]} rotation={[0, angle, 0]}>
-            <mesh geometry={GEO.cone} material={glow("#ff4f7a", 1.8)} rotation={[Math.PI / 2, 0, 0]} scale={[0.1, 0.2, 0.05]} />
-          </group>
-        );
-      })}
-    </>
-  );
+/**
+ * De onde sai e para onde vai cada ataque inimigo: seta do golpe até a casa, linha do laser até a
+ * borda, pontas para dentro na atração, setas para baixo na Umbra. As casas listradas dizem onde cai;
+ * as setas dizem de quem é.
+ */
+function IntentTelegraphs({ queue, focus }: { queue: IntentInfo[]; focus: string | null }) {
+  const parts: React.ReactNode[] = [];
+  for (const info of queue) {
+    if (info.done) continue;
+    const { unit, intent } = info;
+    const strong = info.unit.id === focus || info.current;
+    const intensity = strong ? 2 : 1.35;
+    const center = toWorld(unit.x, unit.y, unit.size).setY(0.09);
+    const d = DIR_VEC[intent.dir];
+    const along = new THREE.Vector3(d.x, 0, d.y);
+    const id = unit.id;
+    if (intent.kind === "strike") {
+      parts.push(<Arrow key={id} from={center.clone().addScaledVector(along, 0.34)} to={center.clone().addScaledVector(along, 0.92)} color={THREAT} width={0.08} size={0.24} intensity={intensity} depthTest />);
+    } else if (intent.kind === "beam") {
+      const cells = intentCells(useBattle.getState().state!, intent);
+      const last = cells[cells.length - 1];
+      if (last) {
+        const end = toWorld(last.x, last.y).setY(0.09).addScaledVector(along, 0.32);
+        parts.push(<Arrow key={id} from={center.clone().addScaledVector(along, 0.36)} to={end} color={THREAT} width={0.05} size={0.22} intensity={intensity} depthTest />);
+      }
+    } else if (intent.kind === "pull") {
+      const cells = intentCells(useBattle.getState().state!, intent);
+      for (const dir of [0, 1, 2, 3] as Dir[]) {
+        const v = DIR_VEC[dir];
+        const arm = cells.filter((c) => Math.sign(c.x - unit.x) === v.x && Math.sign(c.y - unit.y) === v.y);
+        const far = arm.reduce<Pos | null>((best, c) => (!best || Math.abs(c.x - unit.x) + Math.abs(c.y - unit.y) > Math.abs(best.x - unit.x) + Math.abs(best.y - unit.y) ? c : best), null);
+        if (!far) continue;
+        const at = toWorld(far.x, far.y).setY(0.09);
+        parts.push(<Tip key={`${id}${dir}`} at={at} angle={Math.atan2(-v.x, -v.y)} material={overlay(THREAT, intensity, true)} size={0.24} />);
+      }
+    } else if (intent.kind === "umbra") {
+      for (let x = unit.x; x < unit.x + unit.size; x++) {
+        const at = toWorld(x, unit.y + unit.size).setY(0.09);
+        parts.push(<Tip key={`${id}${x}`} at={at} angle={0} material={overlay(THREAT, intensity, true)} size={0.28} />);
+      }
+    }
+  }
+  return <group>{parts}</group>;
 }
 
 // ------------------------------------------------------------------ unidades
@@ -425,6 +554,42 @@ function liveFacing(live: Unit, now: number, positional: FxItem[], dragCache: { 
     }
   }
   return facingOf(live);
+}
+
+const RING_SELECT = new THREE.MeshBasicMaterial({ map: dashedRingTexture, color: new THREE.Color("#edc56b").multiplyScalar(1.6), transparent: true, depthWrite: false, toneMapped: false });
+const RING_SELECT_ENEMY = new THREE.MeshBasicMaterial({ map: dashedRingTexture, color: new THREE.Color("#ff6b86").multiplyScalar(1.5), transparent: true, depthWrite: false, toneMapped: false });
+const RING_READY = new THREE.MeshBasicMaterial({ map: softRingTexture, color: new THREE.Color("#f2d58a").multiplyScalar(1.3), transparent: true, depthWrite: false, toneMapped: false });
+
+/**
+ * O chão sob a peça: anel tracejado girando na selecionada; halo dourado respirando nos heróis que
+ * ainda podem agir neste turno (quem já agiu fica sem halo).
+ */
+function FloorRing({ unit }: { unit: Unit }) {
+  const ring = useRef<THREE.Mesh>(null);
+  const halo = useRef<THREE.Mesh>(null);
+  const reduced = useReducedMotion();
+  useFrame(({ clock }) => {
+    const { state, selectedId } = useBattle.getState();
+    const live = state?.units.find((u) => u.id === unit.id);
+    const selected = selectedId === unit.id && !!live && live.hp > 0;
+    const ready = !!live && live.side === "hero" && live.hp > 0 && !live.acted && state?.phase === "player";
+    const t = clock.elapsedTime;
+    if (ring.current) {
+      ring.current.visible = selected;
+      ring.current.rotation.z = reduced ? 0 : t * 0.6;
+    }
+    if (halo.current) {
+      halo.current.visible = ready && !selected;
+      (halo.current.material as THREE.MeshBasicMaterial).opacity = reduced ? 0.7 : 0.5 + 0.3 * Math.sin(t * 2.6);
+    }
+  });
+  const s = unit.size === 2 ? 2.1 : 1.02;
+  return (
+    <group position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh ref={ring} geometry={GEO.plane} material={unit.side === "hero" ? RING_SELECT : RING_SELECT_ENEMY} renderOrder={5} scale={s} visible={false} />
+      {unit.side === "hero" && <mesh ref={halo} geometry={GEO.plane} material={RING_READY.clone()} renderOrder={4} scale={s * 0.98} visible={false} />}
+    </group>
+  );
 }
 
 function UnitPiece({ unit }: { unit: Unit }) {
@@ -518,6 +683,7 @@ function UnitPiece({ unit }: { unit: Unit }) {
 
   return (
     <group ref={group}>
+      <FloorRing unit={unit} />
       <group ref={turn}>
         {isHero ? <Figurine heroId={unit.kind as HeroId} /> : <EnemyFigure kind={unit.kind as EnemyKind} phase={unit.phase} />}
       </group>
@@ -529,53 +695,92 @@ function UnitPiece({ unit }: { unit: Unit }) {
   );
 }
 
-/** HP, escudo, veneno e carga da ultimate, presos acima da peça. */
+// ------------------------------------------------------------------ plaquinha de vida
+
+/**
+ * Barra de vida fina, com um risquinho a cada 5 de HP. `ghost` (prévia) pisca o pedaço que a ação vai
+ * tirar; `heal` mostra em verde o que ela vai devolver.
+ */
+function HpBar({ hp, max, predicted, tone }: { hp: number; max: number; predicted: number; tone: "hero" | "enemy" }) {
+  const pct = Math.max(0, hp / max);
+  const after = Math.max(0, Math.min(1, predicted / max));
+  const low = pct <= 0.34;
+  const fill = tone === "enemy" ? "linear-gradient(180deg,#ff8aa0,#e8435f)" : low ? "linear-gradient(180deg,#ffb48a,#ff6b6b)" : "linear-gradient(180deg,#8ff5d6,#3fcfa6)";
+  const step = max > 40 ? 10 : 5;
+  const ticks = [];
+  for (let v = step; v < max; v += step) ticks.push(v / max);
+  return (
+    <div className="relative h-[6px] w-[46px] overflow-hidden rounded-[3px] bg-[#05060f] ring-1 ring-black/60">
+      <div className="absolute inset-y-0 left-0" style={{ width: `${(predicted < hp ? after : pct) * 100}%`, background: fill }} />
+      {predicted < hp && <div className="absolute inset-y-0 animate-pulse bg-white" style={{ left: `${after * 100}%`, width: `${(pct - after) * 100}%` }} />}
+      {predicted > hp && <div className="absolute inset-y-0 animate-pulse bg-heal/70" style={{ left: `${pct * 100}%`, width: `${(after - pct) * 100}%` }} />}
+      {ticks.map((t) => (
+        <span key={t} className="absolute inset-y-0 w-px bg-black/55" style={{ left: `${t * 100}%` }} />
+      ))}
+    </div>
+  );
+}
+
+/** Selo do ataque inimigo acima da peça: ordem, tipo e dano. */
+function IntentBadge({ info, focus }: { info: IntentInfo; focus: boolean }) {
+  const Icon = INTENT_ICON[info.intent.kind];
+  return (
+    <span
+      className={`flex items-center gap-[3px] rounded-full py-[1px] pr-1.5 pl-[2px] text-[10px] leading-none font-extrabold whitespace-nowrap text-white shadow-lg transition-transform ${
+        info.current ? "scale-125 bg-danger" : focus ? "scale-110 bg-danger" : "bg-[#3a0f1f]/90 ring-1 ring-danger/70"
+      }`}
+    >
+      <span className="grid size-[14px] place-items-center rounded-full bg-white text-[9px] text-[#3a0f1f]">{info.order}</span>
+      <Icon size={10} strokeWidth={2.6} className="text-[#ffb3c1]" />
+      {info.intent.kind !== "pull" && info.damage}
+    </span>
+  );
+}
+
+/** HP, escudo, veneno, ataque telegrafado e as estrelas da ultimate, presos acima da peça. */
 function UnitLabel({ unit }: { unit: Unit }) {
-  const live = useBattle((s) => s.state?.units.find((u) => u.id === unit.id)) ?? unit;
-  const threat = useBattle((s) => (s.state ? threatOn(s.state, unit.id) : 0));
+  const state = useBattle((s) => s.state);
+  const focus = useBattle((s) => s.selectedId === unit.id);
   const preview = useBattle((s) => s.preview);
+  const live = state?.units.find((u) => u.id === unit.id) ?? unit;
+  const playerTurn = state?.phase === "player";
+  const threat = state && playerTurn ? threatOn(state, unit.id) : 0;
+  const info = state && unit.side === "enemy" ? intentQueue(state).find((i) => i.unit.id === unit.id && !i.done) : undefined;
   if (live.hp <= 0) return null;
   const predicted = preview?.state.units.find((u) => u.id === unit.id);
   const predictedHp = predicted ? predicted.hp : live.hp;
   const isHero = live.side === "hero";
-  const pct = live.hp / live.maxHp;
-  const ghost = predictedHp < live.hp ? predictedHp / live.maxHp : pct;
+  const acted = isHero && playerTurn && live.acted;
+  const height = live.size === 2 ? 2.05 : isHero ? 1.62 : 1.32;
   return (
-    <Html position={[0, live.size === 2 ? 2.05 : isHero ? 1.72 : 1.45, 0]} center zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
-      <div className="flex flex-col items-center gap-0.5" style={{ width: 64 }}>
-        {threat > 0 && isHero && <span className="rounded-full bg-danger px-1.5 text-[10px] leading-4 font-bold text-white shadow">−{threat}</span>}
-        {predictedHp < live.hp && (
-          <span className={`rounded-full px-1.5 text-[10px] leading-4 font-bold ${predictedHp <= 0 ? "bg-white text-ink-950" : "bg-gold text-ink-950"}`}>
-            {predictedHp <= 0 ? "✕ derrota" : `−${live.hp - predictedHp}`}
+    <Html position={[0, height, 0]} center zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
+      <div className={`flex flex-col items-center gap-[3px] transition-opacity ${acted ? "opacity-60" : ""}`} style={{ width: 92 }}>
+        {info && <IntentBadge info={info} focus={focus} />}
+        {predictedHp !== live.hp ? (
+          <span
+            className={`rounded-full px-1.5 text-[10px] leading-4 font-extrabold shadow ${
+              predictedHp <= 0 ? "bg-white text-ink-950" : predictedHp > live.hp ? "bg-heal text-ink-950" : "bg-gold text-ink-950"
+            }`}
+          >
+            {predictedHp <= 0 ? "✕ derrota" : predictedHp > live.hp ? `+${predictedHp - live.hp}` : `−${live.hp - predictedHp}`}
           </span>
+        ) : (
+          threat > 0 && isHero && <span className="rounded-full bg-danger px-1.5 text-[10px] leading-4 font-extrabold text-white shadow">−{threat}</span>
         )}
-        <div className="relative h-[7px] w-12 overflow-hidden rounded-full bg-ink-950/90 ring-1 ring-black/40">
-          <div className="absolute inset-y-0 left-0 bg-gold" style={{ width: `${pct * 100}%` }} />
-          <div className="absolute inset-y-0 left-0" style={{ width: `${ghost * 100}%`, background: isHero ? "#5eead4" : "#ff4f7a" }} />
+        <div className="flex items-center gap-1 rounded-full bg-ink-950/80 py-[2px] pr-1.5 pl-1 shadow-[0_2px_8px_rgba(0,0,0,0.5)] ring-1 ring-white/10">
+          {acted ? (
+            <Check size={10} strokeWidth={3.2} className="text-dim" />
+          ) : (
+            <span className={`min-w-[12px] text-right text-[10px] leading-none font-extrabold tabular-nums ${isHero ? "text-star" : "text-[#ffc2cd]"}`}>{live.hp}</span>
+          )}
+          <HpBar hp={live.hp} max={live.maxHp} predicted={predictedHp} tone={isHero ? "hero" : "enemy"} />
+          {live.shield > 0 && <span className="text-[9px] leading-none font-extrabold text-cyan">◆{live.shield}</span>}
+          {live.poison > 0 && <span className="text-[9px] leading-none font-extrabold text-[#9cf26b]">☠{live.poison}</span>}
         </div>
-        <div className="flex items-center gap-1 text-[9px] leading-none font-bold text-white [text-shadow:0_1px_2px_#000]">
-          <span>{live.hp}</span>
-          {live.shield > 0 && <span className="text-cyan">◆{live.shield}</span>}
-          {live.poison > 0 && <span className="text-[#9cf26b]">☠{live.poison}</span>}
-          {live.ultCost > 0 && <span className={live.ult >= live.ultCost ? "text-gold" : "text-dim"}>★{live.ult}/{live.ultCost}</span>}
-        </div>
+        {isHero && live.ultCost > 0 && <UltStars charge={live.ult} cost={live.ultCost} size={8} className="-mt-[1px]" />}
       </div>
     </Html>
   );
-}
-
-/** Quanto de dano as intenções atuais vão causar nesta unidade. */
-function threatOn(state: BattleState, id: string): number {
-  const unit = state.units.find((u) => u.id === id);
-  if (!unit || unit.hp <= 0) return 0;
-  let total = 0;
-  for (const intent of state.intents) {
-    const attacker = state.units.find((u) => u.id === intent.unitId);
-    if (!attacker || attacker.hp <= 0) continue;
-    const cells = intent.kind === "pull" ? [] : intentCells(state, intent);
-    if (cells.some((c) => c.x === unit.x && c.y === unit.y)) total += intentDamage(state, attacker);
-  }
-  return total;
 }
 
 // ------------------------------------------------------------------ efeitos
@@ -624,6 +829,7 @@ const BURST: Partial<Record<BattleEvent["t"], { color: string; size: number; lif
   supernova: { color: "#ffb36b", size: 2.4, life: 700 },
   awaken: { color: "#ffe7a3", size: 0.9, life: 520 },
   stun: { color: "#c4b5fd", size: 0.7, life: 480 },
+  ult: { color: "#ffe7a3", size: 1.3, life: 600 },
 };
 
 function Bursts() {
@@ -688,7 +894,7 @@ function FloatingNumbers() {
         const p = toWorld(u.x, u.y, u.size);
         const { text, color, big = false, lift = 0 } = floatLabel(e, u.kind);
         return (
-          <Html key={item.seq} position={[p.x, 1.2 + lift, p.z]} center zIndexRange={[30, 20]} style={{ pointerEvents: "none" }}>
+          <Html key={item.seq} position={[p.x, 1.1 + lift, p.z]} center zIndexRange={[30, 20]} style={{ pointerEvents: "none" }}>
             <FloatText at={item.at} text={text} color={color} big={big} />
           </Html>
         );
@@ -697,16 +903,16 @@ function FloatingNumbers() {
   );
 }
 
-const FLOATING = new Set<BattleEvent["t"]>(["damage", "heal", "buff", "refund", "awaken", "stun", "supernova"]);
+const FLOATING = new Set<BattleEvent["t"]>(["damage", "heal", "buff", "refund", "awaken", "stun", "supernova", "ult"]);
 
 function floatLabel(e: BattleEvent, kind: string): { text: string; color: string; big?: boolean; lift?: number } {
   switch (e.t) {
     case "damage":
       return { text: e.amount > 0 ? `−${e.amount}` : e.blocked > 0 ? "bloqueado" : "0", color: "#ffffff", big: e.amount >= 4 };
     case "heal":
-      return { text: `+${e.amount}`, color: "#5eead4" };
+      return { text: `+${e.amount}`, color: "#63e6c3" };
     case "buff":
-      return { text: e.label, color: "#f5c04a" };
+      return { text: e.label, color: "#edc56b" };
     case "awaken":
       // O nome da estrela que acendeu o poder, acima dos números.
       return { text: `✦ ${awakeningLabel(kind as HeroId, e.level)}`, color: "#ffe7a3", lift: 0.35 };
@@ -714,8 +920,10 @@ function floatLabel(e: BattleEvent, kind: string): { text: string; color: string
       return { text: "tonto", color: "#c4b5fd" };
     case "supernova":
       return { text: "SUPERNOVA!", color: "#ffb36b", big: true, lift: 0.35 };
+    case "ult":
+      return { text: "ULTIMATE", color: "#fff0b8", big: true, lift: 0.5 };
     default:
-      return { text: "AÇÃO!", color: "#f5c04a" };
+      return { text: "AÇÃO DE NOVO!", color: "#edc56b" };
   }
 }
 
@@ -723,10 +931,14 @@ function FloatText({ at, text, color, big }: { at: number; text: string; color: 
   const delay = Math.max(0, at - performance.now());
   return (
     <span
-      className="block font-extrabold whitespace-nowrap [text-shadow:0_2px_0_#0a0e26,0_0_10px_rgba(0,0,0,0.6)]"
+      className="block font-extrabold whitespace-nowrap"
       style={{
         color,
-        fontSize: big ? 26 : 19,
+        fontSize: big ? 27 : 20,
+        letterSpacing: "0.02em",
+        WebkitTextStroke: "4px #0a0d22",
+        paintOrder: "stroke fill",
+        textShadow: "0 3px 10px rgba(0,0,0,0.55)",
         opacity: 0,
         animation: `float-up 1000ms ease-out ${delay}ms forwards`,
       }}
@@ -891,7 +1103,7 @@ export function BoardScene() {
   return (
     <group>
       <BattleCamera />
-      <Tiles />
+      <BoardSurface />
       <Highlights />
       {pieces}
       <Beams />
@@ -902,3 +1114,4 @@ export function BoardScene() {
     </group>
   );
 }
+

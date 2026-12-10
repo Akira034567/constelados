@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { ChevronUp, Lock, Plus } from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
 import { DEPLOY, GRID_W } from "../game/core/battle";
@@ -6,9 +6,9 @@ import { squadIds, type Squad as Formation } from "../game/core/save";
 import { FAMILY_BONUS, FAMILY_LABEL, HEROES, HERO_IDS, MAGNITUDE, type HeroId } from "../game/data/heroes";
 import { setSquad, useMeta } from "../store/meta";
 import { LevelPill, RARITY_COLOR } from "../ui/bits";
-import { ConstellationArt } from "../ui/ConstellationArt";
 import { haptic, sfx } from "../ui/feedback";
 import { HeroCard } from "../ui/HeroCard";
+import { Portrait } from "../ui/Portrait";
 import { TopBar } from "../ui/TopBar";
 
 /** Vaga em que o dedo soltou a carta arrastada, se houver. */
@@ -92,45 +92,60 @@ export function Squad() {
 
   return (
     <>
-      <TopBar title="Esquadrão" />
+      <TopBar kicker={`${members.length} de 4 vagas`} title="Esquadrão" />
       {/* Painel de vidro: o texto continua legível com o esquadrão 3D passando por trás. */}
-      <div className="glass interactive mx-3 rounded-3xl px-3 pt-2.5 pb-3">
-        <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold tracking-widest text-dim uppercase">
-          <span>Formação</span>
-          <span className="text-danger/80">↑ inimigos</span>
+      <div className="glass interactive mx-3 rounded-[24px] px-3 pt-3 pb-3">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="label">Formação</span>
+          <span className="inline-flex items-center gap-1 text-[10px] font-bold tracking-[0.16em] text-danger/80 uppercase">
+            <ChevronUp size={13} strokeWidth={2.4} /> Inimigos
+          </span>
         </div>
         {/* As duas fileiras de baixo do tabuleiro, casa por casa: cada vaga é onde o herói entra na luta. */}
-        <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${GRID_W}, minmax(0, 1fr))` }}>
+        <div className="well grid gap-1.5 rounded-[18px] p-1.5" style={{ gridTemplateColumns: `repeat(${GRID_W}, minmax(0, 1fr))` }}>
           {DEPLOY_ROWS.flatMap((y) =>
             Array.from({ length: GRID_W }, (_, x) => {
               const slot = DEPLOY.findIndex((p) => p.x === x && p.y === y);
-              if (slot < 0) return <div key={`${x}:${y}`} className="rounded-xl border border-star/8 bg-star/[0.03]" aria-hidden="true" />;
+              if (slot < 0) return <div key={`${x}:${y}`} className="aspect-square rounded-[12px] border border-dashed border-star/[0.07]" aria-hidden="true" />;
               return <SlotCard key={`${x}:${y}`} slot={slot} heroId={squad[slot] ?? null} picked={picked === slot} onTap={() => tapSlot(slot)} onDrop={place} />;
             }),
           )}
         </div>
-        <div className="no-scrollbar mt-2 flex items-center gap-1.5 overflow-x-auto text-[11px] font-semibold whitespace-nowrap">
-          <span className="shrink-0 rounded-full bg-ink-950/60 px-2.5 py-1">Magnitude {magnitude}</span>
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+          <span className="well shrink-0 rounded-full px-2.5 py-1 text-dim">
+            Magnitude <span className="text-star">{magnitude}</span>
+          </span>
           {[...families.entries()].map(([family, n]) => (
-            <span key={family} className={`shrink-0 rounded-full px-2.5 py-1 ${n >= 2 && family !== "zodiaco" ? "bg-cyan/15 text-cyan" : "bg-ink-950/60 text-dim"}`}>
-              {n >= 2 && family !== "zodiaco" ? FAMILY_BONUS[family as keyof typeof FAMILY_BONUS] : `${FAMILY_LABEL[family as keyof typeof FAMILY_LABEL]} ${n}/2`}
+            <span key={family} className={`shrink-0 rounded-full px-2.5 py-1 ${n >= 2 ? "bg-cyan/12 text-cyan ring-1 ring-cyan/25" : "well text-dim"}`}>
+              {n >= 2 ? FAMILY_BONUS[family as keyof typeof FAMILY_BONUS] : `${FAMILY_LABEL[family as keyof typeof FAMILY_LABEL]} ${n}/2`}
             </span>
           ))}
         </div>
-        <p className={`mt-1.5 text-xs leading-snug ${picked !== null ? "font-semibold text-gold-soft" : "text-dim"}`}>
+        <p className={`mt-2 text-[12px] leading-snug ${picked !== null ? "font-semibold text-gold-soft" : "text-dim"}`}>
           {picked !== null
             ? "Toque em outra vaga para trocar as posições."
             : locked
               ? "Na expedição dá para trocar só as posições; vale na próxima luta."
-              : "Cada vaga é a casa onde o herói entra na luta. Toque em duas vagas para trocar."}
+              : "Cada vaga é a casa onde o herói entra na luta. Toque em duas para trocar."}
         </p>
       </div>
 
       {/* O esquadrão em 3D aparece aqui no meio, na mesma formação. */}
       <div className="min-h-4 flex-1" />
 
-      <div className="glass interactive no-scrollbar max-h-[34%] overflow-y-auto rounded-t-[28px] px-4 pt-3 pb-28">
-        <p className="mb-2 text-xs text-dim">{locked ? "O esquadrão fica travado durante a expedição." : "Toque para entrar ou sair. Arraste uma carta até uma vaga."}</p>
+      <div className="glass interactive no-scrollbar max-h-[34%] overflow-y-auto rounded-t-[28px] !border-b-0 px-4 pt-3.5 pb-28">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <span className="label">Seus heróis</span>
+          <span className="inline-flex items-center gap-1 text-[11px] text-dim">
+            {locked ? (
+              <>
+                <Lock size={11} /> Travado na expedição
+              </>
+            ) : (
+              "Toque para entrar ou sair · arraste até uma vaga"
+            )}
+          </span>
+        </div>
         <div className="grid grid-cols-4 gap-2">
           {owned.map((id) => {
             const slot = squad.indexOf(id);
@@ -145,7 +160,7 @@ export function Squad() {
                   const target = slotAt(info.point.x - window.scrollX, info.point.y - window.scrollY);
                   if (target !== null) place(id, target);
                 }}
-                className="relative touch-none"
+                className={`relative touch-none ${locked && slot < 0 ? "opacity-45" : ""}`}
               >
                 <HeroCard
                   heroId={id}
@@ -193,25 +208,28 @@ function SlotCard({ slot, heroId, picked, onTap, onDrop }: SlotProps) {
         if (heroId && target !== null && target !== slot) onDrop(heroId, target);
       }}
       onClick={onTap}
-      className={`interactive relative aspect-square touch-none overflow-hidden rounded-xl border-2 bg-ink-950/50 ${
-        def ? "border-solid" : "border-dashed border-star/20"
-      } ${picked ? "ring-2 ring-gold ring-offset-2 ring-offset-ink-950" : ""}`}
-      style={def ? { borderColor: RARITY_COLOR[def.rarity] } : undefined}
+      className={`interactive relative aspect-square touch-none overflow-hidden rounded-[12px] ${
+        def ? "" : "border border-dashed border-gold/35 bg-gold/[0.04]"
+      } ${picked ? "shadow-[0_0_0_2px_#05070f,0_0_0_3.5px_#edc56b,0_0_16px_rgba(237,197,107,0.5)]" : ""}`}
+      style={def ? { boxShadow: picked ? undefined : `inset 0 0 0 1.5px ${RARITY_COLOR[def.rarity]}` } : undefined}
       aria-label={def ? `Vaga ${slot + 1}: ${def.name}${picked ? " (escolhida para trocar)" : ""}` : `Vaga ${slot + 1} livre`}
       aria-pressed={picked}
     >
       {heroId && def ? (
         <>
-          <ConstellationArt heroId={heroId} className="pointer-events-none absolute inset-0 size-full" />
-          <span className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center bg-gradient-to-t from-ink-950 via-ink-950/80 px-0.5 pt-3 pb-0.5">
-            <span className="block w-full truncate text-center text-[10px] leading-tight font-bold">{def.name}</span>
-            {owned && <LevelPill level={owned.level} ascension={owned.ascension} compact className="!bg-transparent !py-0" />}
+          <Portrait heroId={heroId} framing="bust" className="pointer-events-none !absolute inset-0" />
+          <span className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center bg-gradient-to-t from-ink-950 via-ink-950/75 to-transparent px-0.5 pt-4 pb-0.5">
+            <span className="display block w-full truncate text-center text-[10.5px] leading-tight">{def.name}</span>
+            {owned && <LevelPill level={owned.level} ascension={owned.ascension} compact className="!bg-transparent !py-0 !text-[8.5px] text-dim" />}
           </span>
+          {picked && <span className="pointer-events-none absolute inset-0 rounded-[12px] ring-2 ring-gold ring-inset" />}
         </>
       ) : (
-        <Plus className="pointer-events-none mx-auto text-faint" size={18} />
+        <Plus className="pointer-events-none mx-auto text-gold/50" size={18} />
       )}
-      <span className="pointer-events-none absolute top-1 left-1 grid size-5 place-items-center rounded-full bg-gold text-[11px] font-extrabold text-ink-950">{slot + 1}</span>
+      <span className="pointer-events-none absolute top-1 left-1 grid size-[18px] place-items-center rounded-full bg-gold text-[10px] font-extrabold text-ink-950 shadow-[0_0_8px_rgba(237,197,107,0.5)]">
+        {slot + 1}
+      </span>
     </motion.button>
   );
 }

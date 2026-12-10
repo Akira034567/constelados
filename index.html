@@ -43,75 +43,128 @@
         inset: 0;
         z-index: 1000;
         overflow: hidden;
-        background: radial-gradient(ellipse at 50% 30%, #2a2f7a 0%, #121844 45%, #070b1f 85%);
+        background:
+          radial-gradient(60% 42% at 50% 40%, rgba(107, 92, 214, 0.22), transparent 70%),
+          radial-gradient(ellipse at 50% 38%, #141a3a 0%, #0a0e1e 52%, #05070f 100%);
         color: #eef1ff;
-        font-family: system-ui, sans-serif;
-        transition: opacity 480ms ease;
+        font-family: Georgia, "Times New Roman", serif;
+        transition: opacity 520ms ease, filter 520ms ease;
       }
       #boot-splash.is-leaving {
         opacity: 0;
+        filter: blur(6px);
         pointer-events: none;
       }
       .boot-splash__star {
         position: absolute;
         left: var(--x);
         top: var(--y);
-        width: var(--s, 3px);
-        height: var(--s, 3px);
+        width: var(--s, 2px);
+        height: var(--s, 2px);
         border-radius: 50%;
         background: #fff;
-        box-shadow: 0 0 8px 2px rgba(180, 200, 255, 0.6);
+        box-shadow: 0 0 6px 1px rgba(200, 214, 255, 0.55);
         animation: boot-twinkle var(--d, 3s) ease-in-out var(--w, 0s) infinite alternate;
+      }
+      .boot-splash__dial {
+        position: absolute;
+        left: 50%;
+        top: 40%;
+        width: min(84vw, 420px);
+        aspect-ratio: 1;
+        transform: translate(-50%, -50%);
+        opacity: 0.55;
+        animation: boot-turn 90s linear infinite;
       }
       .boot-splash__title {
         position: absolute;
         left: 0;
         right: 0;
-        top: 34%;
+        top: 40%;
+        transform: translateY(-50%);
         text-align: center;
-        font-weight: 800;
-        font-size: clamp(30px, 10vw, 64px);
-        letter-spacing: 0.18em;
-        color: #fff3c4;
-        text-shadow: 0 0 24px rgba(245, 192, 74, 0.55);
-        animation: boot-pop 900ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+        animation: boot-rise 1100ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
       }
-      .boot-splash__title small {
+      .boot-splash__mark {
         display: block;
-        margin-top: 0.6em;
-        font-size: 0.26em;
-        font-weight: 600;
-        letter-spacing: 0.5em;
-        color: #9aa3c7;
+        margin: 0 auto 14px;
+        width: 22px;
+        height: 22px;
+        filter: drop-shadow(0 0 10px rgba(237, 197, 107, 0.8));
+      }
+      .boot-splash__name {
+        display: block;
+        font-size: clamp(26px, 8.2vw, 52px);
+        font-weight: 400;
+        letter-spacing: 0.22em;
+        margin-right: -0.22em;
+        background: linear-gradient(180deg, #fbecc3 0%, #edc56b 55%, #b98a35 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        text-shadow: 0 0 30px rgba(237, 197, 107, 0.25);
+      }
+      .boot-splash__rule {
+        display: block;
+        margin: 14px auto 12px;
+        width: 120px;
+        height: 1px;
+        background: linear-gradient(90deg, transparent, rgba(237, 197, 107, 0.7), transparent);
+      }
+      .boot-splash__tag {
+        display: block;
+        font-style: italic;
+        font-size: 15px;
+        letter-spacing: 0.04em;
+        color: rgba(220, 226, 255, 0.62);
       }
       .boot-splash__loader {
         position: absolute;
         left: 50%;
-        bottom: calc(14% + env(safe-area-inset-bottom, 0px));
-        width: min(56vw, 320px);
+        bottom: calc(13% + env(safe-area-inset-bottom, 0px));
+        width: min(44vw, 200px);
         transform: translateX(-50%);
+        text-align: center;
       }
       .boot-splash__bar {
-        height: 6px;
-        border-radius: 999px;
+        position: relative;
+        height: 1px;
         overflow: hidden;
-        background: rgba(160, 180, 255, 0.16);
+        background: rgba(237, 197, 107, 0.16);
       }
       .boot-splash__fill {
-        height: 100%;
-        width: calc(var(--p, 0.08) * 100%);
-        border-radius: 999px;
-        background: linear-gradient(90deg, #a78bfa, #f5c04a);
-        box-shadow: 0 0 12px rgba(245, 192, 74, 0.7);
-        transition: width 260ms ease-out;
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 40%;
+        background: linear-gradient(90deg, transparent, #fbecc3, transparent);
+        box-shadow: 0 0 10px rgba(237, 197, 107, 0.9);
+        animation: boot-sweep 1600ms ease-in-out infinite;
+      }
+      .boot-splash__hint {
+        display: block;
+        margin-top: 12px;
+        font-family: system-ui, sans-serif;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.32em;
+        margin-right: -0.32em;
+        color: rgba(220, 226, 255, 0.4);
       }
       @keyframes boot-twinkle {
-        from { opacity: 0.25; transform: scale(0.7); }
-        to { opacity: 1; transform: scale(1.15); }
+        from { opacity: 0.2; transform: scale(0.7); }
+        to { opacity: 1; transform: scale(1.1); }
       }
-      @keyframes boot-pop {
-        from { transform: scale(0.7); opacity: 0; filter: blur(8px); }
-        to { transform: scale(1); opacity: 1; filter: blur(0); }
+      @keyframes boot-rise {
+        from { opacity: 0; filter: blur(10px); }
+        to { opacity: 1; filter: blur(0); }
+      }
+      @keyframes boot-turn {
+        to { transform: translate(-50%, -50%) rotate(360deg); }
+      }
+      @keyframes boot-sweep {
+        from { left: -40%; }
+        to { left: 100%; }
       }
       #rotate-hint {
         display: none;
@@ -135,7 +188,9 @@
       }
       @media (prefers-reduced-motion: reduce) {
         .boot-splash__star,
-        .boot-splash__title {
+        .boot-splash__title,
+        .boot-splash__dial,
+        .boot-splash__fill {
           animation: none;
         }
       }
@@ -143,16 +198,29 @@
   </head>
   <body>
     <div id="boot-splash" role="progressbar" aria-label="Carregando Constelados" aria-valuemin="0" aria-valuemax="100">
-      <i class="boot-splash__star" style="--x: 12%; --y: 18%; --s: 3px; --d: 2.6s"></i>
-      <i class="boot-splash__star" style="--x: 78%; --y: 12%; --s: 4px; --d: 3.2s; --w: 0.4s"></i>
-      <i class="boot-splash__star" style="--x: 64%; --y: 26%; --s: 2px; --d: 2.2s; --w: 1s"></i>
-      <i class="boot-splash__star" style="--x: 26%; --y: 58%; --s: 3px; --d: 3.6s; --w: 0.7s"></i>
-      <i class="boot-splash__star" style="--x: 86%; --y: 64%; --s: 2px; --d: 2.8s; --w: 1.4s"></i>
-      <i class="boot-splash__star" style="--x: 44%; --y: 76%; --s: 4px; --d: 3s; --w: 0.2s"></i>
-      <i class="boot-splash__star" style="--x: 8%; --y: 84%; --s: 2px; --d: 2.4s; --w: 1.8s"></i>
-      <div class="boot-splash__title">CONSTELADOS<small>O CÉU ESTÁ APAGANDO</small></div>
+      <svg class="boot-splash__dial" viewBox="0 0 200 200" fill="none" stroke="#edc56b" aria-hidden="true">
+        <circle cx="100" cy="100" r="97" stroke-opacity="0.5" stroke-width="0.5" />
+        <circle cx="100" cy="100" r="86" stroke-opacity="0.22" stroke-width="0.4" stroke-dasharray="1 3" />
+        <circle cx="100" cy="100" r="62" stroke-opacity="0.16" stroke-width="0.4" />
+        <g stroke-opacity="0.35" stroke-width="0.5"><line x1="100" y1="6" x2="100" y2="13" transform="rotate(0 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(5 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(10 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(15 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(20 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(25 100 100)"/><line x1="100" y1="6" x2="100" y2="13" transform="rotate(30 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(35 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(40 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(45 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(50 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(55 100 100)"/><line x1="100" y1="6" x2="100" y2="13" transform="rotate(60 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(65 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(70 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(75 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(80 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(85 100 100)"/><line x1="100" y1="6" x2="100" y2="13" transform="rotate(90 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(95 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(100 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(105 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(110 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(115 100 100)"/><line x1="100" y1="6" x2="100" y2="13" transform="rotate(120 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(125 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(130 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(135 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(140 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(145 100 100)"/><line x1="100" y1="6" x2="100" y2="13" transform="rotate(150 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(155 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(160 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(165 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(170 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(175 100 100)"/><line x1="100" y1="6" x2="100" y2="13" transform="rotate(180 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(185 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(190 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(195 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(200 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(205 100 100)"/><line x1="100" y1="6" x2="100" y2="13" transform="rotate(210 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(215 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(220 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(225 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(230 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(235 100 100)"/><line x1="100" y1="6" x2="100" y2="13" transform="rotate(240 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(245 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(250 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(255 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(260 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(265 100 100)"/><line x1="100" y1="6" x2="100" y2="13" transform="rotate(270 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(275 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(280 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(285 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(290 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(295 100 100)"/><line x1="100" y1="6" x2="100" y2="13" transform="rotate(300 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(305 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(310 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(315 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(320 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(325 100 100)"/><line x1="100" y1="6" x2="100" y2="13" transform="rotate(330 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(335 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(340 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(345 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(350 100 100)"/><line x1="100" y1="9" x2="100" y2="13" transform="rotate(355 100 100)"/></g>
+      </svg>
+      <i class="boot-splash__star" style="--x: 12%; --y: 14%; --s: 2px; --d: 2.6s"></i>
+      <i class="boot-splash__star" style="--x: 81%; --y: 10%; --s: 3px; --d: 3.2s; --w: 0.4s"></i>
+      <i class="boot-splash__star" style="--x: 67%; --y: 22%; --s: 1.5px; --d: 2.2s; --w: 1s"></i>
+      <i class="boot-splash__star" style="--x: 22%; --y: 66%; --s: 2px; --d: 3.6s; --w: 0.7s"></i>
+      <i class="boot-splash__star" style="--x: 88%; --y: 62%; --s: 1.5px; --d: 2.8s; --w: 1.4s"></i>
+      <i class="boot-splash__star" style="--x: 52%; --y: 74%; --s: 2.5px; --d: 3s; --w: 0.2s"></i>
+      <i class="boot-splash__star" style="--x: 7%; --y: 86%; --s: 1.5px; --d: 2.4s; --w: 1.8s"></i>
+      <i class="boot-splash__star" style="--x: 36%; --y: 9%; --s: 1.5px; --d: 3.4s; --w: 0.9s"></i>
+      <div class="boot-splash__title">
+        <svg class="boot-splash__mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0 L14 10 L24 12 L14 14 L12 24 L10 14 L0 12 L10 10 Z" fill="#fbecc3" /></svg>
+        <span class="boot-splash__name">CONSTELADOS</span>
+        <span class="boot-splash__rule"></span>
+        <span class="boot-splash__tag">O céu está apagando.</span>
+      </div>
       <div class="boot-splash__loader">
         <div class="boot-splash__bar"><div class="boot-splash__fill"></div></div>
+        <span class="boot-splash__hint">AJUSTANDO A LUNETA</span>
       </div>
     </div>
     <div id="rotate-hint" aria-live="polite">

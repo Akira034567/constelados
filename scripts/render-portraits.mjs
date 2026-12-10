@@ -1,0 +1,52 @@
+/**
+ * Fotografa os heróis 3D e os Eclipsados para a interface (`public/portraits/*.webp`).
+ *
+ *   npm run portraits            # todos
+ *   npm run portraits -- orion   # só alguns
+ *
+ * Sobe o Vite, abre `portraits.html` no Chromium do Playwright (WebGL por software, então roda em
+ * qualquer máquina) e salva o que a página devolve. Rode de novo sempre que a arte de um herói mudar.
+ */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { chromium } from "@playwright/test";
+import { createServer } from "vite";
+
+const root = resolve(import.meta.dirname, "..");
+const out = resolve(root, "public/portraits");
+mkdirSync(out, { recursive: true });
+
+const HEROES = ["lince", "flecha", "corvo", "lira", "cisne", "escorpiao", "cassiopeia", "orion"];
+const ENEMIES = ["fragmento", "lente", "buraco", "eclipse"];
+const only = process.argv.slice(2);
+const pick = (ids) => (only.length ? ids.filter((id) => only.includes(id)) : ids);
+
+const server = await createServer({ root, server: { port: 5188, strictPort: false, host: "127.0.0.1" }, logLevel: "warn" });
+await server.listen();
+const base = server.resolvedUrls.local[0];
+const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+
+try {
+  const jobs = [
+    { framing: "bust", kind: "hero", ids: pick(HEROES) },
+    { framing: "full", kind: "hero", ids: pick(HEROES) },
+    { framing: "enemy", kind: "enemy", ids: pick(ENEMIES) },
+  ];
+  for (const { framing, kind, ids } of jobs) {
+    if (!ids.length) continue;
+    const page = await browser.newPage();
+    page.on("pageerror", (e) => console.error("  erro na página:", e.message));
+    await page.goto(`${base}portraits.html?framing=${framing}`);
+    await page.waitForFunction(() => window.portraitsReady === true, null, { timeout: 60_000 });
+    for (const id of ids) {
+      const url = await page.evaluate((subject) => window.shoot(subject), { kind, id });
+      const file = kind === "enemy" ? `enemy-${id}.webp` : `${id}-${framing}.webp`;
+      writeFileSync(resolve(out, file), Buffer.from(url.split(",")[1], "base64"));
+      console.log(`  ${file}`);
+    }
+    await page.close();
+  }
+} finally {
+  await browser.close();
+  await server.close();
+}

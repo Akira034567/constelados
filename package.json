@@ -14,7 +14,8 @@
     "test:watch": "vitest",
     "test:e2e": "npm run build && playwright test",
     "preview": "vite preview",
-    "icons": "node scripts/make-icons.mjs"
+    "icons": "node scripts/make-icons.mjs",
+    "portraits": "node scripts/render-portraits.mjs"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.3.1",

@@ -1,0 +1,104 @@
+/* Observatório: animações da carta do herói, do medidor do telescópio e do resumo. */
+
+/* Só transform e opacity: roda no compositor, sem repintar a carta a cada quadro. */
+@keyframes obs-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(2.4) rotate(-25deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(0.88) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0);
+  }
+}
+
+.obs-stamp {
+  display: inline-block;
+  opacity: 0;
+  animation: obs-stamp 420ms cubic-bezier(0.2, 1.2, 0.4, 1) forwards;
+}
+
+@keyframes obs-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(1.12);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.obs-rise {
+  opacity: 0;
+  letter-spacing: 0.04em;
+  animation: obs-rise 700ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes obs-fade {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.obs-fade {
+  opacity: 0;
+  animation: obs-fade 500ms ease-out forwards;
+}
+
+@keyframes obs-float {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.35;
+  }
+  50% {
+    transform: translateY(-10px);
+    opacity: 1;
+  }
+}
+
+.obs-chevron {
+  animation: obs-float 1.4s ease-in-out infinite;
+}
+
+@keyframes obs-breathe {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.obs-breathe {
+  animation: obs-breathe 2s ease-in-out infinite;
+}
+
+/* Brilho girando em volta das cartas ★5 e ★6 do resumo. */
+@keyframes obs-halo {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.obs-halo {
+  position: absolute;
+  inset: -40%;
+  background: conic-gradient(from 0deg, transparent 0deg, var(--halo) 40deg, transparent 90deg, transparent 180deg, var(--halo) 220deg, transparent 270deg);
+  animation: obs-halo 3.2s linear infinite;
+  opacity: 0.85;
+}

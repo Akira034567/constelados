@@ -9,6 +9,8 @@ interface Props {
   dim?: boolean;
   /** Quantas estrelas acesas em ouro (Despertares), da mais brilhante para a mais fraca. */
   lit?: number;
+  /** Sem o fundo de céu (para pôr por trás de um retrato). */
+  transparent?: boolean;
   className?: string;
 }
 
@@ -16,7 +18,7 @@ interface Props {
  * A constelação do herói em SVG, com posições, brilho e cor reais. A proporção é a do céu: o desenho
  * fica centrado num quadro quadrado, sem esticar.
  */
-export function ConstellationArt({ heroId, dim = false, lit = 0, className = "" }: Props) {
+export function ConstellationArt({ heroId, dim = false, lit = 0, transparent = false, className = "" }: Props) {
   const id = useId();
   const def = HEROES[heroId];
   const { stars, lines, width, height } = CONSTELLATIONS[heroId]!;
@@ -45,7 +47,7 @@ export function ConstellationArt({ heroId, dim = false, lit = 0, className = "" 
           </feMerge>
         </filter>
       </defs>
-      <rect width="100" height="100" fill={`url(#${id}-bg)`} />
+      {!transparent && <rect width="100" height="100" fill={`url(#${id}-bg)`} />}
       <g stroke={color} strokeOpacity={dim ? 0.5 : 0.7} strokeWidth="0.9" strokeLinecap="round" filter={dim ? undefined : `url(#${id}-glow)`}>
         {lines.map(([a, b], i) => (
           <line key={i} x1={px(stars[a]!.x)} y1={py(stars[a]!.y)} x2={px(stars[b]!.x)} y2={py(stars[b]!.y)} />

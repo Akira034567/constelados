@@ -8,7 +8,7 @@ const VARIANTS: Record<Variant, string> = {
   violet: "btn-violet font-bold",
   glass: "glass text-star font-semibold",
   ghost: "bg-transparent text-dim font-semibold",
-  danger: "bg-danger/90 text-white font-bold shadow-[0_6px_20px_rgba(255,93,115,0.35)]",
+  danger: "bg-danger/90 text-white font-bold shadow-[0_8px_22px_-6px_rgba(255,95,120,0.5)]",
 };
 
 export interface ButtonProps extends HTMLMotionProps<"button"> {
@@ -30,7 +30,7 @@ export function Button({ variant = "glass", sound = "tap", className = "", onCli
         if (sound) sfx(sound);
         onClick?.(event);
       }}
-      className={`interactive inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl px-5 transition-opacity disabled:opacity-40 ${VARIANTS[variant]} ${className}`}
+      className={`interactive inline-flex min-h-12 items-center justify-center gap-2 rounded-[16px] px-5 tracking-[0.01em] transition-opacity disabled:opacity-35 ${VARIANTS[variant]} ${className}`}
       {...rest}
     />
   );

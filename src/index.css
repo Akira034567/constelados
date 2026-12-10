@@ -1,29 +1,42 @@
 @import "tailwindcss";
 @import "@fontsource-variable/outfit";
+@import "@fontsource/marcellus";
+@import "@fontsource/cormorant-garamond/500-italic.css";
+
+/* Telas baixas (celular com as barras do navegador à mostra): o HUD encolhe para o tabuleiro caber. */
+@custom-variant short (@media (max-height: 740px));
 
 /*
  * Tokens com valores literais: um token que aponta para outro com var() congela no :root
  * e não acompanha mudanças.
+ *
+ * Direção visual: um atlas celeste de luxo. Fundo quase preto azulado, painéis escuros com borda
+ * fina, ouro champanhe para o que é importante, uma fonte romana (Marcellus) para nomes e títulos e
+ * a Outfit para o resto. Cor forte só onde comunica: movimento (ciano), perigo (rosa), raridade.
  */
 @theme {
   --font-sans: "Outfit Variable", system-ui, sans-serif;
-  --color-ink-950: #070b1f;
-  --color-ink-900: #0d1433;
-  --color-ink-800: #151d45;
-  --color-ink-700: #212b5c;
-  --color-ink-600: #2e3a75;
-  --color-star: #eef1ff;
-  --color-dim: #9aa3c7;
-  --color-faint: #5f6894;
-  --color-gold: #f5c04a;
-  --color-gold-soft: #fff3c4;
-  --color-violet: #a78bfa;
-  --color-cyan: #67e8f9;
-  --color-danger: #ff5d73;
-  --color-heal: #5eead4;
+  --font-display: "Marcellus", "Cinzel", Georgia, serif;
+  --font-lore: "Cormorant Garamond", Georgia, serif;
+  --color-ink-950: #05070f;
+  --color-ink-900: #0a0e1e;
+  --color-ink-800: #11162e;
+  --color-ink-700: #1a2042;
+  --color-ink-600: #283058;
+  --color-star: #f2f4ff;
+  --color-dim: #a3abc9;
+  --color-faint: #626b92;
+  --color-gold: #edc56b;
+  --color-gold-soft: #fbecc3;
+  --color-gold-deep: #b98a35;
+  --color-violet: #a993ff;
+  --color-cyan: #7fe3f0;
+  --color-move: #6ad5ff;
+  --color-danger: #ff5f78;
+  --color-heal: #63e6c3;
   --color-r3: #b8c4d6;
-  --color-r4: #a78bfa;
-  --color-r5: #f5c04a;
+  --color-r4: #a993ff;
+  --color-r5: #edc56b;
   --color-r6: #ff9de2;
 }
 
@@ -35,8 +48,8 @@ body,
 
 body {
   margin: 0;
-  background: #070b1f;
-  color: #eef1ff;
+  background: #05070f;
+  color: #f2f4ff;
   font-family: "Outfit Variable", system-ui, sans-serif;
   overscroll-behavior: none;
   -webkit-font-smoothing: antialiased;
@@ -61,7 +74,7 @@ button:disabled {
   width: 100vw;
   height: 100dvh;
   overflow: hidden;
-  background: radial-gradient(ellipse at 50% 18%, #1d2462 0%, #0d1433 45%, #070b1f 85%);
+  background: radial-gradient(ellipse at 50% 18%, #141a3e 0%, #0a0e1e 50%, #05070f 88%);
 }
 
 html:not(.is-touch) body {
@@ -69,9 +82,9 @@ html:not(.is-touch) body {
   align-items: center;
   justify-content: center;
   background:
-    radial-gradient(circle at 20% 20%, rgba(167, 139, 250, 0.12), transparent 40%),
-    radial-gradient(circle at 80% 80%, rgba(245, 192, 74, 0.08), transparent 40%),
-    #04061a;
+    radial-gradient(circle at 20% 20%, rgba(169, 147, 255, 0.08), transparent 40%),
+    radial-gradient(circle at 80% 80%, rgba(237, 197, 107, 0.06), transparent 40%),
+    #03040a;
 }
 
 html:not(.is-touch) .app-frame {
@@ -79,9 +92,9 @@ html:not(.is-touch) .app-frame {
   height: min(900px, 100dvh);
   border-radius: 36px;
   box-shadow:
-    0 0 0 10px #0b0f27,
-    0 0 0 11px rgba(160, 180, 255, 0.18),
-    0 40px 120px rgba(0, 0, 0, 0.6);
+    0 0 0 10px #090c1c,
+    0 0 0 11px rgba(190, 205, 255, 0.12),
+    0 40px 120px rgba(0, 0, 0, 0.7);
 }
 
 @media (max-height: 720px) {
@@ -100,6 +113,8 @@ html:not(.is-touch) .app-frame {
 .ui-layer {
   position: absolute;
   inset: 0;
+  /* Acima dos rótulos 3D (drei <Html>, z-index até ~30): a interface nunca fica atrás de um rótulo. */
+  z-index: 40;
   pointer-events: none;
 }
 
@@ -119,45 +134,93 @@ html:not(.is-touch) .app-frame {
   padding-bottom: max(10px, env(safe-area-inset-bottom));
 }
 
+/* ------------------------------------------------------------------ superfícies */
+
+/** Painel padrão: vidro escuro, borda de um fio e sombra longa. */
 .glass {
-  background: linear-gradient(180deg, rgba(33, 43, 92, 0.72), rgba(13, 20, 51, 0.78));
-  border: 1px solid rgba(160, 180, 255, 0.16);
+  background: linear-gradient(180deg, rgba(24, 29, 58, 0.8), rgba(10, 13, 30, 0.88));
+  border: 1px solid rgba(190, 205, 255, 0.09);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 10px 30px rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 18px 40px -14px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(18px) saturate(1.25);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
 }
 
+/** Bloco dentro de um painel: mais fundo, borda quase invisível. */
+.well {
+  background: rgba(3, 5, 14, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.045);
+}
+
+/** Linha fina dourada que some nas pontas (separa seções sem pesar). */
+.rule {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(237, 197, 107, 0.35), transparent);
+}
+
+/** Rótulo pequeno em caixa alta, com respiro entre as letras. */
+.label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #a3abc9;
+}
+
+.display {
+  font-family: "Marcellus", Georgia, serif;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+
+/* ------------------------------------------------------------------ botões */
+
 .btn-gold {
-  background: linear-gradient(180deg, #ffe08a 0%, #f5c04a 55%, #d99a22 100%);
-  color: #2a1a00;
+  background: linear-gradient(180deg, #fbe5a8 0%, #edc56b 46%, #c9963d 100%);
+  color: #241703;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.6),
-    0 6px 20px rgba(245, 192, 74, 0.35);
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -2px 0 rgba(120, 70, 10, 0.3),
+    0 10px 26px -8px rgba(237, 197, 107, 0.55);
 }
 
 .btn-violet {
-  background: linear-gradient(180deg, #c4b5fd 0%, #8b5cf6 60%, #6d3fe0 100%);
+  background: linear-gradient(180deg, #cfc3ff 0%, #9a7dff 50%, #6d4fe0 100%);
   color: #fff;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.4),
-    0 6px 20px rgba(139, 92, 246, 0.35);
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -2px 0 rgba(40, 20, 110, 0.35),
+    0 10px 26px -8px rgba(154, 125, 255, 0.55);
 }
 
+.btn-ghost-line {
+  background: transparent;
+  border: 1px solid rgba(190, 205, 255, 0.14);
+}
+
+/* ------------------------------------------------------------------ raridade e brilho */
+
 .holo {
-  background: linear-gradient(120deg, #ff9de2, #a78bfa, #67e8f9, #fff3c4, #ff9de2);
+  background: linear-gradient(120deg, #ff9de2, #a993ff, #7fe3f0, #fbecc3, #ff9de2);
   background-size: 300% 300%;
   animation: holo-shift 4s linear infinite;
 }
 
 .holo-text {
-  background: linear-gradient(120deg, #ff9de2, #a78bfa, #67e8f9, #fff3c4, #ff9de2);
+  background: linear-gradient(120deg, #ff9de2, #a993ff, #7fe3f0, #fbecc3, #ff9de2);
   background-size: 300% 300%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   animation: holo-shift 4s linear infinite;
+}
+
+.gold-text {
+  background: linear-gradient(180deg, #fff6d8 0%, #f3d488 45%, #c9963d 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 @keyframes holo-shift {
@@ -175,11 +238,53 @@ html:not(.is-touch) .app-frame {
 
 @keyframes pulse-ring {
   0% {
-    box-shadow: 0 0 0 0 rgba(245, 192, 74, 0.55);
+    box-shadow: 0 0 0 0 rgba(237, 197, 107, 0.55);
   }
   100% {
-    box-shadow: 0 0 0 14px rgba(245, 192, 74, 0);
+    box-shadow: 0 0 0 14px rgba(237, 197, 107, 0);
   }
+}
+
+/** Brilho que passa por cima (cartas raras, ultimate pronta). */
+.sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.sheen::after {
+  content: "";
+  position: absolute;
+  inset: -20% -60%;
+  background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, 0.28) 50%, transparent 60%);
+  transform: translateX(-60%);
+  animation: sheen 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes sheen {
+  0%,
+  55% {
+    transform: translateX(-60%);
+  }
+  100% {
+    transform: translateX(60%);
+  }
+}
+
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+.twinkle {
+  animation: twinkle 1.8s ease-in-out infinite;
 }
 
 .no-scrollbar {

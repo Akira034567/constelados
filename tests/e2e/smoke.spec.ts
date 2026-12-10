@@ -154,7 +154,7 @@ test("conta nova: invocar, montar esquadrão e lutar com toque", async ({ page }
     if (phase === "won" || phase === "lost") break;
   }
 
-  await expect(page.getByText(/Vitória!|Derrota/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/^(Vitória|Derrota)$/)).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: info.outputPath("resultado.png") });
   await page.getByRole("button", { name: /Seguir viagem|Continuar/ }).click();
   await expect(page.getByText(/Ganho na expedição|O céu reacendeu|O Eclipse venceu/)).toBeVisible();

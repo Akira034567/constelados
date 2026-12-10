@@ -2,26 +2,55 @@ import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
 
+/**
+ * Efeitos do céu inteiro, escritos por quem dirige a cena (a cinemática do Observatório) e lidos a
+ * cada quadro aqui, com suavização. Fora disso fica nos valores neutros.
+ * - `boost`: brilho e tamanho das estrelas (1 = normal);
+ * - `dim`: 0 → 1 apaga o céu (o eclipse antes da ★6);
+ * - `tint` / `tintMix`: cor das estrelas (arco-íris na supernova);
+ * - `glow`: cor somada à nebulosa (clarões dourados, aurora).
+ */
+export const skyFx = {
+  boost: 1,
+  dim: 0,
+  tint: new THREE.Color("#dfe6ff"),
+  tintMix: 0,
+  glow: new THREE.Color(0, 0, 0),
+};
+
+export function resetSkyFx(): void {
+  skyFx.boost = 1;
+  skyFx.dim = 0;
+  skyFx.tintMix = 0;
+  skyFx.glow.setRGB(0, 0, 0);
+}
+
 const vertex = /* glsl */ `
   attribute float size;
   attribute float phase;
   uniform float time;
+  uniform float boost;
   varying float vTwinkle;
   void main() {
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    vTwinkle = 0.55 + 0.45 * sin(time * (0.6 + phase * 1.7) + phase * 40.0);
-    gl_PointSize = size * (300.0 / -mv.z);
+    vTwinkle = 0.55 + 0.45 * sin(time * (0.6 + phase * 1.7) * (0.6 + 0.4 * boost) + phase * 40.0);
+    gl_PointSize = size * (300.0 / -mv.z) * (0.8 + 0.2 * boost);
     gl_Position = projectionMatrix * mv;
   }
 `;
 
 const fragment = /* glsl */ `
   uniform vec3 tint;
+  uniform vec3 tint2;
+  uniform float tintMix;
+  uniform float boost;
+  uniform float dim;
   varying float vTwinkle;
   void main() {
     float d = length(gl_PointCoord - 0.5);
     float core = smoothstep(0.5, 0.0, d);
-    gl_FragColor = vec4(tint * vTwinkle * 1.6, core * core * vTwinkle);
+    vec3 color = mix(tint, tint2, tintMix);
+    gl_FragColor = vec4(color * vTwinkle * 1.6 * boost, core * core * vTwinkle * (1.0 - dim));
   }
 `;
 
@@ -49,12 +78,30 @@ export function Starfield({ count = 1400, radius = 40 }: { count?: number; radiu
     return g;
   }, [count, radius]);
 
-  const uniforms = useMemo(() => ({ time: { value: 0 }, tint: { value: new THREE.Color("#dfe6ff") } }), []);
+  const uniforms = useMemo(
+    () => ({
+      time: { value: 0 },
+      tint: { value: new THREE.Color("#dfe6ff") },
+      tint2: { value: new THREE.Color("#dfe6ff") },
+      tintMix: { value: 0 },
+      boost: { value: 1 },
+      dim: { value: 0 },
+    }),
+    [],
+  );
   const group = useRef<THREE.Points>(null);
 
   useFrame((state, delta) => {
-    if (material.current) material.current.uniforms.time!.value = state.clock.elapsedTime;
     if (group.current) group.current.rotation.y += delta * 0.006;
+    // Segue os efeitos do céu com uma mola curta: o clarão sobe rápido, mas sem saltar.
+    const k = 1 - Math.exp(-14 * Math.min(delta, 0.1));
+    // O R3F clona os uniforms ao montar o material: mexe nos do material, não nos do useMemo.
+    const u = (material.current?.uniforms ?? uniforms) as typeof uniforms;
+    u.time.value = state.clock.elapsedTime;
+    u.boost.value += (skyFx.boost - u.boost.value) * k;
+    u.dim.value += (skyFx.dim - u.dim.value) * k;
+    u.tintMix.value += (skyFx.tintMix - u.tintMix.value) * k;
+    u.tint2.value.lerp(skyFx.tint, k);
   });
 
   return (
@@ -71,7 +118,7 @@ export function Nebula() {
       new THREE.ShaderMaterial({
         side: THREE.BackSide,
         depthWrite: false,
-        uniforms: {},
+        uniforms: { dim: { value: 0 }, glow: { value: new THREE.Color(0, 0, 0) } },
         vertexShader: /* glsl */ `
           varying vec3 vDir;
           void main() {
@@ -80,21 +127,33 @@ export function Nebula() {
           }
         `,
         fragmentShader: /* glsl */ `
+          uniform float dim;
+          uniform vec3 glow;
           varying vec3 vDir;
           void main() {
             float h = vDir.y * 0.5 + 0.5;
-            vec3 deep = vec3(0.027, 0.043, 0.12);
-            vec3 mid = vec3(0.09, 0.1, 0.3);
+            // Quase preto azulado, com uma faixa de Via Láctea violeta e um sopro de ouro e azul-petróleo.
+            vec3 deep = vec3(0.014, 0.02, 0.05);
+            vec3 mid = vec3(0.05, 0.058, 0.15);
             vec3 col = mix(mid, deep, smoothstep(0.35, 0.9, h));
             float band = exp(-pow((vDir.y - 0.12 + 0.25 * vDir.x) * 3.2, 2.0));
-            col += vec3(0.22, 0.12, 0.38) * band * 0.55;
-            col += vec3(0.35, 0.22, 0.08) * exp(-pow((vDir.x - 0.6) * 2.5, 2.0) - pow((vDir.y - 0.25) * 3.0, 2.0)) * 0.35;
-            gl_FragColor = vec4(col, 1.0);
+            col += vec3(0.16, 0.09, 0.3) * band * 0.5;
+            col += vec3(0.3, 0.2, 0.08) * exp(-pow((vDir.x - 0.6) * 2.5, 2.0) - pow((vDir.y - 0.25) * 3.0, 2.0)) * 0.28;
+            col += vec3(0.03, 0.12, 0.14) * exp(-pow((vDir.x + 0.7) * 2.2, 2.0) - pow((vDir.y + 0.05) * 2.6, 2.0)) * 0.6;
+            // Clarão vindo de cima (onde a cinemática acontece), mais forte no alto.
+            col += glow * (0.35 + 0.65 * smoothstep(-0.2, 0.8, vDir.y));
+            gl_FragColor = vec4(col * (1.0 - dim), 1.0);
           }
         `,
       }),
     [],
   );
+  useFrame((_, delta) => {
+    const k = 1 - Math.exp(-14 * Math.min(delta, 0.1));
+    const u = material.uniforms;
+    u.dim!.value += (skyFx.dim - u.dim!.value) * k;
+    (u.glow!.value as THREE.Color).lerp(skyFx.glow, k);
+  });
   return (
     <mesh material={material} frustumCulled={false}>
       <sphereGeometry args={[60, 24, 16]} />

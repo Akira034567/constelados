@@ -9,6 +9,8 @@ declare global {
       core?: typeof import("../game/core/battle");
       meta?: typeof import("../store/meta");
       nav?: typeof import("../app/nav").useNav;
+      /** Só no dev: encena um resultado do Observatório e congela o relógio (screenshots da cinemática). */
+      summon?: Record<string, unknown>;
     };
   }
 }

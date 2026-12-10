@@ -3,8 +3,8 @@ import type { HeroClass, Rarity } from "../game/core/types";
 
 export const RARITY_COLOR: Record<Rarity, string> = {
   3: "#b8c4d6",
-  4: "#a78bfa",
-  5: "#f5c04a",
+  4: "#a993ff",
+  5: "#edc56b",
   6: "#ff9de2",
 };
 
@@ -88,6 +88,43 @@ export function LevelPill({ level, ascension = 0, compact = false, className = "
     >
       Nv {level}
       {ascension > 0 && <span className="text-gold">{compact ? `✦${ascension}` : "✦".repeat(ascension)}</span>}
+    </span>
+  );
+}
+
+/** Brilho de quatro pontas: a carga da ultimate (diferente da estrela de raridade, de cinco). */
+const SPARK = "M12 1.5c.9 6.1 3.4 8.6 9.5 9.5v2c-6.1.9-8.6 3.4-9.5 9.5h-2c-.9-6.1-3.4-8.6-9.5-9.5v-2c6.1-.9 8.6-3.4 9.5-9.5z";
+
+/**
+ * Carga da ultimate como estrelas que se acendem uma a uma. Cheia: todas em ouro, cintilando.
+ * `compact` encolhe o espaço entre elas (embaixo da barra de vida, no tabuleiro).
+ */
+export function UltStars({ charge, cost, size = 9, className = "" }: { charge: number; cost: number; size?: number; className?: string }) {
+  if (cost <= 0) return null;
+  const full = charge >= cost;
+  return (
+    <span className={`inline-flex items-center gap-[1px] ${className}`} role="img" aria-label={full ? "Ultimate pronta" : `Ultimate ${charge} de ${cost}`}>
+      {Array.from({ length: cost }, (_, i) => {
+        const lit = i < charge;
+        return (
+          <svg
+            key={i}
+            width={size}
+            height={size}
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            className={full ? "twinkle" : ""}
+            style={{
+              animationDelay: `${i * 0.15}s`,
+              transition: "transform 380ms cubic-bezier(.2,1.8,.4,1), filter 380ms",
+              transform: lit ? "scale(1)" : "scale(0.78)",
+              filter: lit ? `drop-shadow(0 0 ${full ? 4 : 2}px ${full ? "#ffd36b" : "rgba(237,197,107,0.7)"})` : "none",
+            }}
+          >
+            <path d={SPARK} fill={lit ? (full ? "#fff0b8" : "#e8cf8c") : "rgba(200,210,255,0.16)"} stroke={lit ? "none" : "rgba(200,210,255,0.35)"} strokeWidth="1.2" />
+          </svg>
+        );
+      })}
     </span>
   );
 }

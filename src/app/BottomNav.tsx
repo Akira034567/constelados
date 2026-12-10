@@ -20,7 +20,7 @@ export function BottomNav() {
 
   return (
     <motion.nav
-      className="glass safe-bottom interactive relative z-30 mx-2 mb-2 grid grid-cols-5 items-end rounded-[26px] px-1 pt-1.5"
+      className="glass safe-bottom interactive relative z-30 mx-3 mb-2 grid grid-cols-5 items-end rounded-[26px] px-1 pt-2"
       initial={{ y: "160%" }}
       animate={{ y: 0 }}
       exit={{ y: "160%", transition: { duration: 0.18 } }}
@@ -43,24 +43,33 @@ export function BottomNav() {
               sfx("tap");
               go(target);
             }}
-            className="relative flex min-h-12 flex-col items-center justify-end gap-0.5 pb-1"
+            className="relative flex min-h-12 flex-col items-center justify-end gap-1 pb-1"
             aria-current={active ? "page" : undefined}
           >
             {center ? (
-              <span
-                className={`-mt-6 grid size-14 place-items-center rounded-full border-4 border-ink-900 ${active ? "btn-gold" : "btn-violet"}`}
-                style={{ boxShadow: active ? "0 0 24px rgba(245,192,74,0.6)" : "0 0 18px rgba(139,92,246,0.5)" }}
-              >
-                <Icon size={24} />
+              <span className="relative -mt-7 grid size-[58px] place-items-center rounded-full p-[1.5px]" style={{ background: "linear-gradient(160deg,#fbe5a8,#b98a35 60%,#fbe5a8)" }}>
+                <span
+                  className={`grid size-full place-items-center rounded-full ${active ? "btn-gold" : "bg-ink-900"}`}
+                  style={{ boxShadow: active ? "0 0 26px rgba(237,197,107,0.55)" : "0 0 22px rgba(237,197,107,0.22), inset 0 1px 0 rgba(255,255,255,0.08)" }}
+                >
+                  <Icon size={24} className={active ? "text-[#241703]" : "text-gold"} strokeWidth={1.8} />
+                </span>
+                {dot && <span className="absolute top-0.5 right-0.5 size-2.5 rounded-full border-2 border-ink-900 bg-gold" />}
               </span>
             ) : (
-              <span className="relative grid h-8 w-12 place-items-center">
-                {active && <motion.span layoutId="tab-pill" className="absolute inset-0 rounded-full bg-star/12" transition={{ type: "spring", stiffness: 500, damping: 36 }} />}
-                <Icon size={21} className={active ? "text-gold" : "text-dim"} />
+              <span className="relative grid h-7 w-12 place-items-center">
+                {active && (
+                  <motion.span
+                    layoutId="tab-glow"
+                    className="absolute -top-2 h-[3px] w-6 rounded-full bg-gold shadow-[0_0_10px_rgba(237,197,107,0.9)]"
+                    transition={{ type: "spring", stiffness: 500, damping: 36 }}
+                  />
+                )}
+                <Icon size={21} strokeWidth={active ? 2 : 1.7} className={active ? "text-gold" : "text-dim"} />
+                {dot && <span className="absolute top-0 right-2 size-2 rounded-full bg-gold shadow-[0_0_8px_#edc56b]" />}
               </span>
             )}
-            <span className={`text-[10px] font-semibold ${active ? "text-star" : "text-dim"}`}>{label}</span>
-            {dot && <span className="absolute top-0.5 right-3 size-2 rounded-full bg-gold shadow-[0_0_8px_#f5c04a]" />}
+            <span className={`text-[10px] font-semibold tracking-wide ${active ? "text-star" : "text-faint"}`}>{label}</span>
           </motion.button>
         );
       })}

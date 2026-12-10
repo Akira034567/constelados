@@ -21,7 +21,13 @@ npm run build
 npx playwright install chromium
 npm run test:e2e     # fluxo completo em Pixel 7 e iPhone 14 emulados
 npm run icons        # regera os PNGs do app a partir de public/icons/icon.svg
+npm run portraits    # refotografa os retratos dos heróis e inimigos (public/portraits/)
 ```
+
+**Retratos:** as fichas, o HUD da batalha e o gacha mostram o rosto de cada herói fotografado do
+próprio modelo 3D. Mudou um herói, uma roupa ou um inimigo? Rode `npm run portraits` (ou
+`npm run portraits -- orion` para um só) e confira as imagens em `public/portraits/`. A página
+`portraits.html` é o estúdio usado pelo script (só no `npm run dev`).
 
 **Atalhos de URL:**
 

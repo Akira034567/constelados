@@ -1,50 +1,40 @@
-import { Outlines } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { Rarity } from "../core/types";
 import { HEROES, type HeroId } from "../data/heroes";
 import { ConstellationHalo } from "./ConstellationHalo";
 import { acquireHero, releaseHero, type HeroInstance } from "./heroModels";
-import { GEO, glow, toon } from "./toon";
-import { useQuality } from "./quality";
+import { GEO, glow } from "./toon";
 
-const PEDESTAL: Record<Rarity, string> = { 3: "#aeb9cc", 4: "#8b6cf0", 5: "#e8b23e", 6: "#ffffff" };
-const OUTLINE = "#0a0e26";
+/** Cor do filete aceso no pedestal, pela raridade. */
+const RIM: Record<Rarity, string> = { 3: "#c9d4ea", 4: "#a993ff", 5: "#f2c96c", 6: "#ffffff" };
 /** Escala do herói (1,70 m de corpo) na miniatura: um pouco mais de uma casa de altura. */
 const SCALE = 0.7;
-const PEDESTAL_TOP = 0.15;
+const PEDESTAL_TOP = 0.1;
 
-/** Malha com contorno toon (casco invertido) quando a qualidade permite. */
-function Part({
-  geometry,
-  material,
-  position,
-  outline = true,
-  children,
-}: {
-  geometry: THREE.BufferGeometry;
-  material: THREE.Material;
-  position?: [number, number, number];
-  outline?: boolean;
-  children?: ReactNode;
-}) {
-  const { outlines } = useQuality();
-  return (
-    <mesh geometry={geometry} material={material} position={position}>
-      {outline && outlines && <Outlines thickness={0.022} color={OUTLINE} />}
-      {children}
-    </mesh>
-  );
-}
+/** Pedra escura polida (reflete o ambiente de estúdio): o herói é a cor, o pedestal é o palco. */
+const STONE = new THREE.MeshStandardMaterial({ color: "#161b36", metalness: 0.55, roughness: 0.38 });
+const STONE_EDGE = new THREE.MeshStandardMaterial({ color: "#2a3260", metalness: 0.7, roughness: 0.3 });
+const BODY = new THREE.CylinderGeometry(0.4, 0.43, 0.08, 6);
+const LIP = new THREE.CylinderGeometry(0.43, 0.43, 0.02, 6);
+/** Filete de luz embutido no topo, um pouco para dentro da borda. */
+const INLAY = new THREE.RingGeometry(0.33, 0.355, 6);
 
-/** Pedestal da ★6: a cor gira pelo arco-íris, como a moldura holográfica das cartas. */
-function HoloPedestal() {
-  const material = useMemo(() => toon("#ffffff").clone(), []);
+function Pedestal({ rarity }: { rarity: Rarity }) {
+  const holo = useMemo(() => (rarity === 6 ? glow("#ffffff", 1.8).clone() : null), [rarity]);
   useFrame(({ clock }) => {
-    material.color.setHSL((clock.elapsedTime * 0.12) % 1, 0.75, 0.72);
+    // ★6: o filete gira pelo arco-íris, como a moldura holográfica das cartas.
+    holo?.color.setHSL((clock.elapsedTime * 0.12) % 1, 0.8, 0.7).multiplyScalar(1.8);
   });
-  return <Part geometry={GEO.pedestal} material={material} position={[0, 0.07, 0]} />;
+  const rim = holo ?? glow(RIM[rarity], rarity >= 5 ? 1.7 : 1.25);
+  return (
+    <group>
+      <mesh geometry={BODY} material={STONE} position={[0, 0.04, 0]} />
+      <mesh geometry={LIP} material={STONE_EDGE} position={[0, 0.085, 0]} />
+      <mesh geometry={INLAY} material={rim} position={[0, 0.097, 0]} rotation={[-Math.PI / 2, 0, Math.PI / 6]} />
+    </group>
+  );
 }
 
 /** Enquanto o herói é montado: a estrela dele pulsando sobre o pedestal. */
@@ -104,15 +94,7 @@ export function Figurine({ heroId, halo = false, pedestal = true }: FigurineProp
   const def = HEROES[heroId];
   return (
     <group>
-      {pedestal &&
-        (def.rarity === 6 ? (
-          <HoloPedestal />
-        ) : (
-          <>
-            <Part geometry={GEO.pedestal} material={toon(PEDESTAL[def.rarity])} position={[0, 0.07, 0]} />
-            <Part geometry={GEO.pedestalRim} material={glow(PEDESTAL[def.rarity], def.rarity >= 5 ? 1.6 : 1.1)} position={[0, 0.15, 0]} outline={false} />
-          </>
-        ))}
+      {pedestal && <Pedestal rarity={def.rarity} />}
       <group position={[0, pedestal ? PEDESTAL_TOP : 0, 0]}>
         <HeroBody heroId={heroId} />
       </group>
