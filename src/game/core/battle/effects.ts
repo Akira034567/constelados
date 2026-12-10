@@ -1,6 +1,6 @@
 import { ENEMIES, enemyStats, type EnemyKind } from "../../data/enemies";
 import { DOWN, type Dir, type Pos } from "../types";
-import { add, alive, byId, cells, enemies, face, heroes, inBounds, isAdjacent, key, unitAt } from "./grid";
+import { add, alive, backingUp, byId, cells, enemies, face, heroes, inBounds, isAdjacent, key, same, serpentBack, unitAt } from "./grid";
 import { afterDamage, armorOf, ashes, attackBonus, ignoresShield, immunity, onDeath, onKill, takenBonus } from "./passives";
 import { canDisplace, fieldAt, removeField, root, type DisplaceOptions } from "./status";
 import type { BattleEvent, BattleState, Unit } from "./types";
@@ -413,7 +413,13 @@ export function moveAlong(ctx: Ctx, unit: Unit, path: Pos[], opts: { carried?: b
   // Quem anda fica de frente para onde deu o último passo.
   face(unit, route[route.length - 2]!, tip);
   if (opts.grow) unit.body = [...route.slice(0, -1).reverse(), ...(unit.body ?? [])];
-  else if (unit.body?.length) {
+  else if (backingUp(unit, route)) {
+    // Dragão de ré: a cauda puxa e a cabeça recua pelo corpo, olhando para longe dele.
+    const back = serpentBack(ctx.s, unit, route.length - 1).find((b) => b.head.length === route.length && b.head.every((p, i) => same(p, route[i]!)));
+    if (!back) return;
+    unit.body = back.parts.slice(1);
+    face(unit, back.parts[1]!, tip);
+  } else if (unit.body?.length) {
     // O corpo do Dragão segue o rastro da cabeça.
     const trail = [...[...unit.body].reverse(), ...route];
     unit.body = trail.slice(-1 - unit.body.length, -1).reverse();

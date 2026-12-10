@@ -443,14 +443,11 @@ describe("Cruzeiro do Sul", () => {
 });
 
 describe("Dragão", () => {
-  it("Grumium: no Enrosco, a cabeça avança até 4 casas", () => {
-    const units = (awakening: number) => [hero("dragao", 0, 3, { body: [{ x: 0, y: 4 }, { x: 0, y: 5 }], awakening }), tank(4, 2)];
-    expect(skillTargets(board(units(0)), "h:dragao", "skill")).not.toContainEqual({ x: 4, y: 3 });
-    const s0 = board(units(1));
-    expect(skillTargets(s0, "h:dragao", "skill")).toContainEqual({ x: 4, y: 3 });
-    const { state: s, events } = play(s0, "dragao", { x: 4, y: 3 });
-    expect(at(s, "h:dragao")).toEqual({ x: 4, y: 3 });
-    expect(procs(events)).toContain(1);
+  it("Grumium: o Dragão anda 1 casa a mais", () => {
+    const s = (awakening: number) => board([hero("dragao", 0, 3, { body: [{ x: 0, y: 4 }, { x: 0, y: 5 }], awakening }), tank(4, 2)]);
+    expect(moveBonus(s(0), byId(s(0), "h:dragao")!)).toBe(0);
+    const s1 = s(1);
+    expect(moveBonus(s1, byId(s1, "h:dragao")!)).toBe(1);
   });
 
   it("Edasich: o golpe que pega só o corpo não fere, e o raio fere 1", () => {
@@ -472,7 +469,7 @@ describe("Dragão", () => {
   it("Rastaban: quem fica na curva também fica atordoado", () => {
     const e = tank(2, 2);
     const f = tank(4, 3);
-    const s = play(board([hero("dragao", 1, 3, { body: [{ x: 1, y: 4 }, { x: 1, y: 5 }], awakening: 3 }), e, f]), "dragao", { x: 3, y: 2 }).state;
+    const s = play(board([hero("dragao", 3, 2, { body: [{ x: 3, y: 3 }, { x: 2, y: 3 }], awakening: 3 }), e, f]), "dragao", { x: 3, y: 2 }).state;
     expect(isStunned(byId(s, e.id)!)).toBe(true);
     expect(isStunned(byId(s, f.id)!)).toBe(false);
   });

@@ -18,6 +18,7 @@ import {
   neighbors,
   occupies,
   same,
+  swapFits,
   unitAt,
   unitsOn,
 } from "./grid";
@@ -218,7 +219,7 @@ const escorpiaoUlt: SkillLogic = {
 
 /** Alcance do Reflexo (Caph, 1º Despertar: 4). */
 const reach = (u: Unit) => (aw(u, 1) ? 4 : 3);
-const swappable = (s: BattleState, u: Unit) => living(s).filter((o) => canDisplace(s, o, { swap: true }) && manhattan(here(o), here(u)) <= reach(u));
+const swappable = (s: BattleState, u: Unit) => living(s).filter((o) => canDisplace(s, o, { swap: true, whole: true }) && manhattan(here(o), here(u)) <= reach(u));
 
 /** Espelho: inimigo que ela tira do lugar leva 1 de dano (Ruchbah, 3º Despertar: 2). */
 function mirror(ctx: Ctx, u: Unit, moved: Unit[]) {
@@ -230,10 +231,13 @@ const cassiopeia: SkillLogic = {
   steps: 2,
   aim: "cell",
   style: "magic",
+  // O Dragão troca inteiro: só com quem deixa o corpo dele caber (`swapFits`).
   targets: (s, u, picks) => {
-    const options = swappable(s, u).map(here);
-    if (picks.length === 0) return options.length >= 2 ? options : [];
-    return options.filter((p) => !same(p, picks[0]!));
+    const units = swappable(s, u);
+    const partners = (a: Unit) => units.filter((b) => b !== a && swapFits(s, a, b));
+    if (picks.length === 0) return units.filter((a) => partners(a).length > 0).map(here);
+    const first = unitAt(s, picks[0]!);
+    return first ? partners(first).map(here) : [];
   },
   resolve(ctx, u, [first, second]) {
     const a = unitAt(ctx.s, first!);

@@ -139,12 +139,13 @@ export function reachable(s: BattleState, u: Unit, range: number): Map<string, P
  * Dragão: todos os caminhos da cabeça até `range` passos, com o corpo seguindo o rastro, do mais curto
  * para o mais longo (o primeiro é ficar parado). A cabeça não entra no próprio corpo, mas entra nas
  * casas que ele já deixou: dá a volta e se enrola. Atravessa aliados como todo herói, mas nem a cabeça
- * nem o corpo terminam em cima de outra peça.
+ * nem o corpo terminam em cima de outra peça. `parts`: as casas, a ponta que puxa primeiro (de ré, a
+ * cauda puxa; ver `serpentBack`).
  */
-export function serpentRoutes(s: BattleState, u: Unit, range: number): Pos[][] {
-  const size = u.body?.length ?? 0;
-  const tailFirst = [...(u.body ?? [])].reverse();
-  const start = { x: u.x, y: u.y };
+export function serpentRoutes(s: BattleState, u: Unit, range: number, parts: Pos[] = cells(u)): Pos[][] {
+  const size = parts.length - 1;
+  const tailFirst = parts.slice(1).reverse();
+  const start = parts[0]!;
   const free = (c: Pos) => {
     const other = unitAt(s, c);
     return !other || other === u;
@@ -178,12 +179,80 @@ export function serpentRoutes(s: BattleState, u: Unit, range: number): Pos[][] {
   return out;
 }
 
-/** Dragão: o caminho mais curto da cabeça até cada casa aonde ele pode ir (ver `serpentRoutes`). */
+/**
+ * Trocar `a` e `b` de lugar cabe? Cada um vai inteiro para a casa do outro (o Dragão leva o corpo junto,
+ * do mesmo jeito): tudo dentro do tabuleiro, sem cair em cima de outra peça nem um do outro.
+ */
+export function swapFits(s: BattleState, a: Unit, b: Unit): boolean {
+  const moved = (u: Unit, to: Unit) => cells(u).map((c) => ({ x: c.x + to.x - u.x, y: c.y + to.y - u.y }));
+  const all = [...moved(a, b), ...moved(b, a)];
+  if (all.some((c) => !inBounds(s, c)) || new Set(all.map(key)).size !== all.length) return false;
+  return all.every((c) => {
+    const other = unitAt(s, c);
+    return !other || other === a || other === b;
+  });
+}
+
+/** As casas da serpente (a ponta que puxa primeiro) depois de a ponta andar por `route` (route[0] = parts[0]). */
+export function slide(parts: Pos[], route: Pos[]): Pos[] {
+  const trail = [...parts.slice(1).reverse(), ...route];
+  return [route[route.length - 1]!, ...trail.slice(-parts.length, -1).reverse()];
+}
+
+/** Quantas vezes o caminho muda de direção. */
+function turns(path: Pos[]): number {
+  let out = 0;
+  for (let i = 2; i < path.length; i++) {
+    const a = path[i - 1]!;
+    const b = path[i - 2]!;
+    const c = path[i]!;
+    if (c.x - a.x !== a.x - b.x || c.y - a.y !== a.y - b.y) out++;
+  }
+  return out;
+}
+
+/**
+ * Dragão de ré: a cauda puxa para casas livres e a cabeça recua por cima do próprio corpo (é como ele sai
+ * de um canto). Para cada número de passos, um só jeito, o da cauda mais reta: `head` é o caminho da
+ * cabeça, casa a casa, e `parts` as casas no fim (cabeça primeiro).
+ */
+export function serpentBack(s: BattleState, u: Unit, range: number): { head: Pos[]; parts: Pos[] }[] {
+  const parts = cells(u);
+  if (parts.length < 3 || (u.rooted ?? 0) > 0) return [];
+  const back = [...parts].reverse();
+  const best = new Map<number, Pos[]>();
+  for (const route of serpentRoutes(s, u, range, back)) {
+    const k = route.length - 1;
+    if (k === 0) continue;
+    const old = best.get(k);
+    if (!old || turns([back[1]!, ...route]) < turns([back[1]!, ...old])) best.set(k, route);
+  }
+  return [...best.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([, route]) => {
+      const head = [parts[0]!];
+      for (let i = 1; i < route.length; i++) head.push(slide(back, route.slice(0, i + 1)).at(-1)!);
+      return { head, parts: slide(back, route).reverse() };
+    });
+}
+
+/** O passo é de ré: a cabeça entra primeiro na casa do pescoço. */
+export const backingUp = (u: Unit, head: Pos[]) => (u.body?.length ?? 0) >= 2 && head.length > 1 && same(head[1]!, u.body![0]!);
+
+/**
+ * Dragão: o caminho mais curto da cabeça até cada casa aonde ele pode ir, andando para a frente (ver
+ * `serpentRoutes`) ou de ré (`serpentBack`); no empate, para a frente.
+ */
 export function serpentPaths(s: BattleState, u: Unit, range: number): Map<string, Pos[]> {
   const paths = new Map<string, Pos[]>();
   for (const route of serpentRoutes(s, u, range)) {
     const k = key(route[route.length - 1]!);
     if (!paths.has(k)) paths.set(k, route);
+  }
+  for (const { head } of serpentBack(s, u, range)) {
+    const k = key(head[head.length - 1]!);
+    const old = paths.get(k);
+    if (!old || head.length < old.length) paths.set(k, head);
   }
   return paths;
 }

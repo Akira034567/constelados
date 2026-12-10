@@ -240,7 +240,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     family: "boreal",
     stats: { hp: 10, atk: 2, move: 3 },
     ultCost: 4,
-    skill: { name: "Reflexo", desc: "Troca de lugar duas unidades a até 3 casas dela." },
+    skill: { name: "Reflexo", desc: "Troca de lugar duas unidades a até 3 casas dela (o Dragão vai inteiro, se o corpo couber)." },
     passive: { name: "Espelho", desc: "Inimigos deslocados por ela levam 1 de dano." },
     ult: { name: "Trono", desc: "Gira uma área 3×3 em 90°, levando junto a mira dos inimigos." },
     palette: { body: "#7c5cff", accent: "#ffd86b", trim: "#2e2166" },
@@ -1676,7 +1676,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     ultCost: 4,
     skill: {
       name: "Enrosco",
-      desc: "A cabeça avança até 3 casas, podendo dar a volta no próprio corpo, e o corpo segue. Todo inimigo colado no Dragão leva dano; o que ficar na curva, colado em 2 partes, leva o dobro e fica preso.",
+      desc: "O Dragão sacode o corpo sem sair do lugar: todo inimigo colado nele leva dano; o que ficar na curva, colado em 2 partes, leva o dobro e fica preso. Onde se enroscar, você escolhe ao andar (ele anda para a frente, dando a volta no corpo ou de ré).",
     },
     passive: { name: "Escamas", desc: "Só a cabeça sente o golpe inteiro: o que pega só o corpo fere 1. Raios inimigos param no corpo e ferem 1 por parte." },
     ult: {

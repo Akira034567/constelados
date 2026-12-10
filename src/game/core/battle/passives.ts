@@ -338,6 +338,9 @@ export function moveBonus(s: BattleState, u: Unit): number {
     case "pegaso": // Casco Ligeiro (Algenib, 3º Despertar)
       if (aw(u, u.kind === "gemeos" ? 1 : 3)) bonus += 1;
       break;
+    case "dragao": // Bote Longo (Grumium, 1º Despertar)
+      if (aw(u, 1)) bonus += 1;
+      break;
     case "indio": // Mata Fechada
       if (adjacentOf(s, u, "hero").length === 0) bonus += 1;
       break;

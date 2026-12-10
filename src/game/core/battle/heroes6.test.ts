@@ -7,7 +7,7 @@ import { DOWN, LEFT, UP } from "../types";
 import { applyCommand, createBattle, moveOptions, skillLogic, skillTargets } from "./battle";
 import { addShield, damage, heal, type Ctx } from "./effects";
 import { intentDamage } from "./enemyAi";
-import { byId, cells } from "./grid";
+import { byId, cells, serpentRoutes } from "./grid";
 import { markAimers, moveBonus, startPlayerTurn, takenBonus } from "./passives";
 import { canDisplace } from "./status";
 import { at, board, enemyPhase, foe, hero, hp, skill, ult } from "./testkit";
@@ -386,13 +386,45 @@ describe("★6 Nova", () => {
 
   it("Dragão — anda como cobra: dá a volta no próprio corpo e entra onde a cauda estava", () => {
     const s = board([hero("dragao", 0, 1, { body: [{ x: 0, y: 2 }, { x: 0, y: 3 }] }), foe("fragmento", 4, 5)]);
-    expect(moveOptions(s, "h:dragao").has("0,2")).toBe(true);
-    const moved = applyCommand(s, { type: "move", unitId: "h:dragao", to: { x: 0, y: 2 } }).state;
-    expect(cells(byId(moved, "h:dragao")!)).toEqual([
-      { x: 0, y: 2 },
-      { x: 1, y: 2 },
+    const loop = serpentRoutes(s, byId(s, "h:dragao")!, 3).find((r) => r.length === 4 && r[3]!.x === 0 && r[3]!.y === 2);
+    expect(loop).toEqual([
+      { x: 0, y: 1 },
       { x: 1, y: 1 },
+      { x: 1, y: 2 },
+      { x: 0, y: 2 },
     ]);
+  });
+
+  it("Dragão — de ré: a cauda puxa e a cabeça recua pelo corpo, e assim ele sai do canto", () => {
+    // Cabeça no canto, corpo pela borda e um inimigo do lado: para a frente, não há saída.
+    const s = board([hero("dragao", 0, 0, { body: [{ x: 0, y: 1 }, { x: 0, y: 2 }] }), foe("fragmento", 1, 0)]);
+    const options = moveOptions(s, "h:dragao");
+    expect([...options.keys()].sort()).toEqual(["0,0", "0,1", "0,2", "0,3"]);
+    const back = applyCommand(s, { type: "move", unitId: "h:dragao", to: { x: 0, y: 2 } });
+    // A cauda segue reto, e a cabeça olha para longe do corpo.
+    expect(cells(byId(back.state, "h:dragao")!)).toEqual([
+      { x: 0, y: 2 },
+      { x: 0, y: 3 },
+      { x: 0, y: 4 },
+    ]);
+    expect(byId(back.state, "h:dragao")!.facing).toBe(UP);
+    expect(byId(back.state, "h:dragao")!.mp).toBe(1);
+    // Mais passos que o corpo: a cabeça passa da casa da cauda e segue o caminho dela.
+    expect(cells(byId(applyCommand(s, { type: "move", unitId: "h:dragao", to: { x: 0, y: 3 } }).state, "h:dragao")!)).toEqual([
+      { x: 0, y: 3 },
+      { x: 0, y: 4 },
+      { x: 0, y: 5 },
+    ]);
+    // Na borda de baixo, a cauda vira.
+    const low = board([hero("dragao", 0, 3, { body: [{ x: 0, y: 4 }, { x: 0, y: 5 }] }), foe("fragmento", 4, 0)]);
+    expect(cells(byId(applyCommand(low, { type: "move", unitId: "h:dragao", to: { x: 0, y: 4 } }).state, "h:dragao")!)).toEqual([
+      { x: 0, y: 4 },
+      { x: 0, y: 5 },
+      { x: 1, y: 5 },
+    ]);
+    // Preso, nem de ré.
+    const rooted = board([hero("dragao", 0, 0, { body: [{ x: 0, y: 1 }, { x: 0, y: 2 }], rooted: 1 }), foe("fragmento", 1, 0)]);
+    expect([...moveOptions(rooted, "h:dragao").keys()]).toEqual(["0,0"]);
   });
 
   it("Dragão — Escamas: só a cabeça sente o golpe inteiro; o raio para no corpo e fere 1", () => {
@@ -408,10 +440,12 @@ describe("★6 Nova", () => {
     expect(hp(s, "h:corvo")).toBe(CORVO);
   });
 
-  it("Dragão — Enrosco: quem encosta leva o ataque; quem fica na curva leva o dobro e fica preso", () => {
+  it("Dragão — Enrosco: sacode sem sair do lugar; quem encosta leva o ataque, quem fica na curva leva o dobro e fica preso", () => {
     const e = foe("fragmento", 2, 2);
     const f = foe("fragmento", 4, 3);
-    const s = run(board([hero("dragao", 1, 3, { body: [{ x: 1, y: 4 }, { x: 1, y: 5 }] }), e, f]), "dragao", { x: 3, y: 2 });
+    const coiled = board([hero("dragao", 3, 2, { body: [{ x: 3, y: 3 }, { x: 2, y: 3 }] }), e, f]);
+    expect(skillTargets(coiled, "h:dragao", "skill")).toEqual([{ x: 3, y: 2 }]);
+    const s = run(coiled, "dragao", { x: 3, y: 2 });
     expect(cells(byId(s, "h:dragao")!)).toEqual([
       { x: 3, y: 2 },
       { x: 3, y: 3 },
@@ -426,6 +460,36 @@ describe("★6 Nova", () => {
     const stuck = board([hero("dragao", 1, 3, { body: [{ x: 1, y: 4 }, { x: 1, y: 5 }], rooted: 1 }), g]);
     expect(skillTargets(stuck, "h:dragao", "skill")).toEqual([{ x: 1, y: 3 }]);
     expect(hp(run(stuck, "dragao", { x: 1, y: 3 }), g.id)).toBe(3);
+  });
+
+  it("Dragão — Enrosco não anda: quem escolhe onde ele se enrosca é o jogador, ao andar", () => {
+    const e = foe("fragmento", 3, 2);
+    const s = board([hero("dragao", 1, 3, { body: [{ x: 1, y: 4 }, { x: 1, y: 5 }] }), e]);
+    // Ninguém colado: sem Enrosco.
+    expect(skillTargets(s, "h:dragao", "skill")).toEqual([]);
+    const moved = applyCommand(s, { type: "move", unitId: "h:dragao", to: { x: 2, y: 2 } }).state;
+    expect(skillTargets(moved, "h:dragao", "skill")).toEqual([{ x: 2, y: 2 }]);
+    const after = run(moved, "dragao", { x: 2, y: 2 });
+    expect(cells(byId(after, "h:dragao")!)).toEqual(cells(byId(moved, "h:dragao")!));
+    expect(hp(after, e.id)).toBe(3);
+  });
+
+  it("Cassiopeia — Reflexo troca o Dragão inteiro, se o corpo couber", () => {
+    const front = foe("fragmento", 2, 2); // na frente da cabeça: o corpo cairia onde o outro vai parar
+    const low = foe("fragmento", 1, 5); // o corpo sairia do tabuleiro
+    const s = board([hero("cassiopeia", 1, 3), hero("dragao", 2, 3, { body: [{ x: 2, y: 4 }, { x: 2, y: 5 }] }), hero("corvo", 0, 1), front, low]);
+    expect(skillTargets(s, "h:cassiopeia", "skill")).toContainEqual({ x: 2, y: 3 });
+    const partners = skillTargets(s, "h:cassiopeia", "skill", [{ x: 2, y: 3 }]);
+    expect(partners).toContainEqual({ x: 0, y: 1 });
+    expect(partners).not.toContainEqual({ x: 2, y: 2 });
+    expect(partners).not.toContainEqual({ x: 1, y: 5 });
+    const after = run(s, "cassiopeia", { x: 2, y: 3 }, { x: 0, y: 1 });
+    expect(cells(byId(after, "h:dragao")!)).toEqual([
+      { x: 0, y: 1 },
+      { x: 0, y: 2 },
+      { x: 0, y: 3 },
+    ]);
+    expect(at(after, "h:corvo")).toEqual({ x: 2, y: 3 });
   });
 
   it("Dragão — Thuban: a cabeça avança 2, a cauda fica, e o Dragão cresce 2 casas e aperta", () => {

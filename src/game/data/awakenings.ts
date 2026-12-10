@@ -159,7 +159,7 @@ const SPECIAL: Partial<Record<HeroId, Special[]>> = {
     { name: "Luz do Sul", desc: "Aliados com escudo da Cruz de Luz causam +1 de dano enquanto o escudo durar." },
   ],
   dragao: [
-    { star: "Grumium", name: "Bote Longo", desc: "No Enrosco, a cabeça avança até 4 casas." },
+    { star: "Grumium", name: "Bote Longo", desc: "O Dragão anda 1 casa a mais." },
     {
       star: "Edasich",
       name: "Escamas de Ferro",

@@ -1,7 +1,7 @@
 import { DIRS, type Dir, type Pos } from "../types";
 import { addShield, aw, damage, freeAround, heal, moveAlong, proc, push, setHp, shiftAll, swap, teleport, type Ctx } from "./effects";
 import { intentDamage } from "./enemyAi";
-import { add, alive, byId, cells, enemies, heroes, inBounds, isAdjacent, key, line, manhattan, opposite, same, serpentRoutes, unitAt, unitsOn } from "./grid";
+import { add, alive, byId, cells, enemies, heroes, inBounds, isAdjacent, key, line, manhattan, opposite, same, serpentRoutes, slide, unitAt, unitsOn } from "./grid";
 import { lasso } from "./kits5";
 import {
   adjacentEnemyCells,
@@ -789,9 +789,6 @@ const cruzeiroUlt = selfCast(
 
 // ------------------------------------------------------------------ Dragão
 
-/** Até onde a cabeça avança no Enrosco (Grumium, 1º Despertar: 4; preso, aperta sem sair do lugar). */
-const coilReach = (u: Unit) => (stuck(u) ? 0 : aw(u, 1) ? 4 : 3);
-
 /**
  * Thuban faz o corpo crescer até este tamanho (7 casas com a cabeça; Aldhibah, 5º Despertar: 9); dali
  * em diante ele só anda.
@@ -804,14 +801,19 @@ const maxBody = (u: Unit) => (aw(u, 5) ? 8 : 6);
  */
 const coilFactor = (u: Unit, n: number) => (n === 0 ? 0 : aw(u, 6) ? Math.min(n, 4) : n >= 2 ? 2 : 1);
 
+/** Um jeito de o Dragão andar: o caminho da cabeça e as casas no fim (cabeça primeiro). */
+interface Slither {
+  head: Pos[];
+  parts: Pos[];
+}
+
 /** As casas do Dragão (cabeça primeiro) depois de a cabeça andar pelo caminho; `grow`: a cauda fica. */
 function partsAfter(u: Unit, route: Pos[], grow: boolean): Pos[] {
-  const body = u.body ?? [];
-  const tip = route[route.length - 1]!;
-  if (grow) return [tip, ...route.slice(0, -1).reverse(), ...body];
-  const trail = [...[...body].reverse(), ...route];
-  return [tip, ...trail.slice(-1 - body.length, -1).reverse()];
+  if (grow) return [route[route.length - 1]!, ...route.slice(0, -1).reverse(), ...(u.body ?? [])];
+  return slide(cells(u), route);
 }
+
+
 
 /** Partes do Dragão (casas `parts`) coladas num inimigo. */
 const coils = (parts: Pos[], e: Unit) => parts.filter((part) => cells(e).some((c) => manhattan(c, part) === 1)).length;
@@ -819,14 +821,14 @@ const coils = (parts: Pos[], e: Unit) => parts.filter((part) => cells(e).some((c
 /** Quanto um aperto rende: a soma do multiplicador de cada inimigo colado (`coilFactor`). */
 const squeezeValue = (s: BattleState, u: Unit, parts: Pos[]) => enemies(s).reduce((sum, e) => sum + coilFactor(u, coils(parts, e)), 0);
 
-/** Para cada casa aonde a cabeça chega, o caminho que aperta mais (no empate, o mais curto). */
-function bestRoutes(s: BattleState, u: Unit, routes: Pos[][], grow: boolean): Map<string, { route: Pos[]; value: number }> {
-  const best = new Map<string, { route: Pos[]; value: number }>();
-  for (const route of routes) {
-    const k = key(route[route.length - 1]!);
-    const value = squeezeValue(s, u, partsAfter(u, route, grow));
+/** Para cada casa aonde a cabeça chega, o jeito que aperta mais (no empate, o mais curto). */
+function bestRoutes(s: BattleState, u: Unit, options: Slither[]): Map<string, Slither & { value: number }> {
+  const best = new Map<string, Slither & { value: number }>();
+  for (const option of options) {
+    const k = key(option.head[option.head.length - 1]!);
+    const value = squeezeValue(s, u, option.parts);
     const old = best.get(k);
-    if (!old || value > old.value || (value === old.value && route.length < old.route.length)) best.set(k, { route, value });
+    if (!old || value > old.value || (value === old.value && option.head.length < old.head.length)) best.set(k, { ...option, value });
   }
   return best;
 }
@@ -855,23 +857,15 @@ function squeeze(ctx: Ctx, u: Unit, style: "magic" | "gold", bonus = 0): void {
 }
 
 /**
- * Enrosco: a cabeça avança até 3 casas, ou fica, e o corpo segue o rastro; como no andar, ela pode dar a
- * volta no próprio corpo. Depois aperta (`squeeze`). Entre caminhos até a mesma casa, vale o que aperta mais.
+ * Enrosco: o Dragão sacode o corpo sem sair do lugar e aperta (`squeeze`). Onde ele se enrosca, quem
+ * escolhe é o andar (para a frente, dando a volta no corpo ou de ré). Mira a própria cabeça.
  */
 const dragao: SkillLogic = {
   steps: 1,
   aim: "cell",
   style: "magic",
-  targets(s, u) {
-    const out: Pos[] = [];
-    for (const { route, value } of bestRoutes(s, u, serpentRoutes(s, u, coilReach(u)), false).values()) if (value > 0) out.push(route[route.length - 1]!);
-    return out;
-  },
-  resolve(ctx, u, [pick]) {
-    const best = bestRoutes(ctx.s, u, serpentRoutes(ctx.s, u, coilReach(u)), false).get(key(pick!));
-    if (!best) return;
-    if (best.route.length - 1 > 3) proc(ctx, u, 1);
-    moveAlong(ctx, u, best.route, { carried: true });
+  targets: (s, u) => (squeezeValue(s, u, cells(u)) > 0 ? [{ x: u.x, y: u.y }] : []),
+  resolve(ctx, u) {
     squeeze(ctx, u, "magic");
   },
 };
@@ -893,6 +887,7 @@ const canGrow = (u: Unit) => (u.body?.length ?? 0) < maxBody(u);
 
 /** Os caminhos do Thuban: crescendo, ou, já do tamanho máximo, andando 2 como cobra. */
 const thubanRoutes = (s: BattleState, u: Unit) => (stuck(u) ? [] : canGrow(u) ? growRoutes(s, u) : serpentRoutes(s, u, 2).filter((r) => r.length > 1));
+const thubanOptions = (s: BattleState, u: Unit): Slither[] => thubanRoutes(s, u).map((head) => ({ head, parts: partsAfter(u, head, canGrow(u)) }));
 
 /**
  * Thuban (a regra quebrada: toda peça cabe numa casa): a cabeça avança 2 casas e a cauda fica, então o
@@ -903,12 +898,12 @@ const dragaoUlt: SkillLogic = {
   steps: 1,
   aim: "cell",
   style: "gold",
-  targets: (s, u) => [...bestRoutes(s, u, thubanRoutes(s, u), canGrow(u)).values()].map(({ route }) => route[route.length - 1]!),
+  targets: (s, u) => [...bestRoutes(s, u, thubanOptions(s, u)).values()].map(({ head }) => head[head.length - 1]!),
   resolve(ctx, u, [pick]) {
     const grow = canGrow(u);
-    const best = bestRoutes(ctx.s, u, thubanRoutes(ctx.s, u), grow).get(key(pick!));
+    const best = bestRoutes(ctx.s, u, thubanOptions(ctx.s, u)).get(key(pick!));
     if (!best) return;
-    moveAlong(ctx, u, best.route, { carried: true, grow });
+    moveAlong(ctx, u, best.head, { carried: true, grow });
     if (grow) {
       u.body = u.body!.slice(0, maxBody(u));
       ctx.events.push({ t: "buff", id: u.id, label: "Cresceu" });
