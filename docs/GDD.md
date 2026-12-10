@@ -100,6 +100,11 @@ junto com o máximo, e quem caiu continua caído.
 | tocar de novo ou Confirmar | executa |
 | toque longo | ficha de informação (não existe hover no celular) |
 
+**Miniatura na ficha do herói.** Arrastar gira a miniatura; pinçar (ou a roda do mouse, ou os botões
++ e −) aproxima até 3×, com a câmera indo do corpo inteiro ao rosto; toque duplo alterna entre corpo
+inteiro e meio corpo. Ao sair do corpo inteiro a miniatura para de girar sozinha e se vira de frente;
+girar com o dedo continua livre. Cada herói abre sem zoom.
+
 **Mira em 4 direções.** As habilidades de linha (Investida do Lince, Disparo da Flecha, Bicada do
 Corvo, Ferrão do Escorpião, Lança de Luz do Órion) encaixam numa das 4 direções do grid, pelo eixo
 dominante do arrasto, com zona morta de 0,35 casa em volta do herói. Direção sem alvo fica vermelha,

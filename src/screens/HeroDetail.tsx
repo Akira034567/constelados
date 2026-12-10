@@ -1,6 +1,6 @@
-import { Footprints, Heart, Lock, Shield, Swords, Telescope, Zap } from "lucide-react";
+import { Footprints, Heart, Lock, Shield, Swords, Telescope, Zap, ZoomIn, ZoomOut } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNav } from "../app/nav";
 import { ascendBlock } from "../game/core/progression";
 import type { OwnedHero } from "../game/core/save";
@@ -8,7 +8,7 @@ import { AWAKENINGS, statText, ultCostFor } from "../game/data/awakenings";
 import { CURRENT_BANNER } from "../game/data/banners";
 import { CLASS_LABEL, FAMILY_LABEL, HEROES, heroStats, MAGNITUDE, MAX_AWAKENING, RARITY_LABEL, type AbilityText, type HeroId } from "../game/data/heroes";
 import { ASCENSIONS, levelCap, MAX_ASCENSION, xpToNext } from "../game/data/progression";
-import { heroSpin } from "../game/render/heroSpin";
+import { clampHeroZoom, heroSpin, MAX_HERO_ZOOM } from "../game/render/heroSpin";
 import { ascendHero, useMeta } from "../store/meta";
 import { Bar, CLASS_ICON, Dust, RARITY_COLOR, Stars, UltStars } from "../ui/bits";
 import { Button } from "../ui/Button";
@@ -51,10 +51,161 @@ function Ability({ kind, ability, ult }: { kind: "skill" | "passive" | "ult"; ab
   );
 }
 
+/**
+ * A área livre acima da ficha, por cima da miniatura 3D: arrastar gira, pinçar (ou a roda do mouse)
+ * aproxima, toque duplo alterna entre o corpo inteiro e o rosto. Os botões + e − fazem o mesmo para
+ * quem não pode pinçar.
+ */
+function Stage3DArea({ heroId }: { heroId: HeroId }) {
+  const area = useRef<HTMLDivElement>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const drag = useRef<{ x: number; t: number } | null>(null);
+  const pinch = useRef<{ dist: number; zoom: number } | null>(null);
+  const tap = useRef<{ x: number; y: number; t: number; moved: boolean; last: number }>({ x: 0, y: 0, t: 0, moved: false, last: 0 });
+  const [zoom, setZoomShown] = useState(1);
+
+  const setZoom = (z: number) => {
+    const next = clampHeroZoom(z);
+    // Saindo do corpo inteiro: a miniatura para de girar e se vira de frente.
+    if (heroSpin.zoom <= 1.05 && next > 1.05) {
+      heroSpin.faceFront = true;
+      heroSpin.velocity = 0;
+    }
+    heroSpin.zoom = next;
+    setZoomShown(Math.round(heroSpin.zoom * 10) / 10);
+  };
+
+  // Cada herói abre de corpo inteiro; sair da ficha também desfaz o zoom.
+  useEffect(() => {
+    setZoom(1);
+    return () => {
+      heroSpin.zoom = 1;
+      heroSpin.pinching = false;
+      heroSpin.faceFront = false;
+    };
+  }, [heroId]);
+
+  // Onde fica o meio da área livre: a cena centraliza o rosto ali ao aproximar.
+  useLayoutEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    const measure = () => {
+      const frame = el.closest(".app-frame")?.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      if (frame && frame.height > 0 && r.height > 0) heroSpin.freeCenter = ((r.top + r.bottom) / 2 - frame.top) / frame.height;
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    const timer = setTimeout(measure, 400);
+    return () => {
+      observer.disconnect();
+      clearTimeout(timer);
+    };
+  }, []);
+
+  const spread = () => {
+    const [a, b] = [...pointers.current.values()];
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+  };
+  const release = (e: React.PointerEvent) => {
+    pointers.current.delete(e.pointerId);
+    if (pointers.current.size < 2) {
+      pinch.current = null;
+      heroSpin.pinching = false;
+    }
+    const rest = [...pointers.current.values()][0];
+    if (rest) {
+      // Sobrou um dedo depois da pinça: volta a girar dali, sem pulo.
+      drag.current = { x: rest.x, t: performance.now() };
+      return;
+    }
+    drag.current = null;
+    heroSpin.dragging = false;
+    // Toque duplo: corpo inteiro ↔ rosto. Conta do soltar do primeiro ao apertar do segundo.
+    const now = performance.now();
+    if (e.type === "pointerup" && !tap.current.moved && now - tap.current.t < 300) {
+      if (tap.current.t - tap.current.last < 300) {
+        setZoom(heroSpin.zoom > 1.4 ? 1 : 2.4);
+        tap.current.last = 0;
+      } else tap.current.last = now;
+    }
+  };
+
+  return (
+    <div
+      ref={area}
+      className="interactive relative min-h-0 flex-1 touch-none"
+      aria-label="Miniatura 3D: arraste para girar, pince para aproximar"
+      onPointerDown={(e) => {
+        pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        e.currentTarget.setPointerCapture(e.pointerId);
+        heroSpin.dragging = true;
+        if (pointers.current.size === 1) {
+          drag.current = { x: e.clientX, t: performance.now() };
+          tap.current = { ...tap.current, x: e.clientX, y: e.clientY, t: performance.now(), moved: false };
+        } else {
+          // Segundo dedo: começa a pinça e para de girar.
+          drag.current = null;
+          tap.current.moved = true;
+          pinch.current = { dist: Math.max(1, spread()), zoom: heroSpin.zoom };
+          heroSpin.pinching = true;
+          heroSpin.velocity = 0;
+        }
+      }}
+      onPointerMove={(e) => {
+        if (!pointers.current.has(e.pointerId)) return;
+        pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (Math.hypot(e.clientX - tap.current.x, e.clientY - tap.current.y) > 8) tap.current.moved = true;
+        if (pinch.current) {
+          setZoom(pinch.current.zoom * (spread() / pinch.current.dist));
+          return;
+        }
+        if (!drag.current) return;
+        const dx = e.clientX - drag.current.x;
+        const dt = Math.max(1, performance.now() - drag.current.t);
+        if (dx !== 0) heroSpin.faceFront = false;
+        heroSpin.angle += dx * 0.012;
+        heroSpin.velocity = ((dx * 0.012) / dt) * 1000;
+        drag.current = { x: e.clientX, t: performance.now() };
+      }}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onWheel={(e) => setZoom(heroSpin.zoom * Math.exp(-e.deltaY * 0.0015))}
+    >
+      <div className="absolute right-3 bottom-3 flex flex-col gap-2" onPointerDown={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          aria-label="Aproximar"
+          disabled={zoom >= MAX_HERO_ZOOM}
+          onClick={() => {
+            haptic("tap");
+            setZoom(heroSpin.zoom + 0.7);
+          }}
+          className="glass grid size-11 place-items-center rounded-full text-star transition-opacity disabled:opacity-35"
+        >
+          <ZoomIn size={18} />
+        </button>
+        <button
+          type="button"
+          aria-label="Afastar"
+          disabled={zoom <= 1}
+          onClick={() => {
+            haptic("tap");
+            setZoom(heroSpin.zoom - 0.7);
+          }}
+          className="glass grid size-11 place-items-center rounded-full text-star transition-opacity disabled:opacity-35"
+        >
+          <ZoomOut size={18} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function HeroDetail() {
   const heroId = useNav((s) => s.heroId);
   const owned = useMeta((s) => (heroId ? s.save.roster[heroId] : undefined));
-  const drag = useRef<{ x: number; t: number } | null>(null);
   const [tab, setTab] = useState<Tab>("skills");
   if (!heroId) return null;
   const def = HEROES[heroId];
@@ -68,31 +219,7 @@ export function HeroDetail() {
   return (
     <>
       <TopBar back currencies={false} />
-      {/* Área de arrasto para girar a miniatura 3D. */}
-      <div
-        className="interactive min-h-0 flex-1 touch-none"
-        onPointerDown={(e) => {
-          drag.current = { x: e.clientX, t: performance.now() };
-          heroSpin.dragging = true;
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }}
-        onPointerMove={(e) => {
-          if (!drag.current) return;
-          const dx = e.clientX - drag.current.x;
-          const dt = Math.max(1, performance.now() - drag.current.t);
-          heroSpin.angle += dx * 0.012;
-          heroSpin.velocity = ((dx * 0.012) / dt) * 1000;
-          drag.current = { x: e.clientX, t: performance.now() };
-        }}
-        onPointerUp={() => {
-          drag.current = null;
-          heroSpin.dragging = false;
-        }}
-        onPointerCancel={() => {
-          drag.current = null;
-          heroSpin.dragging = false;
-        }}
-      />
+      <Stage3DArea heroId={heroId} />
       <section className="glass interactive no-scrollbar safe-bottom max-h-[56%] overflow-y-auto rounded-t-[30px] !border-b-0 px-5 pt-4">
         {/* Cabeçalho: raridade, nome, título. */}
         <div className="flex items-start justify-between gap-3">

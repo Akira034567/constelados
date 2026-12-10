@@ -2,6 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { Rarity } from "../core/types";
+import { HERO_RECIPES } from "../../art3d/heroes3d";
 import { HEROES, type HeroId } from "../data/heroes";
 import { ConstellationHalo } from "./ConstellationHalo";
 import { acquireHero, releaseHero, type HeroInstance } from "./heroModels";
@@ -12,6 +13,9 @@ const RIM: Record<Rarity, string> = { 3: "#c9d4ea", 4: "#a993ff", 5: "#f2c96c", 
 /** Escala do herói (1,70 m de corpo) na miniatura: um pouco mais de uma casa de altura. */
 const SCALE = 0.7;
 const PEDESTAL_TOP = 0.1;
+
+/** Altura dos olhos do herói na miniatura (sobre o pedestal), em unidades da miniatura. */
+export const figurineEyeY = (heroId: HeroId) => PEDESTAL_TOP + (HERO_RECIPES[heroId]?.eyeY ?? 1.656) * SCALE;
 
 /** Pedra escura polida (reflete o ambiente de estúdio): o herói é a cor, o pedestal é o palco. */
 const STONE = new THREE.MeshStandardMaterial({ color: "#161b36", metalness: 0.55, roughness: 0.38 });

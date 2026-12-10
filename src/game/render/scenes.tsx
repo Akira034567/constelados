@@ -1,4 +1,4 @@
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useNav } from "../../app/nav";
@@ -7,8 +7,8 @@ import { haptic, sfx } from "../../ui/feedback";
 import type { HeroId } from "../data/heroes";
 import { useCameraRig } from "./cameraRig";
 import { ConstellationHalo } from "./ConstellationHalo";
-import { Figurine } from "./Figurine";
-import { heroSpin } from "./heroSpin";
+import { Figurine, figurineEyeY } from "./Figurine";
+import { heroSpin, MAX_HERO_ZOOM } from "./heroSpin";
 import { glow } from "./toon";
 
 // ------------------------------------------------------------------ plataforma (astrolábio)
@@ -224,21 +224,56 @@ export function HomeScene() {
   );
 }
 
+/** Enquadramento da ficha sem zoom: a ficha cobre a metade de baixo, então o alvo fica abaixo da miniatura. */
+const HERO_FIT = 3.8;
+const HERO_TARGET_Y = -1.05;
+/** Escala da miniatura na ficha. */
+const HERO_SCALE = 1.3;
+
 export function HeroScene({ heroId }: { heroId: HeroId }) {
   const group = useRef<THREE.Group>(null);
-  // A ficha cobre a metade de baixo da tela: o alvo fica abaixo da miniatura para ela subir.
-  useCameraRig({ target: [0, -1.05, 0], fitWidth: 3.8, elevation: 8 });
+  const size = useThree((s) => s.size);
+  const aspect = useRef(1);
+  aspect.current = size.width / size.height;
+  // Rosto e ombros: um pouco abaixo dos olhos, para o zoom máximo pegar cabeça e peito.
+  const face = (figurineEyeY(heroId) - 0.22) * HERO_SCALE;
+
+  /**
+   * Zoom: a câmera chega mais perto (a largura enquadrada cai com o zoom) e o ponto de interesse
+   * sai do meio do corpo e vai para o rosto, que fica no meio da área livre acima da ficha. Sem
+   * zoom, o enquadramento é exatamente o de antes.
+   */
+  useCameraRig(() => {
+    const z = heroSpin.zoom;
+    const fit = HERO_FIT / z;
+    // Distância (em fração da tela) do centro da imagem até o meio da área livre.
+    const off = 0.5 - heroSpin.freeCenter;
+    const restCenter = HERO_TARGET_Y + (off * HERO_FIT) / aspect.current;
+    const t = Math.min(1, ((z - 1) / (MAX_HERO_ZOOM - 1)) * 1.8);
+    const focus = restCenter + (face - restCenter) * t;
+    return { target: [0, focus - (off * fit) / aspect.current, 0], fitWidth: fit, elevation: 8, speed: heroSpin.pinching ? 12 : 5 };
+  });
   useFrame((_, delta) => {
-    if (!heroSpin.dragging) {
+    if (heroSpin.faceFront) {
+      // Vira de frente pelo caminho mais curto e para ali.
+      const front = Math.round(heroSpin.angle / (Math.PI * 2)) * Math.PI * 2;
+      heroSpin.angle += (front - heroSpin.angle) * (1 - Math.exp(-6 * delta));
+      if (Math.abs(front - heroSpin.angle) < 0.002) {
+        heroSpin.angle = front;
+        heroSpin.faceFront = false;
+      }
+    } else if (!heroSpin.dragging) {
       heroSpin.velocity *= Math.exp(-3 * delta);
-      heroSpin.angle += (heroSpin.velocity + 0.25) * delta;
+      // Aproximado, a miniatura para de girar sozinha (senão o rosto foge da câmera).
+      const idle = heroSpin.zoom > 1.05 ? 0 : 0.25;
+      heroSpin.angle += (heroSpin.velocity + idle) * delta;
     }
     if (group.current) group.current.rotation.y = heroSpin.angle;
   });
   return (
     <group>
       <Platform radius={1.05} />
-      <group ref={group} scale={1.3}>
+      <group ref={group} scale={HERO_SCALE}>
         <Figurine key={heroId} heroId={heroId} />
       </group>
       <group position={[0, 1.5, -1.2]}>
