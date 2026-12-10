@@ -22,10 +22,17 @@ export interface HeroInstance {
   busy: boolean;
   /** Quando foi devolvido (para descartar os mais antigos parados). */
   freedAt: number;
+  /** O arquivo de modelo pronto de onde saiu: divide malha e textura com ele. */
+  file?: string;
 }
 
-/** Quantos heróis montados podem ficar parados na memória. */
-const MAX_IDLE = 5;
+/**
+ * Quantos heróis montados podem ficar parados na memória, por versão. Parado ainda ocupa a placa de
+ * vídeo: a versão de perto tem três texturas 2048² (~64 MB), a do tabuleiro, três de 1024² (~16 MB).
+ * O tabuleiro guarda o time inteiro (o início e a luta trocam os mesmos cinco); de perto, só o
+ * suficiente para o próximo herói da invocação já estar pronto.
+ */
+const MAX_IDLE: Record<HeroDetail, number> = { close: 2, board: 6 };
 /** A animação de fundo da pose de estátua (respiração). */
 const IDLE_CLIP = "Idle_Loop";
 
@@ -60,6 +67,31 @@ function loadStatic(file: string): Promise<GLTF> {
   return hit;
 }
 
+/**
+ * Quantos heróis montados (ou sendo montados) usam cada arquivo de modelo pronto. Antes o arquivo
+ * ficava na memória para sempre: cada herói visto somava ~60 MB (as imagens decodificadas e a malha),
+ * e umas poucas invocações de 10 esgotavam a memória do celular, que derrubava o WebGL da página.
+ */
+const users = new Map<string, number>();
+
+function retainStatic(file: string) {
+  users.set(file, (users.get(file) ?? 0) + 1);
+}
+
+/** O último herói do arquivo foi descartado: o arquivo sai da placa e da memória. */
+function releaseStatic(file: string) {
+  const left = (users.get(file) ?? 1) - 1;
+  if (left > 0) return void users.set(file, left);
+  users.delete(file);
+  const key = `heroes/${file}`;
+  const hit = files.get(key) as Promise<GLTF> | undefined;
+  files.delete(key);
+  hit?.then(
+    (gltf) => dispose(gltf.scene, true),
+    () => undefined,
+  );
+}
+
 /** Só heróis com modelo pronto têm duas versões; os outros respondem sempre com a única que têm. */
 const detailFor = (heroId: HeroId, detail: HeroDetail): HeroDetail => (STATIC_HEROES[heroId] ? detail : "close");
 
@@ -71,17 +103,25 @@ const breathe = () => new Promise<void>((resolve) => requestAnimationFrame(() =>
 
 /** Modelo pronto: de pé no chão, centrado na casa e na altura combinada. Divide malha e textura com o arquivo. */
 async function buildStatic(heroId: HeroId, model: StaticHeroModel, detail: HeroDetail): Promise<HeroInstance> {
-  const gltf = await loadStatic(model[detail]);
-  await breathe();
-  const body = gltf.scene.clone();
-  const box = new THREE.Box3().setFromObject(body);
-  const scale = model.height / (box.max.y - box.min.y);
-  body.scale.setScalar(scale);
-  body.position.set(-((box.min.x + box.max.x) / 2) * scale, -box.min.y * scale, -((box.min.z + box.max.z) / 2) * scale);
-  const root = new THREE.Group();
-  root.add(body);
-  const hero: BuiltHero = { root, rig: root, height: model.height, update: () => {} };
-  return { heroId, detail, hero, mixer: new THREE.AnimationMixer(root), busy: true, freedAt: 0 };
+  const file = model[detail];
+  // Conta antes de carregar: o arquivo não pode ser descartado no meio da montagem.
+  retainStatic(file);
+  try {
+    const gltf = await loadStatic(file);
+    await breathe();
+    const body = gltf.scene.clone();
+    const box = new THREE.Box3().setFromObject(body);
+    const scale = model.height / (box.max.y - box.min.y);
+    body.scale.setScalar(scale);
+    body.position.set(-((box.min.x + box.max.x) / 2) * scale, -box.min.y * scale, -((box.min.z + box.max.z) / 2) * scale);
+    const root = new THREE.Group();
+    root.add(body);
+    const hero: BuiltHero = { root, rig: root, height: model.height, update: () => {} };
+    return { heroId, detail, hero, mixer: new THREE.AnimationMixer(root), busy: true, freedAt: 0, file };
+  } catch (err) {
+    releaseStatic(file);
+    throw err;
+  }
 }
 
 async function build(heroId: HeroId, detail: HeroDetail): Promise<HeroInstance> {
@@ -139,10 +179,13 @@ export function releaseHero(instance: HeroInstance) {
   instance.busy = false;
   instance.freedAt = performance.now();
   instance.hero.root.removeFromParent();
-  const idle = pool.filter((i) => !i.busy).sort((a, b) => a.freedAt - b.freedAt);
-  for (const old of idle.slice(0, Math.max(0, idle.length - MAX_IDLE))) {
+  const { detail } = instance;
+  const idle = pool.filter((i) => !i.busy && i.detail === detail).sort((a, b) => a.freedAt - b.freedAt);
+  for (const old of idle.slice(0, Math.max(0, idle.length - MAX_IDLE[detail]))) {
     pool.splice(pool.indexOf(old), 1);
-    dispose(old.hero.root);
+    // Modelo pronto: malha e textura são do arquivo, que só sai quando o último herói dele sair.
+    if (old.file) releaseStatic(old.file);
+    else dispose(old.hero.root);
   }
 }
 
@@ -163,9 +206,10 @@ export function prewarmHeroes(ids: HeroId[], wanted: HeroDetail = "close") {
 
 /**
  * Libera a memória de vídeo de um herói descartado. As geometrias e texturas compartilhadas com os
- * arquivos carregados só perdem a cópia na placa: voltam a subir se outro herói usar.
+ * arquivos carregados só perdem a cópia na placa: voltam a subir se outro herói usar. Com `final`,
+ * ninguém mais vai usar: as imagens decodificadas também são soltas na hora, sem esperar a coleta.
  */
-function dispose(root: THREE.Object3D) {
+function dispose(root: THREE.Object3D, final = false) {
   const textures = new Set<THREE.Texture>();
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
@@ -176,5 +220,9 @@ function dispose(root: THREE.Object3D) {
       material.dispose();
     }
   });
-  for (const t of textures) t.dispose();
+  for (const t of textures) {
+    t.dispose();
+    const image: unknown = t.source.data;
+    if (final && typeof ImageBitmap !== "undefined" && image instanceof ImageBitmap) image.close();
+  }
 }

@@ -53,17 +53,28 @@ function HeroEnvironment() {
 }
 
 /**
- * O navegador pode tirar o WebGL da página (a placa de vídeo reiniciou, faltou memória). Normalmente
- * ele devolve sozinho e o three.js sobe tudo de novo; se não devolver logo, monta um canvas novo.
+ * O navegador pode tirar o WebGL da página (a placa de vídeo reiniciou, faltou memória). Quando ele
+ * devolve, o three.js sobe de novo malhas e texturas, mas o que foi pintado na placa uma vez só (a
+ * nebulosa do céu, os reflexos do ambiente) volta preto: a tela escurecia e os efeitos ficavam
+ * errados até recarregar. Por isso, perdeu o contexto, monta um canvas novo, que pinta tudo de novo:
+ * assim que o navegador devolver, ou depois de 2,5 s se ele não devolver.
  */
 function watchContext(canvas: HTMLCanvasElement, remount: () => void) {
   let timer = 0;
+  let lost = false;
+  const again = () => {
+    if (!lost) return;
+    lost = false;
+    window.clearTimeout(timer);
+    if (canvas.isConnected) remount();
+  };
   canvas.addEventListener("webglcontextlost", () => {
     // Desmontar o canvas também perde o contexto: só conta se ele ainda está na página.
-    if (!canvas.isConnected) return;
-    timer = window.setTimeout(() => canvas.isConnected && remount(), 2500);
+    if (!canvas.isConnected || lost) return;
+    lost = true;
+    timer = window.setTimeout(again, 2500);
   });
-  canvas.addEventListener("webglcontextrestored", () => window.clearTimeout(timer));
+  canvas.addEventListener("webglcontextrestored", again);
 }
 
 /**

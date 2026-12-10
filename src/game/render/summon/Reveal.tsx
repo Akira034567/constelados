@@ -1,6 +1,6 @@
 import { Html } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { phaseTime, revealTimeline, signatureStar, starMoment, useSummon } from "../../../store/summon";
 import type { Rarity } from "../../core/types";
@@ -288,6 +288,8 @@ function Descent({ heroId, rarity }: { heroId: HeroId; rarity: Rarity }) {
     () => new THREE.PointsMaterial({ map: SOFT_DOT, color: new THREE.Color(color).multiplyScalar(2), size: 0.16, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
     [color],
   );
+  // Cada herói revelado monta um Descent novo: sem isto, as faíscas de todos ficavam na placa.
+  useEffect(() => () => moteGeo.dispose(), [moteGeo]);
 
   useFrame(({ clock }) => {
     const t = phaseTime();

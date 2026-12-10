@@ -91,6 +91,20 @@ button:disabled {
     linear-gradient(180deg, rgba(2, 3, 9, 0.5) 0%, transparent 16%, transparent 72%, rgba(2, 3, 9, 0.55) 100%);
 }
 
+/*
+ * App instalado no celular (aberto pelo ícone): a página começa no topo da tela, por baixo da barra de
+ * status translúcida, mas no iPhone o `dvh` só conta do fim da barra de status para baixo. O app
+ * ficava uma barra de status mais curto e sobrava uma faixa vazia embaixo. Instalado não há barra de
+ * navegador que aparece e some, então a altura cheia (`vh`) é a certa; preso no topo, nada rola.
+ */
+html.is-touch.is-standalone .app-frame {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 100vh;
+  height: max(100vh, 100dvh);
+}
+
 html:not(.is-touch) body {
   display: flex;
   align-items: center;
