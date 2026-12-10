@@ -1,6 +1,7 @@
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { currentSky, SKY_PALETTES, type SkyName, type SkyPalette } from "./sky";
 
 /**
  * Efeitos do céu inteiro, escritos por quem dirige a cena (a cinemática do Observatório) e lidos a
@@ -25,37 +26,27 @@ export function resetSkyFx(): void {
   skyFx.glow.setRGB(0, 0, 0);
 }
 
-// ------------------------------------------------------------------ paletas
+// ------------------------------------------------------------------ céu do dia e da noite
 
-/**
- * Cada céu é uma paleta da mesma nebulosa. `?ceu=aurora|rubi|abismo` troca na hora, para comparar.
- * Cores em valores de tela (o shader escreve direto, sem conversão).
- */
-interface SkyPalette {
-  /** Fundo: embaixo (perto do horizonte) e no alto. */
-  low: string;
-  high: string;
-  /** Gás que brilha: duas cores principais e um acento. */
-  gasA: string;
-  gasB: string;
-  accent: string;
-  /** O coração da nebulosa, onde a luz se concentra. */
-  core: string;
+const skyNow = (): SkyName => (typeof location === "undefined" ? "aurora" : currentSky(location.search, new Date()));
+
+/** O céu da hora, conferido a cada meio minuto e ao voltar para o jogo (a virada das 6h e das 18h). */
+function useSky(): SkyName {
+  const [sky, setSky] = useState(skyNow);
+  useEffect(() => {
+    const check = () => setSky(skyNow());
+    const timer = setInterval(check, 30_000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, []);
+  return sky;
 }
 
-export const SKY_PALETTES = {
-  aurora: { low: "#0b1432", high: "#03050d", gasA: "#1c8a9c", gasB: "#5a3cb4", accent: "#d0508f", core: "#ffd9a0" },
-  rubi: { low: "#1a0b2a", high: "#05030a", gasA: "#a62a6c", gasB: "#4a2a9a", accent: "#ff8a4a", core: "#ffe0b0" },
-  abismo: { low: "#061636", high: "#02040b", gasA: "#1767a8", gasB: "#2a3f9e", accent: "#3fd1d6", core: "#e8f4ff" },
-} satisfies Record<string, SkyPalette>;
-
-export type SkyName = keyof typeof SKY_PALETTES;
-
-function chosenSky(): SkyName {
-  if (typeof location === "undefined") return "aurora";
-  const asked = new URLSearchParams(location.search).get("ceu");
-  return asked && asked in SKY_PALETTES ? (asked as SkyName) : "aurora";
-}
+/** Quanto dura a passagem de um céu para o outro quando a hora vira com o jogo aberto. */
+const SKY_FADE_SECONDS = 4;
 
 // ------------------------------------------------------------------ nebulosa (gerada uma vez)
 
@@ -222,11 +213,18 @@ function bakeNebula(gl: THREE.WebGLRenderer, size: number, palette: SkyPalette):
   return target;
 }
 
-/** O céu de fundo: a nebulosa pintada uma vez, girando devagar, com o apagar e o clarão das cinemáticas. */
+/**
+ * O céu de fundo: a nebulosa pintada uma vez, girando devagar, com o apagar e o clarão das cinemáticas.
+ * Quando a hora vira (6h ou 18h), pinta o outro céu e passa para ele devagar.
+ */
 export function Nebula({ quality = "medium" }: { quality?: keyof typeof BAKE_SIZE }) {
   const gl = useThree((s) => s.gl);
   const mesh = useRef<THREE.Mesh>(null);
-  const palette = SKY_PALETTES[chosenSky()];
+  const sky = useSky();
+  /** O céu na tela e o que está entrando por cima dele (só durante a passagem). */
+  const shown = useRef<THREE.WebGLCubeRenderTarget | null>(null);
+  const incoming = useRef<THREE.WebGLCubeRenderTarget | null>(null);
+  const fade = useRef(0);
   const material = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -234,14 +232,18 @@ export function Nebula({ quality = "medium" }: { quality?: keyof typeof BAKE_SIZ
         depthWrite: false,
         uniforms: {
           sky: { value: null as THREE.CubeTexture | null },
+          next: { value: null as THREE.CubeTexture | null },
+          blend: { value: 0 },
           ready: { value: 0 },
-          fallback: { value: new THREE.Color(palette.low) },
+          fallback: { value: new THREE.Color() },
           dim: { value: 0 },
           glow: { value: new THREE.Color(0, 0, 0) },
         },
         vertexShader: DIR_VERTEX,
         fragmentShader: /* glsl */ `
           uniform samplerCube sky;
+          uniform samplerCube next;
+          uniform float blend;
           uniform float ready;
           uniform vec3 fallback;
           uniform float dim;
@@ -250,34 +252,69 @@ export function Nebula({ quality = "medium" }: { quality?: keyof typeof BAKE_SIZ
           void main() {
             vec3 d = normalize(vDir);
             vec3 col = ready > 0.5 ? textureCube(sky, d).rgb : fallback * 0.5;
+            if (blend > 0.0) col = mix(col, textureCube(next, d).rgb, blend);
             // Clarão vindo de cima (onde a cinemática acontece), mais forte no alto.
             col += glow * (0.35 + 0.65 * smoothstep(-0.2, 0.8, d.y));
             gl_FragColor = vec4(col * (1.0 - dim), 1.0);
           }
         `,
       }),
-    [palette.low],
+    [],
   );
 
   useEffect(() => {
+    const u = material.uniforms;
+    if (!shown.current) (u.fallback!.value as THREE.Color).set(SKY_PALETTES[sky].low);
     // Gera depois do primeiro quadro: a tela aparece antes, e a nebulosa entra em seguida.
-    let target: THREE.WebGLCubeRenderTarget | null = null;
     const id = requestAnimationFrame(() => {
-      target = bakeNebula(gl, BAKE_SIZE[quality], palette);
-      material.uniforms.sky!.value = target.texture;
-      material.uniforms.ready!.value = 1;
+      const target = bakeNebula(gl, BAKE_SIZE[quality], SKY_PALETTES[sky]);
+      if (!shown.current) {
+        shown.current = target;
+        u.sky!.value = target.texture;
+        u.ready!.value = 1;
+        return;
+      }
+      // Já havia uma passagem no meio: ela termina na hora e a nova começa dali.
+      if (incoming.current) {
+        shown.current.dispose();
+        shown.current = incoming.current;
+        u.sky!.value = shown.current.texture;
+      }
+      incoming.current = target;
+      u.next!.value = target.texture;
+      fade.current = 0;
     });
-    return () => {
-      cancelAnimationFrame(id);
-      target?.dispose();
-    };
-  }, [gl, material, palette, quality]);
+    return () => cancelAnimationFrame(id);
+  }, [gl, material, sky, quality]);
+
+  useEffect(
+    () => () => {
+      shown.current?.dispose();
+      incoming.current?.dispose();
+      shown.current = null;
+      incoming.current = null;
+    },
+    [],
+  );
 
   useFrame((_, delta) => {
     const k = 1 - Math.exp(-14 * Math.min(delta, 0.1));
     const u = material.uniforms;
     u.dim!.value += (skyFx.dim - u.dim!.value) * k;
     (u.glow!.value as THREE.Color).lerp(skyFx.glow, k);
+    if (incoming.current) {
+      fade.current = Math.min(1, fade.current + Math.min(delta, 0.1) / SKY_FADE_SECONDS);
+      const t = fade.current;
+      u.blend!.value = t * t * (3 - 2 * t);
+      if (t >= 1) {
+        shown.current?.dispose();
+        shown.current = incoming.current;
+        incoming.current = null;
+        u.sky!.value = shown.current.texture;
+        u.next!.value = null;
+        u.blend!.value = 0;
+      }
+    }
     // Deriva lenta: o céu nunca está parado, mas ninguém vê o movimento acontecendo.
     if (mesh.current) mesh.current.rotation.y += delta * 0.004;
   });

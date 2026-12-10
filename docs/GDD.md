@@ -359,7 +359,10 @@ O conceito é **peças de um tabuleiro astral**.
   afinação a cada toque e há um limite de vozes simultâneas.
 - **Céu:** nebulosa procedural (ruído com distorção de domínio, faixa galáctica, poeira escura e
   poeira de estrelas) assada uma vez num cubemap, estrelas com magnitude, cor de temperatura e
-  espículas nas mais brilhantes, estrelas cadentes e vinheta.
+  espículas nas mais brilhantes, estrelas cadentes e vinheta. Segue o relógio de quem joga:
+  **Aurora** de dia (6h às 18h, verde-azulado, violeta e miolo dourado) e **Abismo** de noite
+  (18h às 6h, azul profundo e ciano). Se a hora vira com o jogo aberto, o céu passa de um para o
+  outro em alguns segundos. `?ceu=aurora` ou `?ceu=abismo` fixa um deles.
 - **App instalável (PWA):** funciona offline.
 
 ## Roadmap
