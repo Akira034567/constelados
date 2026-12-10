@@ -35,8 +35,6 @@ import {
   type SkillSlot,
   type Unit,
 } from "../game/core/battle";
-import { STAGES } from "../game/data/campaign";
-import { nebulaById } from "../game/data/nebulae";
 import { ENEMIES, type EnemyKind } from "../game/data/enemies";
 import { classLabel, HEROES, type HeroId } from "../game/data/heroes";
 import { MAX_LEVEL } from "../game/data/progression";
@@ -59,13 +57,15 @@ import {
   useBattle,
 } from "../store/battle";
 import {
+  battleCode,
   battleMode,
   completeTutorial,
   dropUnplayed,
-  startNebula,
-  startStage,
+  startFight,
   useMeta,
+  type BattleMode,
   type BattleReport,
+  type FightRef,
 } from "../store/meta";
 import {
   INTENT_ICON,
@@ -75,6 +75,7 @@ import {
   type IntentInfo,
 } from "../ui/battleInfo";
 import {
+  Astrolabes,
   Dust,
   Elixirs,
   Fragments,
@@ -87,7 +88,7 @@ import { haptic, sfx, sfxStar } from "../ui/feedback";
 import { EnemyPortrait, Portrait } from "../ui/Portrait";
 import { Sheet } from "../ui/Sheet";
 import { KIND_COLOR, SkillIcon } from "../ui/SkillIcon";
-import { setExpeditionView } from "./Expedition";
+import { setCampaignTrack, setExpeditionView } from "./Expedition";
 
 const heroName = (u: Unit) =>
   u.side === "hero"
@@ -131,13 +132,28 @@ function BlockThumb({ className = "" }: { className?: string }) {
  */
 function useLeave() {
   const go = useNav((s) => s.go);
-  return (nebula: boolean) => {
+  return (mode: BattleMode) => {
     leaveBattle();
     dropUnplayed();
-    setExpeditionView(nebula ? "nebulae" : "campaign");
-    go("expedition");
+    goHome(mode, go);
   };
 }
+
+/** A tela de onde vem cada modo de luta: o mapa (normal ou Elite), as Nebulosas ou o Evento. */
+function goHome(mode: BattleMode, go: ReturnType<typeof useNav.getState>["go"], replace = false) {
+  if (mode === "event") return go("event", { replace });
+  setExpeditionView(mode === "nebula" ? "nebulae" : "campaign");
+  if (mode !== "nebula") setCampaignTrack(mode === "elite" ? "elite" : "normal");
+  go("expedition", { replace });
+}
+
+/** Volta para onde a luta veio. */
+const LEAVE_LABEL: Record<BattleMode, string> = {
+  stage: "Voltar ao mapa",
+  elite: "Voltar à Elite",
+  nebula: "Voltar às Nebulosas",
+  event: "Voltar ao Evento",
+};
 
 export function Battle() {
   const state = useBattle((s) => s.state);
@@ -150,14 +166,7 @@ export function Battle() {
 
   // Sem luta carregada (recarregou a página na tela de batalha): volta ao mapa.
   useEffect(() => {
-    if (!state && !outcome) {
-      setExpeditionView(
-        battleMode(useMeta.getState().save) === "nebula"
-          ? "nebulae"
-          : "campaign",
-      );
-      go("expedition", { replace: true });
-    }
+    if (!state && !outcome) goHome(battleMode(useMeta.getState().save), go, true);
   }, [state, outcome, go]);
 
   // Quanto a interface cobre em cima e embaixo: a câmera enquadra o tabuleiro no vão livre.
@@ -355,22 +364,13 @@ function BattleTopBar({
   state: BattleState;
   onHelp(): void;
 }) {
-  const nebula = useMeta((s) => battleMode(s.save) === "nebula");
-  const label = useMeta((s) =>
-    s.save.stage
-      ? STAGES[s.save.stage.stageIndex]?.code
-      : s.save.nebula
-        ? nebulaById(s.save.nebula.nebulaId)?.catalog
-        : null,
-  );
+  const mode = useMeta((s) => battleMode(s.save));
+  const label = useMeta((s) => battleCode(s.save));
   const leave = useLeave();
   const withinGoal = state.turn <= state.turnGoal;
   return (
     <header className="safe-top flex items-center gap-2 px-3">
-      <IconButton
-        aria-label={nebula ? "Voltar às Nebulosas" : "Voltar ao mapa"}
-        onClick={() => leave(nebula)}
-      >
+      <IconButton aria-label={LEAVE_LABEL[mode]} onClick={() => leave(mode)}>
         <ChevronLeft size={22} />
       </IconButton>
       <div className="glass flex h-12 flex-1 items-center justify-center gap-3 rounded-full px-4">
@@ -1587,23 +1587,50 @@ function HelpSheet({ open, onClose }: { open: boolean; onClose(): void }) {
   );
 }
 
+/** A frase embaixo de "Vitória", por modo (o argumento diz se caiu o chefe do capítulo). */
+const WON_LINE: Record<BattleMode, (boss: boolean) => string> = {
+  stage: (boss) =>
+    boss
+      ? "O Eclipse recuou: o capítulo está livre."
+      : "O céu se acende um pouco mais.",
+  elite: (boss) =>
+    boss
+      ? "A Sombra se desfez: o capítulo Elite está vencido."
+      : "A Distorção cede um pouco mais.",
+  nebula: () => "A nebulosa se acalma.",
+  event: () => "A estrela respondeu ao chamado.",
+};
+
+const LOST_LINE: Record<BattleMode, string> = {
+  stage: "O esquadrão caiu.",
+  elite: "A Distorção venceu desta vez.",
+  nebula: "A nebulosa venceu desta vez.",
+  event: "A Prova resistiu.",
+};
+
+/** O botão de voltar do resultado. */
+const BACK_SHORT: Record<BattleMode, string> = {
+  stage: "Mapa",
+  elite: "Elite",
+  nebula: "Nebulosas",
+  event: "Evento",
+};
+
 function ResultOverlay({ outcome }: { outcome: BattleReport }) {
   const go = useNav((s) => s.go);
   const leave = useLeave();
   const reduced = useMeta((s) => s.save.settings.reducedMotion);
   const levelTaught = useMeta((s) => s.save.tutorial.level);
-  const nebula = outcome.mode === "nebula";
+  const mode = outcome.mode;
+  const nebula = mode === "nebula";
   const won = outcome.won;
-  const stage =
-    outcome.stageIndex !== null ? STAGES[outcome.stageIndex] : undefined;
-  const next =
-    outcome.nextStage !== null && outcome.nextStage !== outcome.stageIndex
-      ? STAGES[outcome.nextStage]
-      : undefined;
-  // Quais regras de estrela esta luta cumpriu (a 1ª é vencer).
-  const goal = won && outcome.goalMet;
-  const noneDown = won && outcome.stars - 1 - (goal ? 1 : 0) > 0;
-  const rules = stage ? [won, noneDown, goal] : [];
+  const rules = outcome.rules;
+  const next = outcome.next;
+  const hasReward =
+    outcome.fragments > 0 ||
+    outcome.elixirs > 0 ||
+    outcome.dust > 0 ||
+    outcome.astrolabes > 0;
 
   // As estrelas acendem uma a uma, cada uma com a sua nota.
   useEffect(() => {
@@ -1618,15 +1645,15 @@ function ResultOverlay({ outcome }: { outcome: BattleReport }) {
     return () => timers.forEach(clearTimeout);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const playStage = (index: number) => {
+  const play = (ref: FightRef | null) => {
+    if (!ref) return;
     haptic("select");
-    loadBattle(startStage(index));
-  };
-  const again = () => {
-    if (nebula && outcome.nebulaId) {
-      haptic("select");
-      loadBattle(startNebula(outcome.nebulaId));
-    } else if (stage) playStage(stage.index);
+    try {
+      loadBattle(startFight(ref));
+    } catch {
+      // A luta fechou enquanto o resultado estava aberto (o Evento trocou): volta para a tela dela.
+      leave(mode);
+    }
   };
 
   return (
@@ -1637,10 +1664,8 @@ function ResultOverlay({ outcome }: { outcome: BattleReport }) {
     >
       {/* m-auto centraliza quando cabe e deixa rolar desde o topo quando não cabe. */}
       <div className="m-auto flex w-full flex-col items-center">
-        {stage && (
-          <div className="label !text-[10px]">
-            Estágio {stage.code} · {stage.name}
-          </div>
+        {outcome.title && (
+          <div className="label !text-[10px]">{outcome.title}</div>
         )}
         <motion.h2
           initial={
@@ -1655,19 +1680,11 @@ function ResultOverlay({ outcome }: { outcome: BattleReport }) {
           {won ? "Vitória" : "Derrota"}
         </motion.h2>
         <p className="font-lore mt-1 text-[16px] text-dim italic">
-          {won
-            ? outcome.bossCleared
-              ? "O Eclipse recuou: o capítulo está livre."
-              : nebula
-                ? "A nebulosa se acalma."
-                : "O céu se acende um pouco mais."
-            : nebula
-              ? "A nebulosa venceu desta vez."
-              : "O esquadrão caiu."}
+          {won ? WON_LINE[mode](outcome.bossCleared) : LOST_LINE[mode]}
         </p>
 
         {/* Três estrelas, com o que cada uma pedia. */}
-        {stage && (
+        {rules && (
           <div className="mt-4 w-full max-w-xs">
             <div className="flex items-end justify-center gap-3">
               {[0, 1, 2].map((i) => {
@@ -1706,16 +1723,12 @@ function ResultOverlay({ outcome }: { outcome: BattleReport }) {
               })}
             </div>
             <ul className="mt-2 space-y-0.5 text-[11.5px]">
-              {[
-                "Vencer",
-                "Nenhum herói caiu",
-                `Até ${stage.turnGoal} turnos`,
-              ].map((label, i) => (
+              {rules.map(({ label, met }, i) => (
                 <li
                   key={label}
-                  className={`flex items-center justify-center gap-1.5 ${rules[i] ? "text-star/85" : "text-faint"}`}
+                  className={`flex items-center justify-center gap-1.5 ${met ? "text-star/85" : "text-faint"}`}
                 >
-                  {rules[i] ? (
+                  {met ? (
                     <Check size={12} className="text-gold" />
                   ) : (
                     <X size={12} />
@@ -1730,26 +1743,31 @@ function ResultOverlay({ outcome }: { outcome: BattleReport }) {
           </div>
         )}
 
-        {won &&
-          (outcome.fragments > 0 ||
-            outcome.elixirs > 0 ||
-            outcome.dust > 0) && (
+        {won && hasReward && (
             <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: stage ? 1.4 : 0.35 }}
+              transition={{ delay: rules ? 1.4 : 0.35 }}
               className="panel mt-4 w-full max-w-xs rounded-[22px] px-4 py-3"
             >
               <div className="label !text-[9px]">Recompensa</div>
-              <div className="mt-1.5 flex items-center justify-center gap-4 text-[20px] font-bold">
+              <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[20px] font-bold">
                 {outcome.fragments > 0 && (
                   <Fragments value={outcome.fragments} />
+                )}
+                {outcome.astrolabes > 0 && (
+                  <Astrolabes value={outcome.astrolabes} />
                 )}
                 {outcome.elixirs > 0 && (
                   <Elixirs value={outcome.elixirs} size={18} />
                 )}
                 {outcome.dust > 0 && <Dust value={outcome.dust} />}
               </div>
+              {outcome.milestones.length > 0 && (
+                <p className="mt-1 text-xs font-bold text-gold">
+                  Marco do Evento: {outcome.milestones.join(" · ")}
+                </p>
+              )}
               {nebula && (
                 <p
                   className={`mt-1 text-xs font-semibold ${outcome.goalMet ? "text-gold" : "text-dim"}`}
@@ -1773,7 +1791,7 @@ function ResultOverlay({ outcome }: { outcome: BattleReport }) {
             </motion.div>
           )}
         {outcome.xp.length > 0 && (
-          <XpList gains={outcome.xp} delay={stage ? 1.6 : 0.5} />
+          <XpList gains={outcome.xp} delay={rules ? 1.6 : 0.5} />
         )}
         {!won && (
           <p className="mt-4 max-w-xs text-[13px] leading-snug text-dim">
@@ -1789,16 +1807,16 @@ function ResultOverlay({ outcome }: { outcome: BattleReport }) {
               variant="gold"
               className="h-14 text-[17px]"
               sound="confirm"
-              onClick={() => playStage(next.index)}
+              onClick={() => play(next)}
             >
-              <Swords size={18} /> Próximo: {next.code} · {next.name}
+              <Swords size={18} /> Próximo: {next.label}
             </Button>
           ) : (
             <Button
               variant="gold"
               className="h-14 text-[17px]"
               sound="confirm"
-              onClick={again}
+              onClick={() => play(outcome.again)}
             >
               <RotateCcw size={18} /> {won ? "Lutar de novo" : "Tentar de novo"}
             </Button>
@@ -1807,9 +1825,9 @@ function ResultOverlay({ outcome }: { outcome: BattleReport }) {
             <Button
               variant="glass"
               className="text-[13px]"
-              onClick={() => leave(nebula)}
+              onClick={() => leave(mode)}
             >
-              <MapIcon size={15} /> {nebula ? "Nebulosas" : "Mapa"}
+              <MapIcon size={15} /> {BACK_SHORT[mode]}
             </Button>
             <Button
               variant="glass"

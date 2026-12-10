@@ -3,12 +3,15 @@ import {
   Cloud,
   Map as MapIcon,
   Settings,
+  Store,
   Swords,
 } from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
 import { useNav } from "../app/nav";
 import { starterOpen } from "../game/core/collection";
+import { eventProgress, eventStars } from "../game/core/event";
+import { eventAt } from "../game/data/events";
 import { pullsToHardPity } from "../game/core/gacha";
 import { squadIds } from "../game/core/save";
 import { featuredAt } from "../game/data/banners";
@@ -17,7 +20,7 @@ import { currentStage } from "../game/core/campaign";
 import { STAGES } from "../game/data/campaign";
 import { loadBattle } from "../store/battle";
 import { ongoingBattle, useMeta } from "../store/meta";
-import { Stars } from "../ui/bits";
+import { Astrolabes, Stars } from "../ui/bits";
 import { Button, IconButton } from "../ui/Button";
 import { haptic, sfx } from "../ui/feedback";
 import { Portrait } from "../ui/Portrait";
@@ -102,7 +105,9 @@ export function Home() {
       </div>
 
       {/* O esquadrão aparece em 3D aqui no meio; toque numa miniatura para abrir a ficha. */}
-      <div className="flex-1" />
+      <div className="relative flex-1">
+        <SideRail />
+      </div>
 
       <div className="space-y-2.5 px-4 pb-3">
         <motion.button
@@ -189,6 +194,57 @@ export function Home() {
       </div>
       <SettingsSheet open={settings} onClose={() => setSettings(false)} />
     </>
+  );
+}
+
+/**
+ * Atalhos na lateral, por cima do céu: o Evento (o ★6 em destaque, as estrelas e o relógio) e a
+ * Loja (o saldo de Astrolábios). Ficam na beirada para não cobrir o esquadrão em 3D.
+ */
+function SideRail() {
+  const go = useNav((s) => s.go);
+  const now = useNow();
+  const event = eventAt(now);
+  const stored = useMeta((s) => s.save.event);
+  const astrolabes = useMeta((s) => s.save.astrolabes);
+  const stars = eventStars(eventProgress({ event: stored }, event));
+  const open = (screen: "event" | "shop") => {
+    haptic("tap");
+    sfx("tap");
+    go(screen);
+  };
+  return (
+    <div className="absolute top-1 right-3 flex flex-col items-center gap-3">
+      <motion.button
+        type="button"
+        whileTap={{ scale: 0.92 }}
+        onClick={() => open("event")}
+        className="interactive flex flex-col items-center"
+        aria-label={`Evento: Provas de ${HEROES[event.banner.hero6].name}, ${stars} de 15 estrelas`}
+      >
+        <span className="holo relative rounded-full p-[2px] shadow-[0_0_18px_rgba(255,157,226,0.35)]">
+          <Portrait heroId={event.banner.hero6} framing="bust" className="size-[52px] rounded-full" />
+          <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full bg-ink-950/90 px-1.5 py-px text-[9px] font-bold whitespace-nowrap text-[#ffc6ef] tabular-nums ring-1 ring-[#ff9de2]/40">
+            ★ {stars}/15
+          </span>
+        </span>
+        <span className="mt-1.5 text-[10.5px] font-bold text-star drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">Evento</span>
+        <span className="text-[9.5px] font-semibold text-dim tabular-nums drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">{timeLeft(event.end, now)}</span>
+      </motion.button>
+      <motion.button
+        type="button"
+        whileTap={{ scale: 0.92 }}
+        onClick={() => open("shop")}
+        className="interactive flex flex-col items-center"
+        aria-label={`Loja: ${astrolabes} Astrolábios`}
+      >
+        <span className="glass grid size-[52px] place-items-center rounded-full ring-1 ring-brass/40">
+          <Store size={22} className="text-brass" />
+        </span>
+        <span className="mt-1 text-[10.5px] font-bold text-star drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">Loja</span>
+        <Astrolabes value={astrolabes} size={10} className="text-[9.5px] text-dim drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]" />
+      </motion.button>
+    </div>
   );
 }
 

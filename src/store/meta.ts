@@ -1,6 +1,9 @@
 import { create } from "zustand";
 import type { BattleState } from "../game/core/battle";
 import { finishStage, startStage as beginStage } from "../game/core/campaign";
+import { eliteUnlocked, finishElite, startElite as beginElite } from "../game/core/elite";
+import { finishProva, startProva as beginProva } from "../game/core/event";
+import { buyItem } from "../game/core/shop";
 import {
   chooseStarter as applyStarter,
   claimSparkHero,
@@ -31,8 +34,12 @@ import {
   type TutorialFlags,
 } from "../game/core/save";
 import type { BannerDef } from "../game/data/banners";
-import { STAGES } from "../game/data/campaign";
+import { CHAPTERS, STAGES } from "../game/data/campaign";
+import { ELITE_STAGES, type EliteStageDef } from "../game/data/elite";
+import { eventByKey, PROVA_NUMERALS, type Milestone, type ProvaDef } from "../game/data/events";
 import type { HeroId } from "../game/data/heroes";
+import { nebulaById } from "../game/data/nebulae";
+import type { ShopItem } from "../game/data/shop";
 
 function browserStorage(): SaveStorage | null {
   try {
@@ -139,6 +146,15 @@ export function levelUpHero(heroId: HeroId, target: number): ElixirUse {
   return use!;
 }
 
+/** Compra um item da Loja de Astrolábios. */
+export function buyShopItem(itemId: string): { item: ShopItem; grant: Grant | null } {
+  let result: { item: ShopItem; grant: Grant | null } | null = null;
+  update((save) => {
+    result = buyItem(save, itemId);
+  });
+  return result!;
+}
+
 export function updateSettings(patch: Partial<Settings>): void {
   update((save) => Object.assign(save.settings, patch));
 }
@@ -185,13 +201,60 @@ export function startStage(index: number): BattleState {
   return battle!;
 }
 
+/** Entra num estágio Elite e devolve a luta para a tela carregar. */
+export function startElite(index: number): BattleState {
+  let battle: BattleState | null = null;
+  update((save) => {
+    battle = beginElite(save, index);
+  });
+  return battle!;
+}
+
+/** Entra numa Prova do Evento de agora e devolve a luta para a tela carregar. */
+export function startProva(index: number): BattleState {
+  let battle: BattleState | null = null;
+  update((save) => {
+    battle = beginProva(save, index);
+  });
+  return battle!;
+}
+
+/** De onde vem a luta: Carta Celeste, Nebulosa, Elite ou Prova do Evento. */
+export type BattleMode = "stage" | "nebula" | "elite" | "event";
+
+/** Uma luta para entrar (o "Próximo" e o "Lutar de novo" do resultado). */
+export type FightRef =
+  | { mode: "stage"; index: number }
+  | { mode: "nebula"; id: string }
+  | { mode: "elite"; index: number }
+  | { mode: "event"; prova: number };
+
+/** Entra na luta indicada. */
+export function startFight(ref: FightRef): BattleState {
+  switch (ref.mode) {
+    case "stage":
+      return startStage(ref.index);
+    case "nebula":
+      return startNebula(ref.id);
+    case "elite":
+      return startElite(ref.index);
+    case "event":
+      return startProva(ref.prova);
+  }
+}
+
+/** "Elite I-3". */
+export const eliteCode = (stage: EliteStageDef) => `Elite ${CHAPTERS[stage.chapter - 1]!.numeral}-${stage.number}`;
+/** "Prova II". */
+export const provaCode = (prova: ProvaDef) => `Prova ${PROVA_NUMERALS[prova.index]}`;
+
 /**
  * Guarda a luta em andamento: fechar o app no meio do combate não perde nada. Só é chamada depois
  * de uma jogada, então também marca a luta como jogada.
  */
 export function persistBattle(battle: BattleState): void {
   update((save) => {
-    const current = save.nebula ?? save.stage;
+    const current = save.nebula ?? save.stage ?? save.challenge;
     if (!current) return;
     current.battle = battle;
     current.played = true;
@@ -200,86 +263,173 @@ export function persistBattle(battle: BattleState): void {
 
 /** Saiu da luta sem ter feito nada: ela não fica salva (ver `dropUnplayedBattle`). */
 export function dropUnplayed(): void {
-  const { nebula, stage } = useMeta.getState().save;
-  if ((nebula && !nebula.played) || (stage && !stage.played)) update(dropUnplayedBattle);
+  const { nebula, stage, challenge } = useMeta.getState().save;
+  if ((nebula && !nebula.played) || (stage && !stage.played) || (challenge && !challenge.played)) update(dropUnplayedBattle);
 }
 
-/** O que a tela de resultado mostra, venha a luta da Carta Celeste ou de uma Nebulosa. */
+/** O que a tela de resultado mostra, venha a luta de onde vier. */
 export interface BattleReport {
-  mode: "stage" | "nebula";
-  /** A Nebulosa jogada (para "Lutar de novo"). */
-  nebulaId: string | null;
+  mode: BattleMode;
+  /** "Estágio 1-3 · Arcturus", "Elite I-2 · Mira", "Prova 2 · Betelgeuse" (nada nas Nebulosas). */
+  title: string | null;
   won: boolean;
-  /** Estrelas desta luta (só nos estágios; 0 na derrota). */
+  /** Estrelas desta luta (0 nas Nebulosas e na derrota). */
   stars: number;
   /** Estrelas acesas pela primeira vez nesta luta. */
   newStars: number[];
+  /** O que cada estrela pedia e se esta luta cumpriu (nada nas Nebulosas). */
+  rules: { label: string; met: boolean }[] | null;
   goalMet: boolean;
   fragments: number;
   dust: number;
   elixirs: number;
+  astrolabes: number;
+  /** Marcos do Evento que esta luta alcançou ("200 Fragmentos"). */
+  milestones: string[];
   xp: XpGain[];
   bossCleared: boolean;
   /** O que esta vitória abriu pela primeira vez ("Estágio 1-2 · Canopus", uma Nebulosa). */
   unlocked: string | null;
-  /** Estágio jogado e o próximo que dá para jogar (para o botão "Próximo"). */
-  stageIndex: number | null;
-  nextStage: number | null;
+  /** A mesma luta, para "Lutar de novo". */
+  again: FightRef | null;
+  /** A próxima luta que dá para jogar (o botão "Próximo"). */
+  next: (FightRef & { label: string }) | null;
 }
 
-/** A luta que está carregada é de Nebulosa (senão é de estágio). */
-export const battleMode = (save: SaveData): "stage" | "nebula" =>
-  save.nebula ? "nebula" : "stage";
+/** De qual modo é a luta guardada. */
+export const battleMode = (save: SaveData): BattleMode => (save.nebula ? "nebula" : save.challenge ? save.challenge.kind : "stage");
 
 /** A luta em andamento, de onde vier. */
-export const ongoingBattle = (save: SaveData): BattleState | null =>
-  save.nebula?.battle ?? save.stage?.battle ?? null;
+export const ongoingBattle = (save: SaveData): BattleState | null => save.nebula?.battle ?? save.stage?.battle ?? save.challenge?.battle ?? null;
+
+/** O código curto da luta guardada ("1-3", "Elite I-2", "Prova 2", "M42"), para a barra de cima. */
+export function battleCode(save: SaveData): string | null {
+  if (save.stage) return STAGES[save.stage.stageIndex]?.code ?? null;
+  if (save.nebula) return nebulaById(save.nebula.nebulaId)?.catalog ?? null;
+  const challenge = save.challenge;
+  if (challenge?.kind === "elite") {
+    const stage = ELITE_STAGES[challenge.index];
+    return stage ? eliteCode(stage) : null;
+  }
+  if (challenge?.kind === "event") return `Prova ${PROVA_NUMERALS[challenge.prova] ?? challenge.prova + 1}`;
+  return null;
+}
+
+/** O nome da luta guardada ("Estágio 1-3 · Arcturus", "Elite I-2 · Mira"), para "Luta em andamento". */
+export function battleName(save: SaveData): string | null {
+  if (save.stage) {
+    const stage = STAGES[save.stage.stageIndex];
+    return stage ? `Estágio ${stage.code} · ${stage.name}` : null;
+  }
+  if (save.nebula) return nebulaById(save.nebula.nebulaId)?.name ?? null;
+  const challenge = save.challenge;
+  if (challenge?.kind === "elite") {
+    const stage = ELITE_STAGES[challenge.index];
+    return stage ? `${eliteCode(stage)} · ${stage.name}` : null;
+  }
+  if (challenge?.kind === "event") {
+    const prova = eventByKey(challenge.eventKey)?.provas[challenge.prova];
+    return prova ? `${provaCode(prova)} · ${prova.name}` : `Prova ${PROVA_NUMERALS[challenge.prova] ?? challenge.prova + 1}`;
+  }
+  return null;
+}
+
+const milestoneLabel = (m: Milestone) =>
+  m.fragments ? `${m.fragments} Fragmentos` : m.astrolabes ? `${m.astrolabes} Astrolábios` : `${m.spark ?? 0} de Faísca`;
 
 export function finishBattle(battle: BattleState): BattleReport {
   let report: BattleReport | null = null;
+  const heroesUp = battle.units.filter((u) => u.side === "hero").every((u) => u.hp > 0);
+  const base = { fragments: 0, dust: 0, elixirs: 0, astrolabes: 0, milestones: [], bossCleared: false, unlocked: null, again: null, next: null, rules: null, stars: 0, newStars: [] };
   update((save) => {
     if (save.nebula) {
       const nebulaId = save.nebula.nebulaId;
       const result = finishNebula(save, battle);
       if (result.won) save.stats.battlesWon++;
       report = {
+        ...base,
         mode: "nebula",
-        nebulaId,
+        title: null,
         won: result.won,
-        stars: 0,
-        newStars: [],
         goalMet: result.goalMet,
-        fragments: 0,
         dust: result.dust,
         elixirs: result.elixirs,
         xp: result.xp,
-        bossCleared: false,
         unlocked: result.unlocked?.name ?? null,
-        stageIndex: null,
-        nextStage: null,
+        again: { mode: "nebula", id: nebulaId },
+      };
+      return;
+    }
+    const goalMet = battle.phase === "won" && battle.turn <= battle.turnGoal;
+    if (save.challenge?.kind === "elite") {
+      const result = finishElite(save, battle);
+      const { stage, won } = result;
+      const following = ELITE_STAGES[stage.index + 1];
+      report = {
+        ...base,
+        mode: "elite",
+        title: `${eliteCode(stage)} · ${stage.name}`,
+        won,
+        stars: result.stars,
+        newStars: result.newStars,
+        rules: ["Vencer", "Nenhum herói caiu", `Até ${stage.turnGoal} turnos`].map((label, i) => ({ label, met: won && [true, heroesUp, goalMet][i]! })),
+        goalMet,
+        dust: result.dust,
+        astrolabes: result.astrolabes,
+        xp: result.xp,
+        bossCleared: won && stage.boss,
+        unlocked: result.unlocked ? `${eliteCode(result.unlocked)} · ${result.unlocked.name}` : null,
+        again: { mode: "elite", index: stage.index },
+        next: won && following && eliteUnlocked(save, following.index) ? { mode: "elite", index: following.index, label: following.name } : null,
+      };
+      return;
+    }
+    if (save.challenge?.kind === "event") {
+      const result = finishProva(save, battle);
+      const { prova, won } = result;
+      const following = result.event.provas[prova.index + 1];
+      report = {
+        ...base,
+        mode: "event",
+        title: `${provaCode(prova)} · ${prova.name}`,
+        won,
+        stars: result.stars,
+        newStars: result.newStars,
+        rules: ["Vencer", `Até ${prova.turnGoal} turnos`, `Magnitude até ${prova.magnitudeCap}`].map((label, i) => ({
+          label,
+          met: won && [true, result.goalMet, result.magnitudeMet][i]!,
+        })),
+        goalMet,
+        fragments: result.fragments,
+        elixirs: result.elixirs,
+        astrolabes: result.astrolabes,
+        milestones: result.milestones.map(milestoneLabel),
+        xp: result.xp,
+        unlocked: result.unlocked ? `${provaCode(result.unlocked)} · ${result.unlocked.name}` : null,
+        again: { mode: "event", prova: prova.index },
+        next: won && following ? { mode: "event", prova: following.index, label: `${provaCode(following)} · ${following.name}` } : null,
       };
       return;
     }
     const result = finishStage(save, battle);
     const next = result.stage.index + 1;
+    const nextStage = next < STAGES.length && next <= save.campaign.cleared ? STAGES[next]! : null;
     report = {
+      ...base,
       mode: "stage",
-      nebulaId: null,
+      title: `Estágio ${result.stage.code} · ${result.stage.name}`,
       won: result.won,
       stars: result.stars,
       newStars: result.newStars,
-      goalMet: result.won && battle.turn <= battle.turnGoal,
+      rules: ["Vencer", "Nenhum herói caiu", `Até ${result.stage.turnGoal} turnos`].map((label, i) => ({ label, met: result.won && [true, heroesUp, goalMet][i]! })),
+      goalMet,
       fragments: result.fragments,
-      dust: 0,
       elixirs: result.elixirs,
       xp: result.xp,
       bossCleared: result.won && result.stage.boss,
-      unlocked: result.unlocked
-        ? `Estágio ${result.unlocked.code} · ${result.unlocked.name}`
-        : null,
-      stageIndex: result.stage.index,
-      nextStage:
-        next < STAGES.length && next <= save.campaign.cleared ? next : null,
+      unlocked: result.unlocked ? `Estágio ${result.unlocked.code} · ${result.unlocked.name}` : null,
+      again: { mode: "stage", index: result.stage.index },
+      next: result.won && nextStage ? { mode: "stage", index: nextStage.index, label: `${nextStage.code} · ${nextStage.name}` } : null,
     };
   });
   return report!;
@@ -299,6 +449,7 @@ export function abandonBattle(): void {
   update((save) => {
     save.nebula = null;
     save.stage = null;
+    save.challenge = null;
   });
 }
 

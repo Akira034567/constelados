@@ -1,24 +1,14 @@
 import { Flag, Swords } from "lucide-react";
 import { motion } from "motion/react";
 import { useNav } from "../app/nav";
-import { STAGES } from "../game/data/campaign";
-import { nebulaById } from "../game/data/nebulae";
 import { loadBattle } from "../store/battle";
-import { abandonBattle, ongoingBattle, useMeta } from "../store/meta";
+import { abandonBattle, battleName, ongoingBattle, useMeta } from "../store/meta";
 import { Button } from "./Button";
 import "../screens/meta.css";
 
-/** Nome da luta em andamento ("Estágio 1-3 · Arcturus", "Nebulosa da Lagoa"), ou null. */
+/** Nome da luta em andamento ("Estágio 1-3 · Arcturus", "Elite I-2 · Mira", "Nebulosa da Lagoa"), ou null. */
 export function useOngoingLabel(): string | null {
-  return useMeta((s) => {
-    if (s.save.nebula)
-      return nebulaById(s.save.nebula.nebulaId)?.name ?? "Nebulosa";
-    if (s.save.stage) {
-      const stage = STAGES[s.save.stage.stageIndex];
-      return stage ? `Estágio ${stage.code} · ${stage.name}` : "Estágio";
-    }
-    return null;
-  });
+  return useMeta((s) => (ongoingBattle(s.save) ? (battleName(s.save) ?? "Luta") : null));
 }
 
 /** Cartão "luta em andamento": voltar para ela ou desistir. Some quando não há luta. */

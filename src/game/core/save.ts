@@ -1,14 +1,16 @@
 import { bannerById } from "../data/banners";
+import { CHAPTERS, STAGES } from "../data/campaign";
+import { ELITE_PER_CHAPTER, ELITE_STAGES } from "../data/elite";
+import { EVENT_MILESTONES, PROVA_COUNT } from "../data/events";
 import { HEROES, HERO_IDS, MAX_AWAKENING, type HeroId } from "../data/heroes";
 import { nebulaById } from "../data/nebulae";
-import { STAGES } from "../data/campaign";
 import { levelCap, MAX_ASCENSION, STARTER_ELIXIRS, xpToNext } from "../data/progression";
 import type { BattleState } from "./battle";
 import type { StageBattle } from "./campaign";
 import { emptyPity, GUARANTEE_4_EVERY, HARD_PITY, STARTER_PULLS, type PityState } from "./gacha";
 import { randomSeed, seedState, type RngState } from "./rng";
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 export const SAVE_KEY = "constelados.save";
 export const STARTER_HEROES: HeroId[] = ["lince", "flecha", "corvo"];
 export const STARTER_FRAGMENTS = 2000;
@@ -50,6 +52,37 @@ export interface NebulaBattle {
 }
 
 /**
+ * Luta da Elite ou de uma Prova do Evento, guardada para sobreviver ao fechar o app. A Prova lembra
+ * o Evento em que começou e a Magnitude do esquadrão que entrou (a 3ª estrela).
+ */
+export type ChallengeBattle =
+  | { kind: "elite"; index: number; battle: BattleState; played: boolean }
+  | { kind: "event"; eventKey: string; prova: number; magnitude: number; battle: BattleState; played: boolean };
+
+/** Elite: estágios vencidos em cada capítulo (0 a 5) e as estrelas de cada estágio, pelo índice. */
+export interface EliteProgress {
+  cleared: number[];
+  stars: number[];
+}
+
+/** Evento: de qual janela é o progresso, as estrelas de cada Prova e os marcos já pagos. */
+export interface EventProgress {
+  key: string;
+  stars: number[];
+  /** Índices de `EVENT_MILESTONES` já entregues. */
+  claimed: number[];
+}
+
+/** Loja: a semana do estoque e quanto já se comprou de cada item nela. */
+export interface ShopState {
+  week: number;
+  bought: Record<string, number>;
+}
+
+/** Já há uma luta em andamento (uma por vez, de qualquer modo). */
+export const battleInProgress = (save: SaveData) => !!(save.stage || save.nebula || save.challenge);
+
+/**
  * Luta em que o jogador ainda não fez nada não conta como salva: some como se ele nunca tivesse
  * entrado, e ele fica livre para trocar o esquadrão ou escolher outra luta. O contador volta junto,
  * então entrar de novo no mesmo lugar dá a mesma luta (sair e entrar não sorteia outra). Muta o save
@@ -64,6 +97,11 @@ export function dropUnplayedBattle(save: SaveData): boolean {
   if (save.stage && !save.stage.played) {
     save.stage = null;
     save.stageCount = Math.max(0, save.stageCount - 1);
+    return true;
+  }
+  if (save.challenge && !save.challenge.played) {
+    save.challenge = null;
+    save.challengeCount = Math.max(0, save.challengeCount - 1);
     return true;
   }
   return false;
@@ -115,6 +153,8 @@ export interface SaveData {
   dust: number;
   /** Elixires Estelares: a experiência que o jogador gasta para subir o nível dos heróis. */
   elixirs: number;
+  /** Astrolábios: a moeda da Loja, ganha na Elite e nos Eventos. */
+  astrolabes: number;
   roster: Partial<Record<HeroId, OwnedHero>>;
   squad: Squad;
   gacha: GachaSave;
@@ -128,6 +168,13 @@ export interface SaveData {
   nebulaCount: number;
   /** Quantas Nebulosas já foram vencidas, na ordem. */
   progress: { nebulaCleared: number };
+  elite: EliteProgress;
+  event: EventProgress;
+  shop: ShopState;
+  /** Luta da Elite ou do Evento em andamento. */
+  challenge: ChallengeBattle | null;
+  /** Contador de lutas da Elite e do Evento (semente de cada uma). */
+  challengeCount: number;
   settings: Settings;
   stats: { pulls: number; battlesWon: number; bossCleared: boolean };
   tutorial: TutorialFlags;
@@ -152,6 +199,7 @@ export function createDefaultSave(seed = randomSeed(), now = new Date()): SaveDa
     fragments: STARTER_FRAGMENTS,
     dust: 0,
     elixirs: STARTER_ELIXIRS,
+    astrolabes: 0,
     roster,
     squad: padSquad([...STARTER_HEROES]),
     gacha: { rng: seedState(`${seed}:gacha`), pity: emptyPity(), spark: {}, starter: { bannerId: null, pulls: 0 } },
@@ -161,6 +209,11 @@ export function createDefaultSave(seed = randomSeed(), now = new Date()): SaveDa
     nebula: null,
     nebulaCount: 0,
     progress: { nebulaCleared: 0 },
+    elite: { cleared: CHAPTERS.map(() => 0), stars: [] },
+    event: { key: "", stars: [], claimed: [] },
+    shop: { week: -1, bought: {} },
+    challenge: null,
+    challengeCount: 0,
     settings: defaultSettings(),
     stats: { pulls: 0, battlesWon: 0, bossCleared: false },
     tutorial: { intro: false, battle: false, level: false },
@@ -237,6 +290,9 @@ const MIGRATIONS: Record<number, (doc: Doc) => Doc> = {
       gacha: { rng: gacha.rng, pity: { since6, since4: 0 }, spark, starter: { bannerId: null, pulls: 0 } },
     };
   },
+
+  /** v3 → v4: chegam a Elite, os Eventos e a Loja; tudo começa do zero (o saneamento preenche). */
+  3: (doc) => ({ ...doc, saveVersion: 4 }),
 };
 
 export function migrate(doc: Doc, from: number, to = SAVE_VERSION): Doc {
@@ -324,6 +380,31 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
   const progressDoc = isRecord(doc.progress) ? doc.progress : {};
   const bossCleared = bool(statsDoc.bossCleared, false);
 
+  const eliteDoc = isRecord(doc.elite) ? doc.elite : {};
+  const eliteCleared = CHAPTERS.map((_, c) => Math.min(ELITE_PER_CHAPTER, num(Array.isArray(eliteDoc.cleared) ? eliteDoc.cleared[c] : 0, 0)));
+  const eliteStars = (Array.isArray(eliteDoc.stars) ? eliteDoc.stars : []).slice(0, ELITE_STAGES.length).map((n) => Math.min(3, num(n, 0)));
+  const eventDoc = isRecord(doc.event) ? doc.event : {};
+  const eventProgress = {
+    key: typeof eventDoc.key === "string" ? eventDoc.key : "",
+    stars: (Array.isArray(eventDoc.stars) ? eventDoc.stars : []).slice(0, PROVA_COUNT).map((n) => Math.min(3, num(n, 0))),
+    claimed: [...new Set((Array.isArray(eventDoc.claimed) ? eventDoc.claimed : []).map((n) => num(n, -1, -1)))].filter((i) => i >= 0 && i < EVENT_MILESTONES.length),
+  };
+  const shopDoc = isRecord(doc.shop) ? doc.shop : {};
+  const bought: Record<string, number> = {};
+  if (isRecord(shopDoc.bought)) for (const [id, n] of Object.entries(shopDoc.bought)) bought[id] = num(n, 0);
+  const challengeDoc = isRecord(doc.challenge) ? doc.challenge : null;
+  const challengeBattle = challengeDoc && isRecord(challengeDoc.battle) && Array.isArray(challengeDoc.battle.units) ? (challengeDoc.battle as unknown as BattleState) : null;
+  const played = bool(challengeDoc?.played, true);
+  // Uma luta por vez: a da Elite ou do Evento só fica se não houver outra.
+  let challenge: ChallengeBattle | null = null;
+  if (!nebula && !stage && challengeDoc && challengeBattle) {
+    const index = num(challengeDoc.index, -1, -1);
+    const prova = num(challengeDoc.prova, -1, -1);
+    if (challengeDoc.kind === "elite" && ELITE_STAGES[index]) challenge = { kind: "elite", index, battle: challengeBattle, played };
+    else if (challengeDoc.kind === "event" && typeof challengeDoc.eventKey === "string" && prova >= 0 && prova < PROVA_COUNT)
+      challenge = { kind: "event", eventKey: challengeDoc.eventKey, prova, magnitude: num(challengeDoc.magnitude, 0), battle: challengeBattle, played };
+  }
+
   const save: SaveData = {
     saveVersion: SAVE_VERSION,
     seed,
@@ -332,6 +413,7 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
     fragments: num(doc.fragments, base.fragments),
     dust: num(doc.dust, 0),
     elixirs: num(doc.elixirs, base.elixirs),
+    astrolabes: num(doc.astrolabes, 0),
     roster,
     squad: squadIds(squad).length > 0 ? squad : padSquad(Object.keys(roster) as HeroId[]),
     gacha: { rng: isRngState(gachaDoc.rng) ? gachaDoc.rng : base.gacha.rng, pity, spark, starter },
@@ -341,6 +423,11 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
     nebula,
     nebulaCount: num(doc.nebulaCount, 0),
     progress: { nebulaCleared: num(progressDoc.nebulaCleared, 0) },
+    elite: { cleared: eliteCleared, stars: eliteStars },
+    event: eventProgress,
+    shop: { week: num(shopDoc.week, -1, -1), bought },
+    challenge,
+    challengeCount: num(doc.challengeCount, 0),
     settings: {
       quality,
       reducedMotion: bool(settingsDoc.reducedMotion, base.settings.reducedMotion),
@@ -407,7 +494,7 @@ export function writeSave(storage: SaveStorage | null, save: SaveData): void {
 
 /** Código copiável: JSON em base64 (UTF-8), sem a luta em andamento para ficar curto. */
 export function exportCode(save: SaveData): string {
-  const bytes = new TextEncoder().encode(JSON.stringify({ ...save, stage: null, nebula: null }));
+  const bytes = new TextEncoder().encode(JSON.stringify({ ...save, stage: null, nebula: null, challenge: null }));
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary);

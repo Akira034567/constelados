@@ -6,7 +6,7 @@ import { createBattle, type BattleState } from "./battle";
 import { squadSetup } from "./party";
 import { grantXp, type XpGain } from "./progression";
 import { seedState } from "./rng";
-import type { SaveData } from "./save";
+import { battleInProgress, type SaveData } from "./save";
 
 /** Luta de um estágio da Carta Celeste, guardada para sobreviver ao fechar o app. */
 export interface StageBattle {
@@ -40,7 +40,7 @@ export const chapterStars = (save: SaveData, chapter: number) =>
 export function startStage(save: SaveData, index: number): BattleState {
   const stage = STAGES[index];
   if (!stage || !stageUnlocked(save, index)) throw new Error(`estágio ${index} fechado`);
-  if (save.stage || save.nebula) throw new Error("já há uma luta em andamento");
+  if (battleInProgress(save)) throw new Error("já há uma luta em andamento");
   const heroes = squadSetup(save);
   if (heroes.length === 0) throw new Error("estágio sem esquadrão");
   const { state } = createBattle({

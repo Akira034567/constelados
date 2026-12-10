@@ -1,4 +1,4 @@
-import { Crosshair, FlaskConical, Gem, Heart, Shield, Sparkles, Swords, type LucideIcon } from "lucide-react";
+import { Compass, Crosshair, FlaskConical, Gem, Heart, Shield, Sparkles, Swords, type LucideIcon } from "lucide-react";
 import type { HeroClass, Rarity } from "../game/core/types";
 
 export const RARITY_COLOR: Record<Rarity, string> = {
@@ -70,6 +70,16 @@ export function Dust({ value, className = "" }: { value: number; className?: str
   return (
     <span className={`inline-flex items-center gap-1 font-semibold tabular-nums ${className}`}>
       <Sparkles size={14} className="text-violet" aria-hidden="true" />
+      {value.toLocaleString("pt-BR")}
+    </span>
+  );
+}
+
+/** Astrolábio: a moeda da Elite e dos Eventos, gasta na Loja. */
+export function Astrolabes({ value, className = "", size = 14 }: { value: number; className?: string; size?: number }) {
+  return (
+    <span className={`inline-flex items-center gap-1 font-semibold tabular-nums ${className}`}>
+      <Compass size={size} className="text-brass" aria-hidden="true" />
       {value.toLocaleString("pt-BR")}
     </span>
   );

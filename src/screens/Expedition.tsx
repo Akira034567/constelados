@@ -1,19 +1,15 @@
 import {
   Cloud,
-  Crown,
-  Hourglass,
   Lock,
   Map as MapIcon,
   Shield,
   Star,
-  Swords,
-  Users,
+  Eclipse,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
-import { useNav } from "../app/nav";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { eliteAny, eliteUnlocked, eliteWon } from "../game/core/elite";
 import { stageUnlocked } from "../game/core/campaign";
-import { squadMembers } from "../game/core/save";
 import {
   CHAPTERS,
   replayReward,
@@ -24,18 +20,22 @@ import {
   type ChapterDef,
   type StageDef,
 } from "../game/data/campaign";
-import { ENCOUNTERS } from "../game/data/encounters";
-import { ENEMIES, enemyStats, type EnemyKind } from "../game/data/enemies";
-import { loadBattle } from "../store/battle";
-import { startStage, useMeta } from "../store/meta";
-import { Elixirs, Fragments, LevelPill } from "../ui/bits";
-import { Button } from "../ui/Button";
+import {
+  distortionOf,
+  ELITE_PER_CHAPTER,
+  ELITE_STAR_ASTROLABES,
+  eliteOf,
+  eliteReplay,
+  type EliteStageDef,
+} from "../game/data/elite";
+import { eliteCode, startElite, startStage, useMeta } from "../store/meta";
+import { Astrolabes, Dust, Elixirs, Fragments } from "../ui/bits";
 import { haptic, sfx } from "../ui/feedback";
 import { OngoingBattle } from "../ui/OngoingBattle";
-import { EnemyPortrait, Portrait } from "../ui/Portrait";
 import { Sheet } from "../ui/Sheet";
 import { Tip } from "../ui/Tip";
 import { TopBar } from "../ui/TopBar";
+import { FightPreview } from "./FightPreview";
 import "./meta.css";
 import { NebulaList } from "./Nebulae";
 
@@ -45,6 +45,14 @@ let lastView: View = "campaign";
 /** Abre a Expedição já numa aba (o atalho das Nebulosas na Home). */
 export const setExpeditionView = (v: View) => {
   lastView = v;
+};
+
+type Track = "normal" | "elite";
+/** A trilha da Carta Celeste fica como o jogador deixou (voltar de uma luta Elite cai na Elite). */
+let lastTrack: Track = "normal";
+/** Abre a Carta Celeste já numa trilha. */
+export const setCampaignTrack = (t: Track) => {
+  lastTrack = t;
 };
 
 export function Expedition() {
@@ -143,47 +151,49 @@ export function Expedition() {
 
 /** Altura de cada estágio no mapa e as margens de cima (capítulo) e de baixo (barra de navegação). */
 const ROW = 92;
-const TOP = 96;
 const BOTTOM = 132;
 
-/** Onde cada estágio fica na largura do mapa (0 a 100): uma trilha sinuosa, do 1 embaixo ao chefe em cima. */
-const nodeX = (k: number, chapter: number) =>
-  k === 9 ? 50 : 50 + 27 * Math.sin(k * 1.05 + chapter * 0.8);
-const nodeY = (k: number) => TOP + (9 - k) * ROW + ROW / 2;
+/**
+ * Onde cada estágio fica na largura do mapa (0 a 100): uma trilha sinuosa, do 1 embaixo ao chefe
+ * em cima. Com menos estágios (a Elite), a trilha balança mais por passo.
+ */
+const nodeX = (k: number, count: number, chapter: number) =>
+  k === count - 1 ? 50 : 50 + 27 * Math.sin(k * 1.05 * (10 / count) ** 0.5 + chapter * 0.8);
+const nodeY = (k: number, count: number, top: number) =>
+  top + (count - 1 - k) * ROW + ROW / 2;
 
+/** Campanha normal ou Elite, com o mapa do capítulo escolhido. */
 function Campaign() {
-  const cleared = useMeta((s) => s.save.campaign.cleared);
-  const current = Math.min(cleared, STAGES.length - 1);
-  const [chapterN, setChapterN] = useState(STAGES[current]!.chapter);
-  const [preview, setPreview] = useState<StageDef | null>(null);
+  const eliteOpen = useMeta((s) => eliteAny(s.save));
+  const [track, setTrackState] = useState<Track>(
+    eliteOpen ? lastTrack : "normal",
+  );
   const [toast, setToast] = useState<string | null>(null);
-  const chapter = CHAPTERS[chapterN - 1]!;
+  const say = (text: string) => {
+    sfx("error");
+    setToast(text);
+    setTimeout(() => setToast(null), 2400);
+  };
+  const setTrack = (t: Track) => {
+    if (t === track) return;
+    if (t === "elite" && !eliteOpen)
+      return say(
+        `Vença o ${STAGES[9]!.name}, o Eclipse do capítulo I, para abrir a Elite.`,
+      );
+    haptic("tap");
+    sfx("tab");
+    lastTrack = t;
+    setTrackState(t);
+  };
 
   return (
     <>
-      <ChapterStrip
-        chapterN={chapterN}
-        cleared={cleared}
-        onPick={setChapterN}
-        onLocked={(c) => {
-          sfx("error");
-          setToast(
-            `Vença o ${STAGES[(c.n - 1) * 10 - 1]!.name} para abrir o capítulo ${c.numeral}.`,
-          );
-          setTimeout(() => setToast(null), 2400);
-        }}
-      />
-      <ChapterMap
-        key={chapterN}
-        chapter={chapter}
-        cleared={cleared}
-        onPick={setPreview}
-      />
-      <Sheet open={!!preview} onClose={() => setPreview(null)} maxHeight={0.9}>
-        {preview && (
-          <StagePreview stage={preview} onClose={() => setPreview(null)} />
-        )}
-      </Sheet>
+      <TrackToggle track={track} eliteOpen={eliteOpen} onPick={setTrack} />
+      {track === "elite" ? (
+        <EliteTrack onLocked={say} />
+      ) : (
+        <NormalTrack onLocked={say} />
+      )}
       <AnimatePresence>
         {toast && (
           <motion.div
@@ -200,30 +210,84 @@ function Campaign() {
   );
 }
 
+/** Normal ou Elite: a Elite aparece com cadeado até o primeiro Eclipse cair. */
+function TrackToggle({
+  track,
+  eliteOpen,
+  onPick,
+}: {
+  track: Track;
+  eliteOpen: boolean;
+  onPick(t: Track): void;
+}) {
+  const options: { id: Track; label: string }[] = [
+    { id: "normal", label: "Normal" },
+    { id: "elite", label: "Elite" },
+  ];
+  return (
+    <div className="interactive mt-2 flex shrink-0 justify-center px-4">
+      <div
+        className="well flex gap-0.5 rounded-full p-0.5"
+        role="tablist"
+        aria-label="Trilha da Carta Celeste"
+      >
+        {options.map((o) => {
+          const on = track === o.id;
+          const locked = o.id === "elite" && !eliteOpen;
+          return (
+            <button
+              key={o.id}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => onPick(o.id)}
+              className={`relative flex h-8 items-center gap-1.5 rounded-full px-4 text-[12.5px] font-bold transition-colors ${on ? (o.id === "elite" ? "text-brass" : "text-star") : "text-dim"} ${locked ? "opacity-60" : ""}`}
+            >
+              {on && (
+                <motion.span
+                  layoutId="track-seg"
+                  className={`absolute inset-0 rounded-full ${o.id === "elite" ? "bg-brass/12 ring-1 ring-brass/40" : "bg-star/[0.08] ring-1 ring-gold/30"}`}
+                  transition={{ type: "spring", stiffness: 500, damping: 40 }}
+                />
+              )}
+              {locked ? (
+                <Lock size={12} className="relative" />
+              ) : (
+                o.id === "elite" && <Eclipse size={13} className="relative" />
+              )}
+              <span className="relative">{o.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+interface ChapterChip {
+  open: boolean;
+  done: boolean;
+  stars: number;
+}
+
 /** Os cinco capítulos numa fileira: o escolhido aberto, os fechados com cadeado. */
 function ChapterStrip({
   chapterN,
-  cleared,
+  chapters,
   onPick,
   onLocked,
 }: {
   chapterN: number;
-  cleared: number;
+  chapters: ChapterChip[];
   onPick(n: number): void;
   onLocked(c: ChapterDef): void;
 }) {
-  // Seleciona a lista guardada (estável) e soma aqui: um seletor que monta array novo re-renderiza sem fim.
-  const byStage = useMeta((s) => s.save.campaign.stars);
-  const stars = CHAPTERS.map((c) =>
-    stagesOf(c.n).reduce((sum, st) => sum + (byStage[st.index] ?? 0), 0),
-  );
   return (
     <div className="interactive mt-2 shrink-0 px-4">
       <div className="grid grid-cols-5 gap-1.5">
         {CHAPTERS.map((c, i) => {
-          const open = (c.n - 1) * 10 <= cleared;
+          const { open, done, stars } = chapters[i]!;
           const on = c.n === chapterN;
-          const done = cleared >= c.n * 10;
           return (
             <button
               key={c.n}
@@ -261,7 +325,7 @@ function ChapterStrip({
               >
                 {open ? (
                   <>
-                    <Star size={8} className="fill-current" /> {stars[i]}
+                    <Star size={8} className="fill-current" /> {stars}
                   </>
                 ) : (
                   "—"
@@ -275,35 +339,227 @@ function ChapterStrip({
   );
 }
 
-/** O mapa de um capítulo: dez estrelas numa trilha, do 1 lá embaixo ao Eclipse no alto. */
-function ChapterMap({
+// ------------------------------------------------------------------ trilha normal
+
+function NormalTrack({ onLocked }: { onLocked(text: string): void }) {
+  const cleared = useMeta((s) => s.save.campaign.cleared);
+  // Seleciona a lista guardada (estável) e soma aqui: um seletor que monta array novo re-renderiza sem fim.
+  const byStage = useMeta((s) => s.save.campaign.stars);
+  const current = Math.min(cleared, STAGES.length - 1);
+  const [chapterN, setChapterN] = useState(STAGES[current]!.chapter);
+  const [preview, setPreview] = useState<StageDef | null>(null);
+  const chapter = CHAPTERS[chapterN - 1]!;
+  const chapters = CHAPTERS.map((c) => ({
+    open: (c.n - 1) * 10 <= cleared,
+    done: cleared >= c.n * 10,
+    stars: stagesOf(c.n).reduce((sum, st) => sum + (byStage[st.index] ?? 0), 0),
+  }));
+  const stages = stagesOf(chapter.n);
+  const here = cleared - stages[0]!.index; // posição do próximo estágio dentro do capítulo (pode passar de 9)
+
+  return (
+    <>
+      <ChapterStrip
+        chapterN={chapterN}
+        chapters={chapters}
+        onPick={setChapterN}
+        onLocked={(c) =>
+          onLocked(
+            `Vença o ${STAGES[(c.n - 1) * 10 - 1]!.name} para abrir o capítulo ${c.numeral}.`,
+          )
+        }
+      />
+      <TrailMap
+        key={chapterN}
+        chapter={chapter}
+        top={96}
+        here={here}
+        header={
+          <>
+            <div className="label !text-[9.5px]" style={{ color: chapter.tint }}>
+              Capítulo {chapter.numeral}
+            </div>
+            <h2 className="display text-[26px] leading-tight">{chapter.name}</h2>
+            <p className="font-lore mx-auto max-w-[300px] text-[15px] leading-snug text-dim italic">
+              {chapter.blurb}
+            </p>
+          </>
+        }
+        nodes={stages.map((stage) => ({
+          key: stage.index,
+          stage,
+          aria: `Estágio ${stage.code}`,
+          stars: byStage[stage.index] ?? 0,
+          state:
+            stage.index < cleared
+              ? "done"
+              : stage.index === cleared
+                ? "next"
+                : "locked",
+          onPick: () => setPreview(stage),
+        }))}
+        tip={
+          here === 0 &&
+          chapter.n === 1 && (
+            <Tip id="campaign">
+              Toque na estrela para ver a luta. Cada estágio vale até{" "}
+              <strong>3 estrelas</strong>; vencer abre o próximo, e o 10º é o
+              Eclipse do capítulo.
+            </Tip>
+          )
+        }
+      />
+      <Sheet open={!!preview} onClose={() => setPreview(null)} maxHeight={0.9}>
+        {preview && (
+          <StagePreview stage={preview} onClose={() => setPreview(null)} />
+        )}
+      </Sheet>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ trilha Elite
+
+function EliteTrack({ onLocked }: { onLocked(text: string): void }) {
+  const campaignCleared = useMeta((s) => s.save.campaign.cleared);
+  const cleared = useMeta((s) => s.save.elite.cleared);
+  const byStage = useMeta((s) => s.save.elite.stars);
+  const chapterOpen = (n: number) => campaignCleared >= n * 10;
+  const [chapterN, setChapterN] = useState(() => {
+    // Abre no capítulo aberto com Elite por vencer (ou no último aberto).
+    const opened = CHAPTERS.filter((c) => chapterOpen(c.n));
+    const pending = opened.find((c) => (cleared[c.n - 1] ?? 0) < ELITE_PER_CHAPTER);
+    return (pending ?? opened[opened.length - 1] ?? CHAPTERS[0]!).n;
+  });
+  const [preview, setPreview] = useState<EliteStageDef | null>(null);
+  const chapter = CHAPTERS[chapterN - 1]!;
+  const done = cleared[chapterN - 1] ?? 0;
+  const stages = eliteOf(chapterN);
+  const distortion = distortionOf(stages[0]!);
+  const chapters = CHAPTERS.map((c) => ({
+    open: chapterOpen(c.n),
+    done: (cleared[c.n - 1] ?? 0) >= ELITE_PER_CHAPTER,
+    stars: eliteOf(c.n).reduce((sum, st) => sum + (byStage[st.index] ?? 0), 0),
+  }));
+
+  return (
+    <>
+      <ChapterStrip
+        chapterN={chapterN}
+        chapters={chapters}
+        onPick={setChapterN}
+        onLocked={(c) =>
+          onLocked(
+            `Vença o ${STAGES[c.n * 10 - 1]!.name} para abrir a Elite do capítulo ${c.numeral}.`,
+          )
+        }
+      />
+      <TrailMap
+        key={chapterN}
+        chapter={chapter}
+        top={150}
+        here={done}
+        header={
+          <>
+            <div className="label !text-[9.5px] !text-brass">
+              Capítulo {chapter.numeral} · Elite
+            </div>
+            <h2 className="display text-[26px] leading-tight">{chapter.name}</h2>
+            <div className="mx-auto mt-2 flex max-w-[320px] items-start gap-2.5 rounded-[16px] bg-danger/[0.08] px-3 py-2 text-left ring-1 ring-danger/20">
+              <Eclipse size={17} className="mt-0.5 shrink-0 text-[#ff9db0]" />
+              <span className="text-[12px] leading-snug">
+                <span className="font-bold text-[#ffc2cd]">
+                  Distorção · {distortion.name}
+                </span>
+                <span className="block text-dim">{distortion.desc}</span>
+              </span>
+            </div>
+          </>
+        }
+        nodes={stages.map((stage) => ({
+          key: stage.index,
+          stage: { ...stage, code: `${chapter.numeral}-${stage.number}` },
+          aria: eliteCode(stage),
+          stars: byStage[stage.index] ?? 0,
+          state:
+            stage.number <= done
+              ? "done"
+              : stage.number === done + 1
+                ? "next"
+                : "locked",
+          onPick: () => setPreview(stage),
+        }))}
+        tip={
+          chapterN === 1 &&
+          done === 0 && (
+            <Tip id="elite">
+              A Elite revisita o capítulo mais forte, com uma{" "}
+              <strong>Distorção</strong> que vale para todas as lutas dele. Paga{" "}
+              <strong className="text-brass">Astrolábios</strong>, a moeda da
+              Loja.
+            </Tip>
+          )
+        }
+      />
+      <Sheet open={!!preview} onClose={() => setPreview(null)} maxHeight={0.9}>
+        {preview && (
+          <ElitePreview stage={preview} onClose={() => setPreview(null)} />
+        )}
+      </Sheet>
+    </>
+  );
+}
+
+// ------------------------------------------------------------------ o mapa
+
+type NodeState = "done" | "next" | "locked";
+type NodeStage = Pick<StageDef, "boss" | "code" | "name" | "number" | "level">;
+
+interface TrailNode {
+  key: number;
+  stage: NodeStage;
+  /** Como o leitor de tela chama o estágio ("Estágio 1-3", "Elite I-3"). */
+  aria: string;
+  stars: number;
+  state: NodeState;
+  onPick(): void;
+}
+
+/** O mapa de um capítulo: as estrelas numa trilha, do 1 lá embaixo ao chefe no alto. */
+function TrailMap({
   chapter,
-  cleared,
-  onPick,
+  top,
+  here,
+  header,
+  nodes,
+  tip,
 }: {
   chapter: ChapterDef;
-  cleared: number;
-  onPick(stage: StageDef): void;
+  /** Espaço do cabeçalho, acima do chefe. */
+  top: number;
+  /** Posição do próximo estágio na trilha (pode passar do último). */
+  here: number;
+  header: ReactNode;
+  nodes: TrailNode[];
+  /** Uma dica embaixo do primeiro estágio. */
+  tip?: ReactNode;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
-  const starsByStage = useMeta((s) => s.save.campaign.stars);
-  const stages = stagesOf(chapter.n);
-  const height = TOP + 10 * ROW + BOTTOM;
-  const first = stages[0]!.index;
-  const here = cleared - first; // posição do próximo estágio dentro do capítulo (pode passar de 9)
+  const count = nodes.length;
+  const height = top + count * ROW + BOTTOM;
   const glowId = useId();
 
   // Abre o mapa com o próximo estágio no meio da tela.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const k = Math.max(0, Math.min(9, here));
-    el.scrollTop = Math.max(0, nodeY(k) - el.clientHeight * 0.55);
-  }, [here]);
+    const k = Math.max(0, Math.min(count - 1, here));
+    el.scrollTop = Math.max(0, nodeY(k, count, top) - el.clientHeight * 0.55);
+  }, [here, count, top]);
 
-  const points = stages.map((_, k) => ({
-    x: nodeX(k, chapter.n),
-    y: nodeY(k),
+  const points = nodes.map((_, k) => ({
+    x: nodeX(k, count, chapter.n),
+    y: nodeY(k, count, top),
   }));
   // Trilha suave entre as estrelas (curvas de Bézier verticais).
   const pathBetween = (
@@ -320,25 +576,17 @@ function ChapterMap({
       className="interactive no-scrollbar relative mt-2 min-h-0 flex-1 overflow-y-auto"
     >
       <div className="relative mx-auto w-full max-w-[440px]" style={{ height }}>
-        {/* Brilho do capítulo, atrás do Eclipse. */}
+        {/* Brilho do capítulo, atrás do chefe. */}
         <div
           className="pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-full opacity-35 blur-3xl"
           style={{
-            top: TOP - 40,
+            top: top - 40,
             width: 320,
             height: 260,
             background: `radial-gradient(circle, ${chapter.tint}, transparent 65%)`,
           }}
         />
-        <div className="absolute inset-x-4 top-1 text-center">
-          <div className="label !text-[9.5px]" style={{ color: chapter.tint }}>
-            Capítulo {chapter.numeral}
-          </div>
-          <h2 className="display text-[26px] leading-tight">{chapter.name}</h2>
-          <p className="font-lore mx-auto max-w-[300px] text-[15px] leading-snug text-dim italic">
-            {chapter.blurb}
-          </p>
-        </div>
+        <div className="absolute inset-x-4 top-1 text-center">{header}</div>
 
         <svg
           className="pointer-events-none absolute inset-0 size-full"
@@ -353,25 +601,17 @@ function ChapterMap({
             </linearGradient>
           </defs>
           {points.slice(1).map((p, i) => {
-            const walked = first + i + 1 <= cleared;
-            const next = first + i + 1 === cleared;
+            const walked = nodes[i + 1]!.state !== "locked";
             return (
               <path
                 key={i}
                 d={pathBetween(points[i]!, p)}
                 fill="none"
                 vectorEffect="non-scaling-stroke"
-                stroke={
-                  walked
-                    ? `url(#${glowId})`
-                    : next
-                      ? chapter.tint
-                      : "rgba(220,228,255,0.16)"
-                }
+                stroke={walked ? `url(#${glowId})` : "rgba(220,228,255,0.16)"}
                 strokeWidth={walked ? 2.5 : 1.6}
                 strokeDasharray={walked ? undefined : "2 7"}
                 strokeLinecap="round"
-                className={next ? "map-march" : undefined}
                 style={
                   walked
                     ? { filter: "drop-shadow(0 0 4px rgba(237,197,107,0.6))" }
@@ -382,34 +622,21 @@ function ChapterMap({
           })}
         </svg>
 
-        {stages.map((stage, k) => {
+        {nodes.map((node, k) => {
           const p = points[k]!;
           return (
             <StageNode
-              key={stage.index}
-              stage={stage}
+              key={node.key}
+              node={node}
               x={p.x}
               y={p.y}
               tint={chapter.tint}
-              stars={starsByStage[stage.index] ?? 0}
-              state={
-                stage.index < cleared
-                  ? "done"
-                  : stage.index === cleared
-                    ? "next"
-                    : "locked"
-              }
-              onPick={() => onPick(stage)}
             />
           );
         })}
-        {here === 0 && chapter.n === 1 && (
-          <div className="absolute inset-x-4" style={{ top: nodeY(0) + 52 }}>
-            <Tip id="campaign">
-              Toque na estrela para ver a luta. Cada estágio vale até{" "}
-              <strong>3 estrelas</strong>; vencer abre o próximo, e o 10º é o
-              Eclipse do capítulo.
-            </Tip>
+        {tip && (
+          <div className="absolute inset-x-4" style={{ top: nodeY(0, count, top) + 52 }}>
+            {tip}
           </div>
         )}
       </div>
@@ -418,22 +645,17 @@ function ChapterMap({
 }
 
 function StageNode({
-  stage,
+  node,
   x,
   y,
   tint,
-  stars,
-  state,
-  onPick,
 }: {
-  stage: StageDef;
+  node: TrailNode;
   x: number;
   y: number;
   tint: string;
-  stars: number;
-  state: "done" | "next" | "locked";
-  onPick(): void;
 }) {
+  const { stage, state, stars } = node;
   const size = stage.boss ? 74 : 54;
   const labelLeft = x > 55;
   const locked = state === "locked";
@@ -448,9 +670,9 @@ function StageNode({
         onClick={() => {
           haptic("tap");
           sfx(locked ? "error" : "select");
-          onPick();
+          node.onPick();
         }}
-        aria-label={`Estágio ${stage.code}: ${stage.name}${locked ? " (fechado)" : state === "done" ? `, ${stars} estrelas` : ", próximo"}`}
+        aria-label={`${node.aria}: ${stage.name}${locked ? " (fechado)" : state === "done" ? `, ${stars} estrelas` : ", próximo"}`}
         className={`relative grid place-items-center rounded-full ${stage.boss && state === "next" ? "map-pulse" : ""}`}
         style={{ width: size, height: size }}
       >
@@ -519,13 +741,7 @@ function StageNode({
   );
 }
 
-function BossGlyph({
-  state,
-  tint,
-}: {
-  state: "done" | "next" | "locked";
-  tint: string;
-}) {
+function BossGlyph({ state, tint }: { state: NodeState; tint: string }) {
   const id = useId();
   const corona =
     state === "locked"
@@ -574,7 +790,14 @@ function BossGlyph({
   );
 }
 
-// ------------------------------------------------------------------ estágio
+// ------------------------------------------------------------------ prévias
+
+/** As três estrelas de sempre, com a meta de turnos do estágio. */
+const stageRules = (turnGoal: number, bonus: ReactNode) =>
+  STAR_RULES.map((rule, i) => ({
+    label: i === 2 ? `Vencer em até ${turnGoal} turnos` : rule,
+    bonus: i > 0 ? bonus : undefined,
+  }));
 
 function StagePreview({
   stage,
@@ -583,197 +806,109 @@ function StagePreview({
   stage: StageDef;
   onClose(): void;
 }) {
-  const go = useNav((s) => s.go);
-  const squad = useMeta((s) => s.save.squad);
-  const roster = useMeta((s) => s.save.roster);
   const stars = useMeta((s) => s.save.campaign.stars[stage.index] ?? 0);
   const open = useMeta((s) => stageUnlocked(s.save, stage.index));
-  const busy = useMeta((s) => !!(s.save.stage || s.save.nebula));
   const cleared = useMeta((s) => s.save.campaign.cleared);
   const chapter = CHAPTERS[stage.chapter - 1]!;
-  const encounter = ENCOUNTERS[stage.encounterId]!;
-  const members = squadMembers(squad);
-  const avgLevel = Math.round(
-    members.reduce((sum, m) => sum + (roster[m.heroId]?.level ?? 1), 0) /
-      Math.max(1, members.length),
-  );
-  const gap = stage.level - avgLevel;
-  const counts = new Map<EnemyKind, number>();
-  for (const e of encounter.enemies)
-    counts.set(e.kind, (counts.get(e.kind) ?? 0) + 1);
   const won = stage.index < cleared;
   const replay = replayReward(stage);
   const reinforced = stage.boost.hp > 1.001 || stage.boost.atk > 0;
 
-  const fight = () => {
-    haptic("select");
-    const battle = startStage(stage.index);
-    loadBattle(battle);
-    onClose();
-    go("battle");
-  };
+  return (
+    <FightPreview
+      kicker={`Capítulo ${chapter.numeral} · Estágio ${stage.number}${stage.boss ? " · Chefe" : ""}`}
+      tint={chapter.tint}
+      title={stage.name}
+      level={stage.level}
+      turnGoal={stage.turnGoal}
+      encounterId={stage.encounterId}
+      boost={stage.boost}
+      chips={
+        reinforced && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-violet/12 px-2 py-0.5 text-violet ring-1 ring-violet/25">
+            <Shield size={10} /> Reforçados
+          </span>
+        )
+      }
+      stars={stars}
+      rules={stageRules(
+        stage.turnGoal,
+        <Fragments value={starBonus(stage)} className="text-[12px]" />,
+      )}
+      reward={{
+        label: won ? "Repetir" : "Primeira vitória",
+        items: (
+          <>
+            <Fragments value={won ? replay.fragments : stage.fragments} />
+            <Elixirs value={won ? replay.elixirs : stage.elixirs} />
+          </>
+        ),
+      }}
+      open={open}
+      lockedLabel="Vença o estágio anterior"
+      start={() => startStage(stage.index)}
+      onClose={onClose}
+    />
+  );
+}
+
+function ElitePreview({
+  stage,
+  onClose,
+}: {
+  stage: EliteStageDef;
+  onClose(): void;
+}) {
+  const stars = useMeta((s) => s.save.elite.stars[stage.index] ?? 0);
+  const open = useMeta((s) => eliteUnlocked(s.save, stage.index));
+  const won = useMeta((s) => eliteWon(s.save, stage));
+  const chapter = CHAPTERS[stage.chapter - 1]!;
+  const distortion = distortionOf(stage);
+  const replay = eliteReplay(stage);
 
   return (
-    <div>
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="label !text-[9.5px]" style={{ color: chapter.tint }}>
-            Capítulo {chapter.numeral} · Estágio {stage.number}
-            {stage.boss && " · Chefe"}
-          </div>
-          <h2 className="display text-[26px] leading-tight">{stage.name}</h2>
-          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
-            <span className="rounded-full bg-danger/12 px-2 py-0.5 text-danger ring-1 ring-danger/20">
-              Inimigos Nv {stage.level}
-            </span>
-            {reinforced && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-violet/12 px-2 py-0.5 text-violet ring-1 ring-violet/25">
-                <Shield size={10} /> Reforçados
-              </span>
-            )}
-            <span className="inline-flex items-center gap-1 rounded-full bg-star/[0.06] px-2 py-0.5 text-dim">
-              <Hourglass size={10} /> Meta: {stage.turnGoal} turnos
-            </span>
-          </div>
-        </div>
-        <span
-          className="flex shrink-0 gap-0.5 pt-1"
-          aria-label={`${stars} de 3 estrelas`}
-        >
-          {[1, 2, 3].map((n) => (
-            <Star
-              key={n}
-              size={18}
-              className={
-                n <= stars
-                  ? "fill-gold text-gold drop-shadow-[0_0_6px_#edc56b]"
-                  : "text-star/20"
-              }
-            />
-          ))}
+    <FightPreview
+      kicker={`Capítulo ${chapter.numeral} · Elite ${stage.number}${stage.boss ? " · Chefe" : ""}`}
+      tint={chapter.tint}
+      title={stage.name}
+      level={stage.level}
+      turnGoal={stage.turnGoal}
+      encounterId={stage.encounterId}
+      boost={stage.boost}
+      chips={
+        <span className="inline-flex items-center gap-1 rounded-full bg-danger/10 px-2 py-0.5 text-[#ffb3c0] ring-1 ring-danger/25">
+          <Eclipse size={10} /> {distortion.name}
         </span>
-      </div>
-
-      <div
-        className="mt-3 grid gap-2"
-        style={{
-          gridTemplateColumns: `repeat(${Math.max(3, counts.size)}, minmax(0, 1fr))`,
-        }}
-      >
-        {[...counts.entries()].map(([kind, n]) => {
-          const def = ENEMIES[kind];
-          const st = enemyStats(kind, stage.level, stage.boost);
-          return (
-            <div key={kind} className="well rounded-[16px] p-2 text-center">
-              <div className="relative mx-auto size-14">
-                <EnemyPortrait
-                  kind={kind}
-                  className="size-full rounded-[12px]"
-                />
-                {n > 1 && (
-                  <span className="absolute -right-1.5 -bottom-1 rounded-full bg-danger px-1.5 text-[10.5px] font-extrabold text-white">
-                    ×{n}
-                  </span>
-                )}
-              </div>
-              <div className="mt-1 truncate text-[12px] font-semibold">
-                {def.name}
-              </div>
-              <div className="text-[10.5px] text-dim tabular-nums">
-                <span className="text-heal">{st.hp}</span> HP ·{" "}
-                <span className="text-danger">{st.atk}</span> ATQ
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* O esquadrão contra o nível da luta. */}
-      <div className="well mt-2 flex items-center gap-2 rounded-[16px] p-2.5">
-        <div className="flex -space-x-2">
-          {members.map(({ heroId }) => (
-            <Portrait
-              key={heroId}
-              heroId={heroId}
-              framing="bust"
-              className="size-9 rounded-full ring-2 ring-ink-900"
-            />
-          ))}
-        </div>
-        <div className="min-w-0 flex-1 pl-1 text-[12px] leading-tight">
-          <span className="text-dim">Seu esquadrão</span>{" "}
-          <LevelPill level={avgLevel} className="ml-0.5 align-middle" />
-          <div
-            className={`mt-0.5 font-semibold ${gap > 4 ? "text-danger" : gap > 1 ? "text-gold-soft" : "text-heal"}`}
-          >
-            {gap > 4
-              ? "Muito difícil: evolua com Elixires"
-              : gap > 1
-                ? "Desafiador"
-                : "Equilibrado"}
-          </div>
-        </div>
-        <Button
-          variant="ghost"
-          className="btn-ghost-line !min-h-9 !rounded-full !px-3 text-[12px]"
-          onClick={() => {
-            onClose();
-            go("squad");
-          }}
-        >
-          <Users size={13} /> Formação
-        </Button>
-      </div>
-
-      {/* Estrelas e prêmios. */}
-      <ul className="well mt-2 divide-y divide-star/[0.06] rounded-[16px] px-3 text-[12.5px]">
-        {STAR_RULES.map((rule, i) => (
-          <li key={rule} className="flex items-center gap-2 py-2">
-            <Star
-              size={14}
-              className={
-                i < stars
-                  ? "shrink-0 fill-gold text-gold"
-                  : "shrink-0 text-star/25"
-              }
-            />
-            <span className={`flex-1 ${i < stars ? "text-star" : "text-dim"}`}>
-              {i === 2 ? `Vencer em até ${stage.turnGoal} turnos` : rule}
+      }
+      note={
+        <div className="mt-2 flex items-start gap-2.5 rounded-[16px] bg-danger/[0.07] px-3 py-2.5 text-[12.5px] leading-snug ring-1 ring-danger/20">
+          <Eclipse size={16} className="mt-px shrink-0 text-[#ff9db0]" />
+          <span>
+            <span className="font-bold text-[#ffc2cd]">
+              Distorção · {distortion.name}
             </span>
-            {i > 0 && i >= stars && (
-              <Fragments value={starBonus(stage)} className="text-[12px]" />
-            )}
-          </li>
-        ))}
-      </ul>
-      <div className="mt-2 flex items-center justify-between gap-2 rounded-[16px] bg-gold/[0.06] px-3 py-2.5 text-[12.5px] ring-1 ring-gold/15">
-        <span className="inline-flex items-center gap-1.5 font-semibold text-gold-soft">
-          <Crown size={14} /> {won ? "Repetir" : "Primeira vitória"}
-        </span>
-        <span className="flex items-center gap-3">
-          <Fragments value={won ? replay.fragments : stage.fragments} />
-          <Elixirs value={won ? replay.elixirs : stage.elixirs} />
-        </span>
-      </div>
-
-      <Button
-        variant="gold"
-        className="mt-4 h-14 w-full text-[17px]"
-        sound="confirm"
-        disabled={!open || busy || members.length === 0}
-        onClick={fight}
-      >
-        {open ? (
+            <span className="block text-dim">{distortion.desc}</span>
+          </span>
+        </div>
+      }
+      stars={stars}
+      rules={stageRules(
+        stage.turnGoal,
+        <Astrolabes value={ELITE_STAR_ASTROLABES} className="text-[12px]" />,
+      )}
+      reward={{
+        label: won ? "Repetir" : "Primeira vitória",
+        items: (
           <>
-            <Swords size={18} />{" "}
-            {busy ? "Termine a luta em andamento" : "Lutar"}
+            <Astrolabes value={won ? replay.astrolabes : stage.astrolabes} />
+            <Dust value={won ? replay.dust : stage.dust} />
           </>
-        ) : (
-          <>
-            <Lock size={16} /> Vença o estágio anterior
-          </>
-        )}
-      </Button>
-    </div>
+        ),
+      }}
+      open={open}
+      lockedLabel="Vença o estágio Elite anterior"
+      start={() => startElite(stage.index)}
+      onClose={onClose}
+    />
   );
 }

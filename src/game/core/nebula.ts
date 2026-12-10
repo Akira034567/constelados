@@ -25,7 +25,7 @@ export function startNebula(save: SaveData, nebulaId: string): BattleState {
   const nebula = nebulaById(nebulaId);
   if (!nebula || !nebulaUnlocked(save, nebulaId)) throw new Error(`nebulosa ${nebulaId} fechada`);
   if (save.nebula) throw new Error("já há uma luta numa nebulosa");
-  if (save.stage) throw new Error("termine a luta da Carta Celeste antes");
+  if (save.stage || save.challenge) throw new Error("termine a luta em andamento antes");
   const heroes = squadSetup(save);
   if (heroes.length === 0) throw new Error("nebulosa sem esquadrão");
 

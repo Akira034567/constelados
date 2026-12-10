@@ -14,6 +14,7 @@ e os leva em **Expedições** pelo mapa estelar até a estrela apagada.
 ```
 Observatório (invocar) → Esquadrão (formação de 4) → Carta Celeste (Fragmentos + Elixires) → Observatório …
                                                    ↘ Nebulosas (Poeira + Elixires) → Evoluir e Ascender
+                                                   ↘ Elite e Provas do Evento (Astrolábios) → Loja
 ```
 
 - **Fragmentos de Céu:** a moeda do Observatório. Vêm da Carta Celeste (primeira vitória de cada
@@ -22,6 +23,8 @@ Observatório (invocar) → Esquadrão (formação de 4) → Carta Celeste (Frag
   vitórias na Carta Celeste e nas Nebulosas; a conta nova começa com 30.
 - **Poeira Estelar:** paga a Ascensão Estelar. Vem das Nebulosas e das duplicatas de heróis já no
   máximo.
+- **Astrolábios:** a moeda da [Loja](#loja-de-astrolábios). Vêm da [Elite](#elite) e das Provas do
+  [Evento](#eventos).
 - **Experiência:** toda vitória dá um pouco a cada herói que entrou na luta (caídos inclusive). O
   grosso do nível vem dos Elixires, por escolha do jogador.
 
@@ -60,6 +63,29 @@ novos entram aos poucos, do capítulo I ao IV ([INIMIGOS.md](INIMIGOS.md)).
 
 A folha do estágio mostra os inimigos (com HP e ataque já reforçados), o nível médio do esquadrão
 contra o da luta ("Equilibrado", "Desafiador", "Muito difícil"), as três estrelas e os prêmios.
+
+### Elite
+
+A Carta Celeste tem duas trilhas, **Normal** e **Elite**, num seletor acima dos capítulos. A Elite
+aparece com cadeado até o primeiro Eclipse cair, e cada capítulo Elite abre quando o Eclipse do
+capítulo cai na campanha normal. São **cinco estágios por capítulo** (25 ao todo), cada um com o
+nome de uma estrela que não está na campanha; o 5º é o chefe, uma Sombra do capítulo. Os inimigos
+começam dois níveis acima do Eclipse do capítulo e sobem um por estágio, com o HP do capítulo ×1,1.
+
+Cada capítulo Elite tem uma **Distorção**, que vale para todas as lutas dele e aparece no alto do
+mapa e na folha do estágio:
+
+| Capítulo | Distorção | Efeito |
+|---|---|---|
+| I | Vigília | os inimigos entram com 2 de escudo |
+| II | Passo Largo | os inimigos andam 1 casa a mais |
+| III | Couraça | +1 de armadura |
+| IV | Sombra Longa | 1 casa a mais e 2 de escudo |
+| V | Noite Sem Fim | +1 de armadura e 3 de escudo |
+
+**Estrelas:** as mesmas da campanha. **Prêmios:** primeira vitória em **Astrolábios**
+(15 + 10 por capítulo; o chefe, o triplo) e Poeira (8 + 6 por capítulo; o chefe, o dobro); cada
+estrela nova, +5 Astrolábios; repetir, 20% dos Astrolábios (no mínimo 3) e um terço da Poeira.
 
 ## Combate
 
@@ -278,8 +304,8 @@ seguinte. Derrota não custa nada.
 | Cabeça de Cavalo | B33 | Nv 30 | 24 | 8 |
 | de Carina | NGC 3372 | Nv 40 | 32 | 10 |
 
-A luta em andamento fica salva, como a da Carta Celeste. Só uma luta por vez: não se entra numa
-Nebulosa durante uma luta da Carta Celeste, nem o contrário.
+A luta em andamento fica salva, como a da Carta Celeste. Só uma luta por vez, de qualquer modo:
+Carta Celeste, Elite, Nebulosa ou Prova do Evento.
 
 Cada Nebulosa tem uma arte própria, com a forma da nebulosa de verdade: a lagoa rosa com a faixa
 escura, os filamentos do Caranguejo, os Pilares da Criação, a cabeça de cavalo recortada contra o
@@ -290,6 +316,51 @@ Abre na próxima a vencer, e as miniaturas no alto levam direto a cada uma (as f
 O cartão mostra os inimigos possíveis, o nível deles contra o do esquadrão (Equilibrado,
 Desafiador, Muito difícil) e o prêmio da vitória e da vitória na meta. Na luta, o catálogo (M8,
 B33…) fica no topo.
+
+## Eventos
+
+Cada destaque do Observatório (14 dias) traz as **Provas** do ★6 dele: cinco lutas com o nome das
+estrelas mais brilhantes da constelação (no destaque de Órion: Rigel, Betelgeuse, Bellatrix,
+Alnilam, Alnitak). A primeira começa aberta; vencer uma abre a seguinte. Cada Prova sorteia uma luta
+da lista dela, a mesma para todo mundo naquele destaque. Quando o destaque troca, o Evento recomeça
+do zero com o ★6 seguinte; uma Prova começada antes da troca ainda conta para o Evento dela.
+
+- **Bênção:** o ★6 e os ★5/★4 do banner entram com +1 de ataque e +2 de escudo. A tela mostra os
+  rostos de quem recebe (em cinza os que o jogador não tem; com ✦ os que estão na formação).
+- **Magnitude:** a soma das raridades da formação (★3 = 1, ★4 = 2, ★5 = 3, ★6 = 4). A 3ª estrela de
+  cada Prova pede a Magnitude abaixo de um teto: os ★3 e ★4 têm vez.
+
+| Prova | Inimigos | Teto de Magnitude | Primeira vitória | Repetir |
+|---|---|---|---|---|
+| I | Nv 5 | 10 | 100 Fragmentos, 10 Astrolábios | 1 Elixir |
+| II | Nv 12 | 10 | 150 Fragmentos, 15 Astrolábios | 2 Elixires |
+| III | Nv 20 | 9 | 200 Fragmentos, 20 Astrolábios | 3 Elixires |
+| IV | Nv 28 | 9 | 250 Fragmentos, 25 Astrolábios | 4 Elixires |
+| V | Nv 36 | 8 | 400 Fragmentos, 40 Astrolábios | 5 Elixires |
+
+**Estrelas (até 3 por Prova):** vencer; vencer dentro da meta de turnos; Magnitude até o teto. Cada
+estrela nova dá +5 Astrolábios. **Marcos** pela soma das estrelas das cinco Provas: 5 → 200
+Fragmentos; 10 → 30 Astrolábios; 15 → 15 de Faísca no banner em destaque.
+
+O Evento entra pela Home, num atalho na lateral direita (o ★6 com as estrelas e o relógio).
+
+## Loja de Astrolábios
+
+Troca os Astrolábios por recursos e heróis. O estoque e os limites viram toda **segunda à 0h** de
+Brasília, junto com a rotação dos banners. Entra pela Home, no atalho embaixo do Evento.
+
+| Item | Preço | Limite por semana |
+|---|---|---|
+| ★5 da semana | 400 | 1 |
+| ★4 da semana | 150 | 1 |
+| 10 Elixires | 25 | 6 |
+| 15 de Poeira | 30 | 6 |
+| 100 Fragmentos | 50 | 4 |
+| 10 de Faísca (banner em destaque) | 60 | 2 |
+
+Os heróis da semana seguem uma ordem embaralhada fixa, um ★5 e um ★4 por semana. Comprar um é como
+tirá-lo no Observatório: novo, mais um Despertar, ou Poeira se já estiver no máximo. Cada compra
+passa por uma confirmação com o saldo depois dela.
 
 ## Elenco (fatia vertical)
 
@@ -465,7 +536,7 @@ O conceito é **peças de um tabuleiro astral**.
 | Marco | Conteúdo |
 |---|---|
 | 0 — fatia vertical (este repo) | gacha completo, 8 heróis, 3 inimigos + chefe, expedição (hoje a Carta Celeste), PWA |
-| 1 — profundidade | ~~níveis de herói~~ (feito: nível, Ascensão Estelar, Nebulosas, Carta Celeste com 50 estágios, Elixires, tutorial), Elite, Eventos, Loja de Astrolábios, ~~banners~~ (feito: um por ★6, rotação de 14 dias e Estreia), novos heróis do [elenco de 100](ELENCO.md) |
+| 1 — profundidade | ~~níveis de herói~~ (feito: nível, Ascensão Estelar, Nebulosas, Carta Celeste com 50 estágios, Elixires, tutorial), ~~Elite, Eventos, Loja de Astrolábios~~ (feito: 25 estágios Elite com Distorções, Provas do ★6 em destaque, Loja semanal), ~~banners~~ (feito: um por ★6, rotação de 14 dias e Estreia), novos heróis do [elenco de 100](ELENCO.md) |
 | 2 — conta na nuvem | Supabase: save na nuvem e puxadas validadas no servidor (Edge Function) |
 | 3 — arte | modelos GLB animados, trilha sonora, dublagem curta |
 | 4 — lojas | empacotar com Capacitor para Android/iOS |

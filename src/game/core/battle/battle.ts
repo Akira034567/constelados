@@ -50,6 +50,9 @@ export interface BattleSetup {
   enemyBoost?: EnemyBoost;
 }
 
+/** O reforço muda alguma coisa (senão nem entra no estado, como nas lutas sem reforço). */
+const boosts = (b: EnemyBoost) => b.hp !== 1 || b.atk !== 0 || !!b.shield || !!b.armor || !!b.move;
+
 export function createBattle(setup: BattleSetup): StepResult {
   const s: BattleState = {
     w: GRID_W,
@@ -63,7 +66,7 @@ export function createBattle(setup: BattleSetup): StepResult {
     nextId: 1,
     huntUsed: false,
     enemyCursor: 0,
-    ...(setup.enemyBoost && (setup.enemyBoost.hp !== 1 || setup.enemyBoost.atk !== 0) ? { enemyBoost: setup.enemyBoost } : {}),
+    ...(setup.enemyBoost && boosts(setup.enemyBoost) ? { enemyBoost: setup.enemyBoost } : {}),
   };
 
   // Bônus de família: Libra (Fiel) conta como Boreal, Austral e Zodíaco.

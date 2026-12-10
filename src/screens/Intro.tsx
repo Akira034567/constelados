@@ -2,6 +2,7 @@ import { ChevronRight, Swords } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useId, useState, type ReactNode } from "react";
 import { useNav } from "../app/nav";
+import { battleInProgress } from "../game/core/save";
 import { loadBattle } from "../store/battle";
 import {
   completeTutorial,
@@ -145,7 +146,7 @@ export function Intro() {
   const begin = () => {
     completeTutorial("intro");
     const save = useMeta.getState().save;
-    if (save.stage || save.nebula || !save.squad.some(Boolean)) {
+    if (battleInProgress(save) || !save.squad.some(Boolean)) {
       setExpeditionView("campaign");
       return go("expedition");
     }

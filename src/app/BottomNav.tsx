@@ -16,7 +16,7 @@ export function BottomNav() {
   const screen = useNav((s) => s.screen);
   const go = useNav((s) => s.go);
   const canPull = useMeta((s) => s.save.fragments >= 100);
-  const runActive = useMeta((s) => !!(s.save.stage || s.save.nebula));
+  const runActive = useMeta((s) => !!(s.save.stage || s.save.nebula || s.save.challenge));
 
   return (
     <motion.nav
@@ -28,8 +28,11 @@ export function BottomNav() {
       aria-label="Navegação principal"
     >
       {TABS.map(({ screen: target, label, icon: Icon }) => {
-        // As Nebulosas ficam "dentro" da aba Expedição.
-        const active = screen === target || (target === "expedition" && screen === "nebulae");
+        // As Nebulosas ficam "dentro" da aba Expedição; o Evento e a Loja, dentro do Início.
+        const active =
+          screen === target ||
+          (target === "expedition" && screen === "nebulae") ||
+          (target === "home" && (screen === "event" || screen === "shop"));
         const center = target === "observatory";
         const dot = (target === "observatory" && canPull) || (target === "expedition" && runActive);
         return (

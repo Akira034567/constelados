@@ -2,12 +2,14 @@ import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect } from "react";
 import { Battle } from "../screens/Battle";
 import { Collection } from "../screens/Collection";
+import { EventScreen } from "../screens/Event";
 import { Expedition } from "../screens/Expedition";
 import { HeroDetail } from "../screens/HeroDetail";
 import { Home } from "../screens/Home";
 import { Intro } from "../screens/Intro";
 import { Nebulae } from "../screens/Nebulae";
 import { Observatory } from "../screens/Observatory";
+import { Shop } from "../screens/Shop";
 import { Squad } from "../screens/Squad";
 import { leaveBattle } from "../store/battle";
 import { useMeta } from "../store/meta";
@@ -30,6 +32,8 @@ const SCREENS: Record<Screen, () => React.ReactNode> = {
   hero: HeroDetail,
   expedition: Expedition,
   nebulae: Nebulae,
+  event: EventScreen,
+  shop: Shop,
   battle: Battle,
 };
 

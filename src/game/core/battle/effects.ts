@@ -456,7 +456,8 @@ export function applyPoison(ctx: Ctx, unit: Unit, turns: number, source?: Unit):
 
 export function makeEnemy(s: BattleState, kind: EnemyKind, at: Pos, level = 1): Unit {
   const def = ENEMIES[kind];
-  const stats = enemyStats(kind, level, s.enemyBoost);
+  const boost = s.enemyBoost;
+  const stats = enemyStats(kind, level, boost);
   return {
     id: `e${s.nextId++}`,
     side: "enemy",
@@ -467,9 +468,10 @@ export function makeEnemy(s: BattleState, kind: EnemyKind, at: Pos, level = 1): 
     hp: stats.hp,
     maxHp: stats.hp,
     atk: stats.atk,
-    move: def.move,
-    armor: def.armor ?? 0,
-    shield: 0,
+    // Distorções da Elite: quem não anda (Quasar) continua parado.
+    move: def.move > 0 ? def.move + (boost?.move ?? 0) : 0,
+    armor: (def.armor ?? 0) + (boost?.armor ?? 0),
+    shield: boost?.shield ?? 0,
     mp: 0,
     acted: false,
     ult: 0,

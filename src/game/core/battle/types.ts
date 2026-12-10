@@ -145,6 +145,12 @@ export interface BattleState {
 export interface EnemyBoost {
   hp: number;
   atk: number;
+  /** Escudo com que cada inimigo entra (Distorções da Elite). */
+  shield?: number;
+  /** Armadura somada à de cada inimigo. */
+  armor?: number;
+  /** Movimento somado (quem não anda continua parado). */
+  move?: number;
 }
 
 export type FieldKind = "breu" | "nevoa" | "fonte" | "tela" | "eixo";

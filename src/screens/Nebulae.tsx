@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useNav } from "../app/nav";
 import { nebulaDust, nebulaElixirs } from "../game/core/nebula";
-import { squadMembers } from "../game/core/save";
+import { battleInProgress, squadMembers } from "../game/core/save";
 import type { EnemyKind } from "../game/data/enemies";
 import { ENCOUNTERS } from "../game/data/encounters";
 import { NEBULAE, type NebulaDef } from "../game/data/nebulae";
@@ -96,7 +96,7 @@ function difficulty(gap: number): { label: string; className: string } {
 /** Entrar numa Nebulosa: só sem outra luta em andamento e com alguém no esquadrão. */
 function useEnter() {
   const go = useNav((s) => s.go);
-  const busy = useMeta((s) => !!(s.save.stage || s.save.nebula));
+  const busy = useMeta((s) => battleInProgress(s.save));
   const empty = useMeta((s) => squadMembers(s.save.squad).length === 0);
   const [toast, setToast] = useState<string | null>(null);
   const enter = (nebula: NebulaDef) => {
