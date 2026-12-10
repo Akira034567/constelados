@@ -308,9 +308,16 @@ O conceito é **peças de um tabuleiro astral**.
   do herói.
 - **Tabuleiro:** uma carta celeste flutuante num céu de nebulosa. Bloom só nas estrelas e nas
   habilidades.
-- **Hoje:** as miniaturas são procedurais, em código.
-- **Depois:** trocar por GLB com esqueleto (packs CC0 KayKit ou Quaternius, ou Blender), com
-  pipeline gltfjsx + meshopt + KTX2.
+- **Modelo final:** cada herói ganha um modelo próprio, feito fora do jogo (hoje no Meshy, com
+  milhões de triângulos), que entra **parado, sem esqueleto nem animação**, na pose do modelo.
+  `scripts/reduce-hero.mjs` tira duas versões do mesmo original sem mudar a aparência:
+  - **perto** (ficha, zoom, Observatório): 200 mil triângulos, texturas de 2048, cerca de 4,5 MB;
+  - **tabuleiro** (batalha e início, onde a peça é pequena): 30 mil, texturas de 1024, cerca de 1,3 MB.
+
+  O herói entra em `src/game/render/staticHeroes.ts` com a altura da peça e a dos olhos. O primeiro
+  foi o Escorpião.
+- **Enquanto o modelo final não chega:** o herói é montado em código sobre o corpo da Quaternius
+  (`src/art3d/`).
 
 ## UX mobile
 

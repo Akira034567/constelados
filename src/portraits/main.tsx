@@ -3,10 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { HERO_RECIPES } from "../art3d/heroes3d";
 import type { EnemyKind } from "../game/data/enemies";
 import type { HeroId } from "../game/data/heroes";
 import { EnemyFigure } from "../game/render/EnemyFigure";
+import { heroEyeY } from "../game/render/Figurine";
 import { acquireHero, type HeroInstance } from "../game/render/heroModels";
 
 /**
@@ -37,7 +37,7 @@ function frameFor(subject: Subject): { y: number; fit: number; yaw: number } {
     if (subject.id === "eclipse") return { y: 1.05, fit: 2.15, yaw: 0 };
     return { y: 0.48, fit: 1.12, yaw: 0 };
   }
-  const eyeY = HERO_RECIPES[subject.id as HeroId].eyeY ?? 1.656;
+  const eyeY = heroEyeY(subject.id as HeroId);
   if (framing === "bust") return { y: eyeY - 0.075, fit: 0.76, yaw: 0.32 };
   return { y: 0.9 + (eyeY - 1.656) * 0.5, fit: 2.12, yaw: 0.22 };
 }

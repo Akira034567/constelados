@@ -1,16 +1,22 @@
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { BuiltHero } from "../../art3d/game";
 import type { HeroId } from "../data/heroes";
+import { STATIC_HEROES, staticModelUrl, type HeroDetail, type StaticHeroModel } from "./staticHeroes";
 
 /**
  * Heróis 3D do jogo: carrega os arquivos uma vez, monta cada herói numa fila (um por vez, com um
  * respiro entre eles para a tela não congelar) e guarda os montados para reaproveitar entre as cenas.
  * Montar um herói custa de 0,2 a 1 s; reaproveitar é de graça.
+ *
+ * Herói com modelo pronto (`STATIC_HEROES`) não é montado: o arquivo da versão pedida entra como
+ * está, parado. Os outros só têm uma versão, servida para qualquer pedido.
  */
 
 export interface HeroInstance {
   heroId: HeroId;
+  detail: HeroDetail;
   hero: BuiltHero;
   mixer: THREE.AnimationMixer;
   busy: boolean;
@@ -23,7 +29,7 @@ const MAX_IDLE = 5;
 /** A animação de fundo da pose de estátua (respiração). */
 const IDLE_CLIP = "Idle_Loop";
 
-const gltfLoader = new GLTFLoader();
+const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const textureLoader = new THREE.TextureLoader();
 const files = new Map<string, Promise<unknown>>();
 /** O código dos heróis, num pedaço do bundle à parte (o tabuleiro abre sem esperar por ele). */
@@ -43,13 +49,44 @@ function load<T>(file: string, loader: (url: string) => Promise<T>): Promise<T> 
 const loadGltf = (file: string) => load<GLTF>(file, (url) => gltfLoader.loadAsync(url));
 const loadTexture = (file: string) => load<THREE.Texture>(file, (url) => textureLoader.loadAsync(url));
 
+function loadStatic(file: string): Promise<GLTF> {
+  const key = `heroes/${file}`;
+  let hit = files.get(key) as Promise<GLTF> | undefined;
+  if (!hit) {
+    hit = gltfLoader.loadAsync(staticModelUrl(file));
+    hit.catch(() => files.delete(key));
+    files.set(key, hit);
+  }
+  return hit;
+}
+
+/** Só heróis com modelo pronto têm duas versões; os outros respondem sempre com a única que têm. */
+const detailFor = (heroId: HeroId, detail: HeroDetail): HeroDetail => (STATIC_HEROES[heroId] ? detail : "close");
+
 const pool: HeroInstance[] = [];
 let queue: Promise<unknown> = Promise.resolve();
 
 /** Deixa o navegador desenhar um quadro antes do próximo trabalho pesado. */
 const breathe = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
-async function build(heroId: HeroId): Promise<HeroInstance> {
+/** Modelo pronto: de pé no chão, centrado na casa e na altura combinada. Divide malha e textura com o arquivo. */
+async function buildStatic(heroId: HeroId, model: StaticHeroModel, detail: HeroDetail): Promise<HeroInstance> {
+  const gltf = await loadStatic(model[detail]);
+  await breathe();
+  const body = gltf.scene.clone();
+  const box = new THREE.Box3().setFromObject(body);
+  const scale = model.height / (box.max.y - box.min.y);
+  body.scale.setScalar(scale);
+  body.position.set(-((box.min.x + box.max.x) / 2) * scale, -box.min.y * scale, -((box.min.z + box.max.z) / 2) * scale);
+  const root = new THREE.Group();
+  root.add(body);
+  const hero: BuiltHero = { root, rig: root, height: model.height, update: () => {} };
+  return { heroId, detail, hero, mixer: new THREE.AnimationMixer(root), busy: true, freedAt: 0 };
+}
+
+async function build(heroId: HeroId, detail: HeroDetail): Promise<HeroInstance> {
+  const model = STATIC_HEROES[heroId];
+  if (model) return buildStatic(heroId, model, detail);
   const { HERO_RECIPES, buildHero, retarget } = await art();
   const recipe = HERO_RECIPES[heroId];
   const textureFiles = Object.values(recipe.textures ?? {});
@@ -70,24 +107,25 @@ async function build(heroId: HeroId): Promise<HeroInstance> {
   // Um passo já na pose, para o primeiro quadro não mostrar o T.
   mixer.update(0);
   hero.update(0, "pose");
-  return { heroId, hero, mixer, busy: true, freedAt: 0 };
+  return { heroId, detail: "close", hero, mixer, busy: true, freedAt: 0 };
 }
 
-function takeFree(heroId: HeroId): HeroInstance | undefined {
-  const free = pool.find((i) => i.heroId === heroId && !i.busy);
+function takeFree(heroId: HeroId, detail: HeroDetail): HeroInstance | undefined {
+  const free = pool.find((i) => i.heroId === heroId && i.detail === detail && !i.busy);
   if (free) free.busy = true;
   return free;
 }
 
 /** Um herói montado só para quem pediu (devolva com `releaseHero`). */
-export function acquireHero(heroId: HeroId): Promise<HeroInstance> {
-  const free = takeFree(heroId);
+export function acquireHero(heroId: HeroId, wanted: HeroDetail = "close"): Promise<HeroInstance> {
+  const detail = detailFor(heroId, wanted);
+  const free = takeFree(heroId, detail);
   if (free) return Promise.resolve(free);
   // Na fila: se um aquecimento deste herói terminar antes, usa o dele.
   const job = queue.then(async () => {
-    const ready = takeFree(heroId);
+    const ready = takeFree(heroId, detail);
     if (ready) return ready;
-    const instance = await build(heroId);
+    const instance = await build(heroId, detail);
     pool.push(instance);
     await breathe();
     return instance;
@@ -108,15 +146,17 @@ export function releaseHero(instance: HeroInstance) {
 }
 
 /** Monta de antemão (sem mostrar) os heróis que logo vão aparecer. */
-const warming = new Set<HeroId>();
+const warming = new Set<string>();
 
-export function prewarmHeroes(ids: HeroId[]) {
+export function prewarmHeroes(ids: HeroId[], wanted: HeroDetail = "close") {
   for (const id of new Set(ids)) {
-    if (warming.has(id) || pool.some((i) => i.heroId === id)) continue;
-    warming.add(id);
-    void acquireHero(id)
+    const detail = detailFor(id, wanted);
+    const key = `${id}:${detail}`;
+    if (warming.has(key) || pool.some((i) => i.heroId === id && i.detail === detail)) continue;
+    warming.add(key);
+    void acquireHero(id, detail)
       .then(releaseHero, () => undefined)
-      .finally(() => warming.delete(id));
+      .finally(() => warming.delete(key));
   }
 }
 

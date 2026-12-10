@@ -31,3 +31,8 @@ sobrancelhas, do **Universal Base Characters**) e as animações (`anims.glb`) s
 (texturas reduzidas) e `scripts/slim-anims.py` (só as animações e trilhas usadas).
 
 Cabelo, rosto, roupas, armas, poses e efeitos de cada herói são gerados em código, em `src/art3d/`.
+
+## Modelos finais dos heróis
+
+Os modelos em `public/models/heroes/` foram feitos para o jogo no [Meshy](https://www.meshy.ai) e
+reduzidos por `scripts/reduce-hero.mjs`. Hoje: Escorpião.

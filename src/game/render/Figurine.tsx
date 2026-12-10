@@ -6,6 +6,7 @@ import { HERO_RECIPES } from "../../art3d/heroes3d";
 import { HEROES, type HeroId } from "../data/heroes";
 import { ConstellationHalo } from "./ConstellationHalo";
 import { acquireHero, releaseHero, type HeroInstance } from "./heroModels";
+import { STATIC_HEROES, type HeroDetail } from "./staticHeroes";
 import { GEO, glow } from "./toon";
 
 /** Cor do filete aceso no pedestal, pela raridade. */
@@ -15,7 +16,10 @@ const SCALE = 0.7;
 const PEDESTAL_TOP = 0.1;
 
 /** Altura dos olhos do herói na miniatura (sobre o pedestal), em unidades da miniatura. */
-export const figurineEyeY = (heroId: HeroId) => PEDESTAL_TOP + (HERO_RECIPES[heroId]?.eyeY ?? 1.656) * SCALE;
+export const figurineEyeY = (heroId: HeroId) => PEDESTAL_TOP + heroEyeY(heroId) * SCALE;
+
+/** Altura dos olhos do herói (m), sem pedestal nem escala. */
+export const heroEyeY = (heroId: HeroId) => STATIC_HEROES[heroId]?.eyeY ?? HERO_RECIPES[heroId]?.eyeY ?? 1.656;
 
 /** Pedra escura polida (reflete o ambiente de estúdio): o herói é a cor, o pedestal é o palco. */
 const STONE = new THREE.MeshStandardMaterial({ color: "#161b36", metalness: 0.55, roughness: 0.38 });
@@ -56,12 +60,12 @@ function Forming({ color }: { color: string }) {
 }
 
 /** O herói 3D, emprestado do conjunto de heróis montados enquanto está na cena. */
-function HeroBody({ heroId }: { heroId: HeroId }) {
+function HeroBody({ heroId, detail }: { heroId: HeroId; detail: HeroDetail }) {
   const [instance, setInstance] = useState<HeroInstance | null>(null);
   useEffect(() => {
     let alive = true;
     let held: HeroInstance | null = null;
-    acquireHero(heroId).then(
+    acquireHero(heroId, detail).then(
       (got) => {
         if (!alive) return releaseHero(got);
         held = got;
@@ -74,7 +78,7 @@ function HeroBody({ heroId }: { heroId: HeroId }) {
       setInstance(null);
       if (held) releaseHero(held);
     };
-  }, [heroId]);
+  }, [heroId, detail]);
 
   useFrame(({ clock }, delta) => {
     if (!instance) return;
@@ -91,16 +95,18 @@ interface FigurineProps {
   /** Halo da constelação atrás da miniatura. */
   halo?: boolean;
   pedestal?: boolean;
+  /** `board` onde a peça aparece pequena (tabuleiro, início): a versão leve do modelo. */
+  detail?: HeroDetail;
 }
 
 /** Miniatura do herói: o herói 3D de pé no pedestal da cor da raridade. */
-export function Figurine({ heroId, halo = false, pedestal = true }: FigurineProps) {
+export function Figurine({ heroId, halo = false, pedestal = true, detail = "close" }: FigurineProps) {
   const def = HEROES[heroId];
   return (
     <group>
       {pedestal && <Pedestal rarity={def.rarity} />}
       <group position={[0, pedestal ? PEDESTAL_TOP : 0, 0]}>
-        <HeroBody heroId={heroId} />
+        <HeroBody heroId={heroId} detail={detail} />
       </group>
       {halo && <ConstellationHalo constellationId={heroId} size={1.5} position={[0, 1.05, -0.55]} />}
     </group>

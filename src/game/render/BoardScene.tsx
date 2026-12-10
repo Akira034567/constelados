@@ -685,7 +685,7 @@ function UnitPiece({ unit }: { unit: Unit }) {
     <group ref={group}>
       <FloorRing unit={unit} />
       <group ref={turn}>
-        {isHero ? <Figurine heroId={unit.kind as HeroId} /> : <EnemyFigure kind={unit.kind as EnemyKind} phase={unit.phase} />}
+        {isHero ? <Figurine heroId={unit.kind as HeroId} detail="board" /> :<EnemyFigure kind={unit.kind as EnemyKind} phase={unit.phase} />}
       </group>
       <group ref={flash} visible={false}>
         <mesh geometry={GEO.ring} material={glow("#ffffff", 2)} position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={unit.size * 1.2} />

@@ -216,7 +216,7 @@ export function HomeScene() {
               go("hero", { heroId });
             }}
           >
-            <Figurine heroId={heroId} />
+            <Figurine heroId={heroId} detail="board" />
           </group>
         ) : null,
       )}
