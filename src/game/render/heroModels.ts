@@ -89,6 +89,7 @@ async function build(heroId: HeroId, detail: HeroDetail): Promise<HeroInstance> 
   if (model) return buildStatic(heroId, model, detail);
   const { HERO_RECIPES, buildHero, retarget } = await art();
   const recipe = HERO_RECIPES[heroId];
+  if (!recipe) throw new Error(`${heroId}: sem modelo pronto nem receita 3D`);
   const textureFiles = Object.values(recipe.textures ?? {});
   const [gltfs, textures, anims] = await Promise.all([
     Promise.all(recipe.parts.map(loadGltf)),

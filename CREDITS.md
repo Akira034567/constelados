@@ -34,5 +34,6 @@ Cabelo, rosto, roupas, armas, poses e efeitos de cada herói são gerados em có
 
 ## Modelos finais dos heróis
 
-Os modelos em `public/models/heroes/` foram feitos para o jogo no [Meshy](https://www.meshy.ai) e
-reduzidos por `scripts/reduce-hero.mjs`. Hoje: Escorpião.
+Os modelos em `public/models/heroes/` foram feitos para o jogo no [Meshy](https://www.meshy.ai),
+a partir das imagens de `docs/personagens/`, e reduzidos por `scripts/reduce-hero.mjs`. Cobrem os
+100 heróis.

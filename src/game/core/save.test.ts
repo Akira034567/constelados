@@ -47,8 +47,8 @@ describe("save", () => {
     const save = sanitizeSave({
       seed: "s",
       fragments: -50,
-      roster: { lince: { awakening: 99, copies: 3 }, dragao: { awakening: 1 } },
-      squad: ["dragao", "lince", "lince", "orion"],
+      roster: { lince: { awakening: 99, copies: 3 }, quimera: { awakening: 1 } },
+      squad: ["quimera", "lince", "lince", "orion"],
     });
     expect(save.fragments).toBe(0);
     expect(Object.keys(save.roster)).toEqual(["lince"]);

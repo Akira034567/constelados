@@ -139,7 +139,7 @@ export function Atelie3D() {
   const [framing, setFraming] = useState<Framing>(initial && initial in FRAMING ? (initial as Framing) : "full");
   const asked = params.get("hero");
   const [heroId, setHeroId] = useState<HeroId>(asked && asked in HERO_RECIPES ? (asked as HeroId) : "cassiopeia");
-  const base = HERO_RECIPES[heroId];
+  const base = HERO_RECIPES[heroId]!;
 
   if (params.get("v") === "3d") {
     // `?shape=0`: o corpo do artista sem remodelar, para comparar.

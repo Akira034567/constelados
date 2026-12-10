@@ -5,7 +5,7 @@ import { emptyPity, GUARANTEE_5_EVERY, HARD_PITY, PULL_COST, RATES, SOFT_PITY_ST
 import type { RevealedPull } from "../game/core/collection";
 import type { Rarity } from "../game/core/types";
 import { CURRENT_BANNER } from "../game/data/banners";
-import { CLASS_LABEL, DUST_PER_EXTRA, HEROES, MAX_AWAKENING, RARITY_LABEL } from "../game/data/heroes";
+import { classLabel, DUST_PER_EXTRA, HEROES, MAX_AWAKENING, RARITY_LABEL } from "../game/data/heroes";
 import { claimSpark, useMeta } from "../store/meta";
 import { advanceReveal, closeSummon, launch, phaseTime, revealTimeline, setAim, skipSummon, startSummon, useSummon } from "../store/summon";
 import { bell, midi } from "../ui/audio";
@@ -337,7 +337,7 @@ function HeroCardReveal({ result }: { result: RevealedPull }) {
           <span className="font-lore text-[17px] text-star/85 italic">{def.title}</span>
           <span className="size-1 rounded-full bg-faint" />
           <Icon size={14} />
-          {CLASS_LABEL[def.cls]}
+          {classLabel(def)}
         </p>
         <div className="obs-fade mt-4 flex justify-center" style={{ animationDelay: "0.75s" }}>
           <GrantBadge result={result} />

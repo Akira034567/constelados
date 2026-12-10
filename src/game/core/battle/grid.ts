@@ -15,8 +15,9 @@ export const heroes = (s: BattleState) => s.units.filter((u) => alive(u) && u.si
 export const enemies = (s: BattleState) => s.units.filter((u) => alive(u) && u.side === "enemy");
 export const byId = (s: BattleState, id: string) => s.units.find((u) => u.id === id);
 
-/** Casas ocupadas pela unidade (o chefe 2×2 ocupa quatro). */
-export function cells(u: Pos & { size: number }): Pos[] {
+/** Casas ocupadas pela unidade (o chefe 2×2 ocupa quatro; o Dragão, a cabeça e o corpo). */
+export function cells(u: Pos & { size: number; body?: Pos[] }): Pos[] {
+  if (u.body?.length) return [{ x: u.x, y: u.y }, ...u.body.map((p) => ({ x: p.x, y: p.y }))];
   if (u.size === 1) return [{ x: u.x, y: u.y }];
   const out: Pos[] = [];
   for (let dy = 0; dy < u.size; dy++) for (let dx = 0; dx < u.size; dx++) out.push({ x: u.x + dx, y: u.y + dy });
@@ -24,6 +25,7 @@ export function cells(u: Pos & { size: number }): Pos[] {
 }
 
 export function occupies(u: Unit, p: Pos): boolean {
+  if (u.body?.length) return (u.x === p.x && u.y === p.y) || u.body.some((b) => b.x === p.x && b.y === p.y);
   return p.x >= u.x && p.y >= u.y && p.x < u.x + u.size && p.y < u.y + u.size;
 }
 
@@ -89,23 +91,36 @@ export function snapDir(from: Pos, point: { x: number; y: number }, deadZone = 0
   return dy > 0 ? 2 : 0;
 }
 
+/** Unidade que fecha a passagem de inimigos nas casas coladas nela (Portão do Cérbero). */
+const gatekeepers = (s: BattleState) => s.units.filter((o) => alive(o) && o.side === "hero" && o.kind === "cerbero");
+
 /**
  * Casas alcançáveis andando até `range` passos ortogonais. Atravessa aliados, nunca para em casa
  * ocupada, e não atravessa inimigos. Devolve o caminho até cada destino.
+ *
+ * Exceções de regra: quem está preso não anda; Sandálias Aladas (Perseu) passam por cima de qualquer
+ * unidade; o corpo do Dragão bloqueia a própria cabeça; inimigo que entra numa casa colada no Cérbero
+ * para ali (Portão).
  */
 export function reachable(s: BattleState, u: Unit, range: number): Map<string, Pos[]> {
   const start = { x: u.x, y: u.y };
   const paths = new Map<string, Pos[]>([[key(start), [start]]]);
+  if ((u.rooted ?? 0) > 0) return paths;
   const frontier: Pos[][] = [[start]];
+  const flies = u.side === "hero" && u.kind === "perseu";
+  const gates = u.side === "enemy" ? gatekeepers(s) : [];
+  const gated = (p: Pos) => gates.some((g) => cells(g).some((c) => manhattan(c, p) === 1));
   while (frontier.length) {
     const path = frontier.shift()!;
     if (path.length - 1 >= range) continue;
     const tip = path[path.length - 1]!;
+    if (path.length > 1 && gated(tip)) continue;
     for (const d of DIRS) {
       const n = add(tip, d);
       if (!inBounds(s, n) || paths.has(key(n))) continue;
       const other = unitAt(s, n);
-      if (other && other !== u && other.side !== u.side) continue;
+      if (other === u && u.body?.length) continue;
+      if (other && other !== u && other.side !== u.side && !flies) continue;
       const next = [...path, n];
       paths.set(key(n), next);
       frontier.push(next);

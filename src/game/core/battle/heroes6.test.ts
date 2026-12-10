@@ -1,0 +1,426 @@
+import { describe, expect, it } from "vitest";
+import { ENCOUNTERS } from "../../data/encounters";
+import { grantXp } from "../progression";
+import { createDefaultSave } from "../save";
+import { classLabel, HEROES, hasClass, type HeroId } from "../../data/heroes";
+import { DOWN, LEFT, UP } from "../types";
+import { applyCommand, createBattle, moveOptions, skillLogic, skillTargets } from "./battle";
+import { addShield, damage, heal, type Ctx } from "./effects";
+import { intentDamage } from "./enemyAi";
+import { byId, cells } from "./grid";
+import { markAimers, moveBonus, startPlayerTurn, takenBonus } from "./passives";
+import { canDisplace } from "./status";
+import { at, board, enemyPhase, foe, hero, hp, skill, ult } from "./testkit";
+import type { BattleState } from "./types";
+
+const ctxOf = (s: BattleState): Ctx => ({ s, events: [] });
+const run = (s: BattleState, id: string, ...picks: { x: number; y: number }[]) => applyCommand(s, skill(`h:${id}`, ...picks)).state;
+const runUlt = (s: BattleState, id: string, ...picks: { x: number; y: number }[]) => applyCommand(s, ult(`h:${id}`, ...picks)).state;
+const CORVO = HEROES.corvo.stats.hp;
+const setup = (heroId: HeroId) => {
+  const { hp, atk, move } = HEROES[heroId].stats;
+  return { heroId, hp, maxHp: hp, atk, move };
+};
+const battleWith = (...ids: HeroId[]) => createBattle({ heroes: ids.map(setup), encounter: ENCOUNTERS.vanguarda!, seed: "seis" }).state;
+
+/** ★6: kit de cada um e um teste dedicado para cada regra quebrada. */
+describe("★6 Nova", () => {
+  it("Áries — regra quebrada: o empurrado voa em linha até bater (1 + 1 por casa voada)", () => {
+    const f = foe("fragmento", 2, 3, { hp: 20, maxHp: 20 });
+    const s = run(board([hero("aries", 2, 4), f]), "aries", { x: 2, y: 3 });
+    expect(at(s, f.id)).toEqual({ x: 2, y: 0 });
+    expect(hp(s, f.id)).toBe(20 - 3 - 4);
+    const a = foe("fragmento", 2, 3, { hp: 20, maxHp: 20 });
+    const b = foe("fragmento", 2, 1);
+    const t = run(board([hero("aries", 2, 4), a, b]), "aries", { x: 2, y: 3 });
+    expect(at(t, a.id)).toEqual({ x: 2, y: 2 });
+    expect(hp(t, a.id)).toBe(20 - 3 - 2);
+    expect(hp(t, b.id)).toBe(3);
+  });
+
+  it("Áries — Velocino: com escudo, colisões não o ferem", () => {
+    const s = board([hero("aries", 2, 4, { shield: 2 }), foe("fragmento", 0, 0)]);
+    damage(ctxOf(s), byId(s, "h:aries")!, 3, { via: "collision" });
+    expect(hp(s, "h:aries")).toBe(HEROES.aries.stats.hp);
+    expect(byId(s, "h:aries")!.shield).toBe(2);
+  });
+
+  it("Áries — Carga do Carneiro: avança até a borda e arremessa os inimigos para os lados", () => {
+    const f = foe("fragmento", 2, 3);
+    const s = runUlt(board([hero("aries", 2, 5, { ult: 4 }), f]), "aries", { x: 2, y: 4 });
+    expect(at(s, "h:aries")).toEqual({ x: 2, y: 0 });
+    expect(at(s, f.id)).toEqual({ x: 4, y: 3 });
+    expect(hp(s, f.id)).toBe(2);
+  });
+
+  it("Touro — regra quebrada: a Chifrada empurra até o Eclipse imóvel", () => {
+    const boss = foe("eclipse", 2, 2);
+    const s0 = board([hero("touro", 2, 4), boss]);
+    expect(canDisplace(s0, byId(s0, boss.id)!)).toBe(false);
+    const s = run(s0, "touro", { x: 2, y: 3 });
+    expect(at(s, boss.id)).toEqual({ x: 2, y: 1 });
+    expect(hp(s, boss.id)).toBe(24 - 3);
+  });
+
+  it("Touro — se o alvo bater, fica atordoado; Olho de Aldebaran marca quem o mira", () => {
+    const f = foe("fragmento", 2, 0);
+    const s = run(board([hero("touro", 2, 1), f]), "touro", { x: 2, y: 0 });
+    expect(hp(s, f.id)).toBe(5 - 3 - 1);
+    expect(byId(s, f.id)!.stunned).toBeGreaterThan(0);
+    const g = foe("fragmento", 2, 3);
+    const t = board([hero("touro", 2, 4), g], [{ unitId: g.id, kind: "strike", dir: DOWN }]);
+    markAimers(ctxOf(t));
+    expect(byId(t, g.id)!.marked).toBeGreaterThan(0);
+  });
+
+  it("Touro — Estouro da Manada atravessa inimigos, fere e joga para os lados", () => {
+    const a = foe("fragmento", 2, 3);
+    const b = foe("fragmento", 2, 1);
+    const s = runUlt(board([hero("touro", 2, 5, { ult: 4 }), a, b]), "touro", { x: 2, y: 4 });
+    expect(at(s, "h:touro")).toEqual({ x: 2, y: 0 });
+    expect(at(s, a.id)).toEqual({ x: 3, y: 3 });
+    expect(at(s, b.id)).toEqual({ x: 3, y: 1 });
+    expect(hp(s, a.id)).toBe(2);
+  });
+
+  it("Gêmeos — regra quebrada: duas peças numa vaga, uma barra de HP", () => {
+    const s = battleWith("gemeos");
+    const castor = byId(s, "h:gemeos")!;
+    const polux = byId(s, "h:gemeos:polux")!;
+    expect(polux).toBeDefined();
+    expect(Math.abs(castor.x - polux.x) + Math.abs(castor.y - polux.y)).toBe(1);
+    damage(ctxOf(s), castor, 4, { via: "pure" });
+    expect(polux.hp).toBe(castor.hp);
+    expect(moveOptions(s, polux.id).size).toBeGreaterThan(1);
+    // A ação é uma só: quando um age, o outro também já agiu.
+    const pair = board([
+      hero("gemeos", 1, 4, { twin: "h:gemeos:polux" }),
+      hero("gemeos", 3, 4, { id: "h:gemeos:polux", twin: "h:gemeos" }),
+      foe("fragmento", 1, 3),
+      foe("fragmento", 3, 3),
+    ]);
+    const after = run(pair, "gemeos", { x: 1, y: 3 }, { x: 3, y: 3 });
+    expect(after.units.filter((u) => u.side === "enemy").map((e) => e.hp)).toEqual([2, 2]);
+    expect(byId(after, "h:gemeos:polux")!.acted).toBe(true);
+  });
+
+  it("Gêmeos — as duas peças ganham a experiência de um herói só", () => {
+    const save = createDefaultSave("gemeos");
+    save.roster.gemeos = { ...save.roster.lince! };
+    const s = battleWith("gemeos");
+    const fighters = s.units.filter((u) => u.side === "hero").map((u) => u.kind as HeroId);
+    expect(fighters).toEqual(["gemeos", "gemeos"]);
+    expect(grantXp(save, fighters, 10)).toHaveLength(1);
+  });
+
+  it("Gêmeos — Laço Fraterno e Imortal Dividido", () => {
+    const between = foe("fragmento", 2, 3);
+    const s = board([hero("gemeos", 0, 3, { twin: "h:gemeos:polux" }), hero("gemeos", 4, 3, { id: "h:gemeos:polux", twin: "h:gemeos" }), between]);
+    expect(takenBonus(s, between, "ranged")).toBe(1);
+    const l = foe("fragmento", 0, 4);
+    const r = foe("fragmento", 4, 4);
+    const t = runUlt(
+      board([hero("gemeos", 1, 4, { twin: "h:gemeos:polux", ult: 4 }), hero("gemeos", 3, 4, { id: "h:gemeos:polux", twin: "h:gemeos", ult: 4 }), l, r]),
+      "gemeos",
+      { x: 1, y: 4 },
+    );
+    expect(at(t, "h:gemeos")).toEqual({ x: 3, y: 4 });
+    expect(at(t, "h:gemeos:polux")).toEqual({ x: 1, y: 4 });
+    expect(hp(t, l.id)).toBe(2);
+    expect(hp(t, r.id)).toBe(2);
+  });
+
+  it("Câncer — regra quebrada: dano pela frente é zerado", () => {
+    const front = foe("fragmento", 2, 3);
+    const back = foe("fragmento", 2, 5);
+    const s = board([hero("cancer", 2, 4, { facing: UP }), front, back]);
+    const cancer = byId(s, "h:cancer")!;
+    expect(damage(ctxOf(s), cancer, 5, { source: front })).toBe(0);
+    expect(damage(ctxOf(s), cancer, 5, { source: back })).toBe(4);
+  });
+
+  it("Câncer — Pinças, Colmeia e Maré Alta", () => {
+    const a = foe("fragmento", 1, 4);
+    const b = foe("fragmento", 3, 4);
+    const s = run(board([hero("cancer", 2, 4), a, b]), "cancer", { x: 1, y: 4 }, { x: 3, y: 4 });
+    expect([hp(s, a.id), hp(s, b.id)]).toEqual([2, 2]);
+    // Com um só colado, toca-se no próprio Câncer para passar a segunda pinça.
+    const solo = foe("fragmento", 2, 3);
+    expect(hp(run(board([hero("cancer", 2, 4), solo]), "cancer", { x: 2, y: 3 }, { x: 2, y: 4 }), solo.id)).toBe(2);
+    const hive = board([hero("cancer", 2, 3, { facing: UP }), hero("corvo", 2, 4), foe("fragmento", 0, 0)]);
+    startPlayerTurn(ctxOf(hive));
+    expect(byId(hive, "h:corvo")!.shield).toBe(1);
+    const near = foe("fragmento", 2, 3);
+    const far = foe("fragmento", 2, 0);
+    const tide = runUlt(board([hero("cancer", 2, 5, { ult: 4 }), near, far]), "cancer", { x: 2, y: 4 });
+    expect(at(tide, near.id)).toEqual({ x: 2, y: 4 });
+    expect(at(tide, far.id)).toEqual({ x: 2, y: 3 });
+    expect(hp(tide, far.id)).toBe(5);
+    expect(byId(tide, "h:cancer")!.facing).toBe(UP);
+  });
+
+  it("Leão — regra quebrada: tiros, raios e puxões não ferem; golpes e colisões sim", () => {
+    const lente = foe("lente", 2, 0);
+    const s = board([hero("leao", 2, 4), lente]);
+    const leao = byId(s, "h:leao")!;
+    for (const via of ["ranged", "beam", "pull"] as const) expect(damage(ctxOf(s), leao, 3, { source: lente, via })).toBe(0);
+    expect(damage(ctxOf(s), leao, 3, { source: lente, via: "melee" })).toBe(3);
+    expect(damage(ctxOf(s), leao, 1, { via: "collision" })).toBe(1);
+  });
+
+  it("Leão — Garra ruge ao abater; Salto Real golpeia todos os colados", () => {
+    const prey = foe("fragmento", 2, 3, { hp: 3 });
+    const near = foe("fragmento", 1, 4);
+    const s = run(board([hero("leao", 2, 4), prey, near]), "leao", { x: 2, y: 3 });
+    expect(hp(s, prey.id)).toBe(0);
+    expect(intentDamage(s, byId(s, near.id)!)).toBe(1);
+    const a = foe("fragmento", 1, 1);
+    const b = foe("fragmento", 3, 1);
+    const t = runUlt(board([hero("leao", 2, 5, { ult: 4 }), a, b]), "leao", { x: 2, y: 1 });
+    expect(at(t, "h:leao")).toEqual({ x: 2, y: 1 });
+    expect([hp(t, a.id), hp(t, b.id)]).toEqual([2, 2]);
+  });
+
+  it("Virgem — Espiga cura 3 e dá escudo; Colheita enche 1 de carga", () => {
+    const s = run(board([hero("virgem", 2, 5), hero("orion", 2, 3, { hp: 1 }), foe("fragmento", 0, 0)]), "virgem", { x: 2, y: 3 });
+    const orion = byId(s, "h:orion")!;
+    expect(orion.hp).toBe(4);
+    expect(orion.shield).toBe(1);
+    expect(orion.ult).toBe(1);
+  });
+
+  it("Virgem — regra quebrada: Primavera traz um aliado caído de volta", () => {
+    const s0 = board([hero("virgem", 2, 5, { ult: 5 }), hero("corvo", 0, 0, { hp: 0 }), foe("fragmento", 4, 0)]);
+    expect(skillTargets(s0, "h:virgem", "ult")).toEqual([{ x: 0, y: 0 }]);
+    const { state: s, events } = applyCommand(s0, ult("h:virgem", { x: 0, y: 0 }, { x: 1, y: 5 }));
+    const corvo = byId(s, "h:corvo")!;
+    expect(corvo.hp).toBe(Math.ceil(CORVO / 2));
+    expect(at(s, "h:corvo")).toEqual({ x: 1, y: 5 });
+    expect(corvo.acted).toBe(true);
+    expect(events).toContainEqual({ t: "revive", id: "h:corvo", at: { x: 1, y: 5 }, hp: corvo.hp });
+  });
+
+  it("Libra — Prato da Balança: escudo igual ao dano da intenção escolhida", () => {
+    const f = foe("fragmento", 2, 1);
+    const s = run(board([hero("libra", 2, 5), hero("corvo", 2, 3), f], [{ unitId: f.id, kind: "strike", dir: DOWN }]), "libra", { x: 2, y: 3 }, { x: 2, y: 1 });
+    expect(byId(s, "h:corvo")!.shield).toBe(2);
+  });
+
+  it("Libra — regra quebrada: Juízo troca a porcentagem de HP de duas unidades", () => {
+    const f = foe("fragmento", 2, 1);
+    const s = runUlt(board([hero("libra", 2, 5, { ult: 5 }), hero("corvo", 2, 3, { hp: 2 }), f]), "libra", { x: 2, y: 3 }, { x: 2, y: 1 });
+    expect(hp(s, "h:corvo")).toBe(CORVO);
+    expect(hp(s, f.id)).toBe(Math.round((2 / CORVO) * 5));
+  });
+
+  it("Libra — Fiel: conta como Boreal, Austral e Zodíaco", () => {
+    // Aurora (2 Boreais): 2 de escudo.
+    expect(byId(battleWith("libra", "lince"), "h:lince")!.shield).toBe(2);
+    // Cruzeiro (2 Austrais): +1 de ataque.
+    expect(byId(battleWith("libra", "corvo"), "h:corvo")!.atk).toBe(HEROES.corvo.stats.atk + 1);
+    // Eclíptica (2 Zodiacais): começam com 1 de carga.
+    expect(byId(battleWith("libra", "aries"), "h:aries")!.ult).toBe(1);
+  });
+
+  it("Eclíptica conta os Zodiacais novos", () => {
+    const s = battleWith("touro", "aquario", "lince");
+    expect(byId(s, "h:touro")!.ult).toBe(1);
+    expect(byId(s, "h:aquario")!.ult).toBe(1);
+    expect(byId(s, "h:lince")!.ult).toBe(0);
+  });
+
+  it("Sagitário — Seta Curva passa por cima e acerta a 2–4 casas", () => {
+    const f = foe("fragmento", 2, 2);
+    const s0 = board([hero("sagitario", 2, 5), hero("lince", 2, 4), f, foe("fragmento", 1, 5)]);
+    expect(skillTargets(s0, "h:sagitario", "skill")).toEqual([{ x: 2, y: 2 }]);
+    expect(hp(run(s0, "sagitario", { x: 2, y: 2 }), f.id)).toBe(2);
+  });
+
+  it("Sagitário — regra quebrada: Galope, atirar não encerra o movimento", () => {
+    const s = run(board([hero("sagitario", 2, 5), foe("fragmento", 2, 2)]), "sagitario", { x: 2, y: 2 });
+    expect(byId(s, "h:sagitario")!.acted).toBe(true);
+    expect(byId(s, "h:sagitario")!.mp).toBe(3);
+    const moved = applyCommand(s, { type: "move", unitId: "h:sagitario", to: { x: 0, y: 5 } }).state;
+    expect(at(moved, "h:sagitario")).toEqual({ x: 0, y: 5 });
+    // Os outros param ao agir.
+    const other = run(board([hero("flecha", 2, 5), foe("fragmento", 2, 2)]), "flecha", { x: 2, y: 2 });
+    expect(moveOptions(other, "h:flecha").size).toBe(0);
+  });
+
+  it("Sagitário — Centro da Galáxia: 2 em toda a linha e a coluna escolhidas", () => {
+    const units = [foe("fragmento", 2, 2), foe("fragmento", 4, 2), foe("fragmento", 2, 0), foe("fragmento", 0, 0)];
+    const s = runUlt(board([hero("sagitario", 0, 5, { ult: 4 }), ...units]), "sagitario", { x: 2, y: 2 });
+    expect(units.map((u) => hp(s, u.id))).toEqual([3, 3, 3, 5]);
+  });
+
+  it("Capricórnio — regra quebrada: alterna entre Guardião e Místico no meio da luta", () => {
+    const def = HEROES.capricornio;
+    expect(classLabel(def)).toBe("Guardião / Místico");
+    expect(hasClass(def, "mistico")).toBe(true);
+    const goat = foe("fragmento", 2, 3);
+    const s0 = board([hero("capricornio", 2, 4, { form: "cabra" }), goat]);
+    // Cabra: Coice empurra 2.
+    expect(at(run(s0, "capricornio", { x: 2, y: 3 }), goat.id)).toEqual({ x: 2, y: 1 });
+    // Peixe: sem gastar ação, perde a armadura, ganha 2 de movimento e a habilidade vira Redemoinho.
+    const fish = applyCommand(s0, { type: "transform", unitId: "h:capricornio" }).state;
+    const u = byId(fish, "h:capricornio")!;
+    expect([u.form, u.armor, u.move, u.mp, u.acted]).toEqual(["peixe", 0, 5, 5, false]);
+    const far = foe("fragmento", 2, 1);
+    const pulled = run({ ...fish, units: [byId(fish, "h:capricornio")!, far] }, "capricornio", { x: 2, y: 1 });
+    expect(at(pulled, far.id)).toEqual({ x: 2, y: 3 });
+    const back = applyCommand(fish, { type: "transform", unitId: "h:capricornio" }).state;
+    expect(byId(back, "h:capricornio")!.armor).toBe(1);
+    expect(byId(back, "h:capricornio")!.move).toBe(3);
+  });
+
+  it("Capricórnio — Solstício gira 180° todas as intenções", () => {
+    const f = foe("fragmento", 2, 3);
+    const s = runUlt(board([hero("capricornio", 2, 4, { form: "cabra", ult: 5 }), f], [{ unitId: f.id, kind: "strike", dir: DOWN }]), "capricornio", {
+      x: 2,
+      y: 4,
+    });
+    expect(s.intents[0]!.dir).toBe(UP);
+    expect(hp(enemyPhase(s), "h:capricornio")).toBe(HEROES.capricornio.stats.hp);
+  });
+
+  it("Aquário — regra quebrada: o empurrado sai por um lado e volta pelo outro", () => {
+    const f = foe("fragmento", 4, 3, { hp: 9, maxHp: 9 });
+    const s = run(board([hero("aquario", 1, 3), f]), "aquario", { x: 2, y: 3 });
+    expect(hp(s, f.id)).toBe(6);
+    expect(at(s, f.id)).toEqual({ x: 0, y: 3 });
+  });
+
+  it("Aquário — Dilúvio leva o tabuleiro inteiro 1 casa, com volta", () => {
+    const f = foe("fragmento", 2, 0);
+    const s = runUlt(board([hero("aquario", 2, 5, { ult: 4 }), hero("corvo", 0, 2), f]), "aquario", { x: 2, y: 4 });
+    expect(at(s, "h:aquario")).toEqual({ x: 2, y: 4 });
+    expect(at(s, f.id)).toEqual({ x: 2, y: 5 });
+    expect(at(s, "h:corvo")).toEqual({ x: 0, y: 1 });
+  });
+
+  it("Peixe Austral — Fomalhaut: com Aquário, a Bolha atravessa o primeiro alvo", () => {
+    const units = () => [foe("fragmento", 2, 3), foe("fragmento", 2, 1)];
+    const solo = units();
+    const s1 = run(board([hero("peixe_austral", 2, 5), ...solo]), "peixe_austral", { x: 2, y: 3 });
+    expect(solo.map((u) => hp(s1, u.id))).toEqual([2, 5]);
+    const duo = units();
+    const s2 = run(board([hero("peixe_austral", 2, 5), hero("aquario", 0, 5), ...duo]), "peixe_austral", { x: 2, y: 3 });
+    expect(duo.map((u) => hp(s2, u.id))).toEqual([2, 2]);
+  });
+
+  it("Peixes — regra quebrada: o Cordão divide dano, cura e escudo", () => {
+    const s = run(
+      board([hero("peixes", 2, 5), hero("corvo", 1, 4, { hp: 1 }), hero("lince", 3, 4, { hp: 1 }), foe("fragmento", 0, 0)]),
+      "peixes",
+      { x: 1, y: 4 },
+      { x: 3, y: 4 },
+    );
+    const corvo = byId(s, "h:corvo")!;
+    const lince = byId(s, "h:lince")!;
+    expect([corvo.hp, lince.hp]).toEqual([3, 3]);
+    expect(corvo.cord).toBe(lince.id);
+    const ctx = ctxOf(s);
+    damage(ctx, corvo, 4, { via: "pure" });
+    expect([corvo.hp, lince.hp]).toEqual([1, 1]);
+    heal(ctx, corvo, 4);
+    expect([corvo.hp, lince.hp]).toEqual([3, 3]);
+    addShield(ctx, lince, 2);
+    expect([corvo.shield, lince.shield]).toEqual([1, 1]);
+  });
+
+  it("Peixes — Maré Viva cura 4 todos e refaz o Cordão", () => {
+    const s = runUlt(
+      board([
+        hero("peixes", 2, 5, { ult: 4 }),
+        hero("corvo", 0, 0, { hp: 1 }),
+        hero("lince", 4, 0, { hp: 1 }),
+        hero("lira", 2, 2, { hp: 1, cord: "h:corvo" }),
+        foe("fragmento", 4, 3),
+      ]),
+      "peixes",
+      { x: 0, y: 0 },
+      { x: 4, y: 0 },
+    );
+    expect(["h:corvo", "h:lince", "h:lira"].map((id) => hp(s, id))).toEqual([5, 5, 5]);
+    expect(byId(s, "h:corvo")!.cord).toBe("h:lince");
+    expect(byId(s, "h:lira")!.cord).toBeUndefined();
+  });
+
+  it("Cruzeiro do Sul — Cruz de Luz e Rumo Sul", () => {
+    const s0 = board([hero("cruzeiro_do_sul", 2, 4), hero("corvo", 2, 3), hero("lince", 0, 0), foe("fragmento", 4, 0)]);
+    const s = run(s0, "cruzeiro_do_sul", { x: 2, y: 4 });
+    expect(["h:cruzeiro_do_sul", "h:corvo", "h:lince"].map((id) => byId(s, id)!.shield)).toEqual([2, 2, 0]);
+    expect(moveBonus(s0, byId(s0, "h:corvo")!)).toBe(1);
+    expect(moveBonus(s0, byId(s0, "h:lince")!)).toBe(0);
+  });
+
+  it("Cruzeiro do Sul — regra quebrada: a ultimate cancela todas as intenções", () => {
+    const a = foe("fragmento", 2, 2);
+    const b = foe("lente", 4, 0);
+    const s = runUlt(
+      board([hero("cruzeiro_do_sul", 0, 5, { ult: 5 }), hero("corvo", 2, 3), a, b], [
+        { unitId: a.id, kind: "strike", dir: DOWN },
+        { unitId: b.id, kind: "beam", dir: LEFT },
+      ]),
+      "cruzeiro_do_sul",
+      { x: 0, y: 5 },
+    );
+    expect(s.intents).toHaveLength(0);
+    expect(hp(enemyPhase(s), "h:corvo")).toBe(CORVO);
+  });
+
+  it("Dragão — regra quebrada: serpente de 3 casas; a cabeça anda e o corpo segue", () => {
+    const s = battleWith("dragao");
+    const dragon = byId(s, "h:dragao")!;
+    expect(cells(dragon)).toEqual([
+      { x: 1, y: 3 },
+      { x: 1, y: 4 },
+      { x: 1, y: 5 },
+    ]);
+    const moved = applyCommand(s, { type: "move", unitId: dragon.id, to: { x: 0, y: 3 } }).state;
+    expect(cells(byId(moved, dragon.id)!)).toEqual([
+      { x: 0, y: 3 },
+      { x: 1, y: 3 },
+      { x: 1, y: 4 },
+    ]);
+  });
+
+  it("Dragão — Escamas: o raio para no corpo e cada parte leva só 1", () => {
+    const lente = foe("lente", 4, 3);
+    const s = enemyPhase(
+      board([hero("dragao", 2, 2, { body: [{ x: 2, y: 3 }, { x: 2, y: 4 }] }), hero("corvo", 0, 3), lente], [{ unitId: lente.id, kind: "beam", dir: LEFT }]),
+    );
+    expect(hp(s, "h:dragao")).toBe(HEROES.dragao.stats.hp - 1);
+    expect(hp(s, "h:corvo")).toBe(CORVO);
+  });
+
+  it("Dragão — Enrosco prende e fere quem fica cercado; Thuban inverte e cospe fogo", () => {
+    const e = foe("fragmento", 2, 2);
+    const s = run(board([hero("dragao", 1, 3, { body: [{ x: 1, y: 4 }, { x: 1, y: 5 }] }), e]), "dragao", { x: 3, y: 2 });
+    expect(cells(byId(s, "h:dragao")!)).toEqual([
+      { x: 3, y: 2 },
+      { x: 3, y: 3 },
+      { x: 2, y: 3 },
+    ]);
+    expect(byId(s, e.id)!.rooted).toBe(2);
+    expect(hp(s, e.id)).toBe(3);
+    const f = foe("fragmento", 0, 4);
+    const t = runUlt(board([hero("dragao", 2, 2, { body: [{ x: 2, y: 3 }, { x: 2, y: 4 }], ult: 4 }), f]), "dragao", { x: 1, y: 4 });
+    expect(cells(byId(t, "h:dragao")!)).toEqual([
+      { x: 2, y: 4 },
+      { x: 2, y: 3 },
+      { x: 2, y: 2 },
+    ]);
+    expect(hp(t, f.id)).toBe(3);
+    expect(byId(t, "h:dragao")!.facing).toBe(LEFT);
+  });
+
+  it("toda ★5/★6 tem habilidade e ultimate", () => {
+    for (const id of Object.keys(HEROES) as HeroId[]) {
+      if (HEROES[id].rarity < 5) continue;
+      const u = hero(id, 0, 0);
+      expect(skillLogic(u, "skill"), id).toBeDefined();
+      expect(skillLogic(u, "ult"), id).toBeDefined();
+    }
+  });
+});

@@ -189,6 +189,8 @@ Duas ou mais da mesma família no esquadrão ativam o bônus:
 - **Despertares especiais (★5 e ★6):** além do status, cada estrela é um poder, com o nome da estrela
   real. O 4º sempre barateia a ultimate em 1; o 6º muda a forma de jogar o herói. Em batalha, cada
   poder que dispara mostra o nome da estrela sobre o herói (dados em `src/game/data/awakenings.ts`).
+  Por enquanto só Escorpião, Cassiopeia e Órion têm esses poderes. Os outros 32 heróis ★5 e ★6 do
+  elenco ainda recebem só o status de cada estrela, até seus poderes serem escritos.
 
 | Herói | 1 | 2 | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|---|
@@ -326,10 +328,12 @@ O conceito é **peças de um tabuleiro astral**.
   - **perto** (ficha, zoom, Observatório): 200 mil triângulos, texturas de 2048, cerca de 4,5 MB;
   - **tabuleiro** (batalha e início, onde a peça é pequena): 30 mil, texturas de 1024, cerca de 1,3 MB.
 
-  O herói entra em `src/game/render/staticHeroes.ts` com a altura da peça e a dos olhos. O primeiro
-  foi o Escorpião.
-- **Enquanto o modelo final não chega:** o herói é montado em código sobre o corpo da Quaternius
-  (`src/art3d/`).
+  O herói entra em `src/game/render/staticHeroes.ts` com a altura da peça e a dos olhos. Hoje
+  **os 100 heróis** têm modelo final, gerado no Meshy a partir das imagens de `docs/personagens/`.
+  A escala segue uma regra só: olhos a cerca de 1,66 m, como um humano em pé, e a peça inteira
+  com no máximo 2,05 m. Quem fica agachado ou sentado recebe altura e olhos próprios.
+- **Ateliê:** as receitas em código sobre o corpo da Quaternius (`src/art3d/`) continuam só no
+  Ateliê, como estudo; o jogo usa os modelos finais.
 
 ## UX mobile
 

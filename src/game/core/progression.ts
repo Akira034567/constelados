@@ -26,9 +26,12 @@ export function addXp(owned: OwnedHero, amount: number): Omit<XpGain, "heroId" |
   return { from, to: owned.level, capped };
 }
 
-/** Experiência para cada herói da lista (os que entraram na luta). */
+/**
+ * Experiência para cada herói da lista (os que entraram na luta). Um herói ganha uma vez só, mesmo
+ * que tenha lutado com duas peças (Castor e Pólux).
+ */
 export function grantXp(save: SaveData, heroIds: HeroId[], amount: number): XpGain[] {
-  return heroIds.flatMap((heroId) => {
+  return [...new Set(heroIds)].flatMap((heroId) => {
     const owned = save.roster[heroId];
     return owned ? [{ heroId, amount, ...addXp(owned, amount) }] : [];
   });

@@ -99,7 +99,7 @@ describe("banner real", () => {
     }
   });
 
-  it("perder o 50/50 do Órion traz o Escorpião, e o ★6 seguinte é o Órion garantido", () => {
+  it("perder o 50/50 do Órion traz outro ★6, e o ★6 seguinte é o Órion garantido", () => {
     let pity = emptyPity();
     const rng = Rng.fromSeed("orion");
     const seen = new Set<string>();
@@ -108,13 +108,15 @@ describe("banner real", () => {
       const { result, pity: next } = pullOnce(CURRENT_BANNER, pity, rng);
       pity = next;
       if (result.rarity !== 6) continue;
-      expect(["orion", "escorpiao"]).toContain(result.heroId);
-      if (lastSix === "escorpiao") expect(result.heroId).toBe("orion");
-      expect(pity.guaranteed6).toBe(result.heroId === "escorpiao");
+      expect(HEROES[result.heroId].rarity).toBe(6);
+      if (lastSix !== null && lastSix !== "orion") expect(result.heroId).toBe("orion");
+      expect(pity.guaranteed6).toBe(result.heroId !== "orion");
       seen.add(result.heroId);
       lastSix = result.heroId;
     }
-    expect(seen).toEqual(new Set(["orion", "escorpiao"]));
+    // Todo ★6 fora do destaque pode sair na derrota do 50/50.
+    expect(seen.has("orion")).toBe(true);
+    expect(seen).toEqual(new Set(CURRENT_BANNER.pool[6]));
   });
 
   it("sem ★6 fora do destaque, a garantia não fica pendurada", () => {

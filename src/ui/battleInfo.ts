@@ -1,5 +1,5 @@
 import { ArrowDownToLine, Magnet, Sun, Swords, Zap, type LucideIcon } from "lucide-react";
-import { intentCells, intentDamage, type BattleState, type Intent, type Unit } from "../game/core/battle";
+import { forecastIntent, intentCells, intentDamage, type BattleState, type Intent, type Unit } from "../game/core/battle";
 import type { HeroId } from "../game/data/heroes";
 
 /**
@@ -24,6 +24,38 @@ export const INTENT_LABEL: Record<Intent["kind"], string> = {
 };
 
 export const ARROW = ["↑", "→", "↓", "←"] as const;
+
+/** Um estado na peça: o ícone curto da plaquinha e a explicação da ficha. */
+export interface StatusInfo {
+  key: "poison" | "rooted" | "marked" | "stunned" | "weak" | "hidden" | "anchored" | "cord";
+  icon: string;
+  label: string;
+  /** Rodadas que faltam, quando o estado conta rodadas. */
+  turns?: number;
+  desc: string;
+}
+
+/** Os estados da unidade, na ordem em que aparecem na plaquinha e na ficha. */
+export function unitStatuses(u: Unit): StatusInfo[] {
+  const out: StatusInfo[] = [];
+  if (u.poison > 0) out.push({ key: "poison", icon: "☠", label: "Veneno", turns: u.poison, desc: "Leva 2 de dano no fim de cada rodada." });
+  if ((u.rooted ?? 0) > 0) out.push({ key: "rooted", icon: "⊗", label: "Preso", turns: u.rooted, desc: "Não anda e não pode ser deslocado." });
+  if ((u.marked ?? 0) > 0) out.push({ key: "marked", icon: "◎", label: "Marcado", turns: u.marked, desc: "Leva +1 de dano de qualquer fonte." });
+  if ((u.stunned ?? 0) > 0) out.push({ key: "stunned", icon: "✶", label: "Atordoado", desc: "Perde o próximo ataque." });
+  if ((u.weak ?? 0) > 0) out.push({ key: "weak", icon: "↓", label: "Intimidado", turns: u.weak, desc: "Causa −1 de dano nesta rodada." });
+  if (u.hidden) out.push({ key: "hidden", icon: "◌", label: "Camuflado", desc: "Nenhum inimigo pode mirá-lo nesta rodada." });
+  if (u.anchored) out.push({ key: "anchored", icon: "⊥", label: "Fixo", desc: "Não pode ser deslocado até o próximo turno." });
+  if (u.cord) out.push({ key: "cord", icon: "∞", label: "Cordão", desc: "Divide dano, cura e escudo com o aliado ligado." });
+  return out;
+}
+
+/** Sabedoria (Coruja): a intenção da próxima rodada do inimigo que ela marcou, ou `null`. */
+export function owlForecast(s: BattleState, u: Unit): Intent | null {
+  if (u.side !== "enemy" || u.hp <= 0 || !((u.marked ?? 0) > 0) || !u.markedBy) return null;
+  const owl = s.units.find((o) => o.id === u.markedBy);
+  if (!owl || owl.hp <= 0 || owl.side !== "hero" || owl.kind !== "coruja") return null;
+  return forecastIntent(s, u.id);
+}
 
 export interface IntentInfo {
   intent: Intent;
@@ -114,6 +146,105 @@ export function skillTags(heroId: HeroId, slot: "skill" | "ult", unit: Unit): st
     escorpiao: { skill: ["corpo a corpo", `${atk} dano`, "veneno"], ult: ["salta", "4 dano", "executa ≤30%"] },
     cassiopeia: { skill: ["troca 2 unidades", "até 3 casas"], ult: ["gira 3×3", "vira a mira"] },
     orion: { skill: ["raio · 5 casas", `${atk} dano`, "perfura"], ult: ["3 tiros", `${atk} dano cada`] },
+    // ★3
+    escudo: { skill: ["+3 escudo"] },
+    lebre: { skill: ["corpo a corpo", `${atk} dano`, "recua 1"] },
+    mosca: { skill: ["corpo a corpo", `${atk} dano`, "marca"] },
+    pomba: { skill: ["cura 3", "até 2 casas"] },
+    raposa: { skill: ["troca com vizinho"] },
+    taca: { skill: ["cura 2 vizinho", "cura 2 em si"] },
+    triangulo: { skill: ["linha · 3 casas", `${atk} dano`, "empurra"] },
+    // ★4
+    altar: { skill: ["−2 HP em si", "cura 4", "até 3 casas"] },
+    anta_do_norte: { skill: ["empurra os inimigos colados"] },
+    ave_do_paraiso: { skill: ["cura 2", "aliados colados"] },
+    buril: { skill: ["corpo a corpo", `${atk} dano`, "marca"] },
+    bussola: { skill: ["vira um inimigo", "até 3 casas", "vira a mira"] },
+    cabeleira_de_berenice: { skill: ["cura 3", "até 2 casas"] },
+    caes_de_caca: { skill: ["corpo a corpo", `${atk} dano`, "+1 em dupla"] },
+    camaleao: { skill: ["puxa 2", "linha · 3 casas"] },
+    cao_menor: { skill: ["+2 escudo", "provoca colados"] },
+    cavalo_menor: { skill: ["corpo a corpo", `${atk} dano`, "empurra"] },
+    cerbero: { skill: ["3 casas da frente", `${atk} dano`] },
+    cocheiro: { skill: ["anda 3 em linha", `${atk} dano`] },
+    compasso: { skill: ["gira um colado", "horário"] },
+    coroa_austral: { skill: ["+1 escudo", "em si e nos colados"] },
+    coroa_boreal: { skill: ["+3 escudo", "até 3 casas", "+1 dano"] },
+    coruja: { skill: ["linha · 4 casas", `${atk} dano`, "marca"] },
+    dourado: { skill: ["linha", `${atk} dano`, "ricocheteia"] },
+    eridano: { skill: ["leva 2 casas", "até 3 casas"] },
+    escultor: { skill: ["bloco de pedra", "3 HP"] },
+    esquadro: { skill: ["empurra de lado", "atordoa se bater"] },
+    fornalha: { skill: ["até 3 casas", `${2 + ((unit.walked ?? 0) === 0 ? 1 : 0)} dano`, "1 nos vizinhos"] },
+    gato: { skill: ["corpo a corpo", `${atk} dano`, "+2 se andou 3"] },
+    girafa: { skill: ["linha · 3 casas", `${atk} dano`, "por cima"] },
+    golfinho: { skill: ["troca com aliado", "cura 2"] },
+    grou: { skill: ["troca com colado", "cura 2 os dois"] },
+    hidra_macho: { skill: ["corpo a corpo", `${atk} dano`, "marca"] },
+    indio: { skill: ["linha", `${atk} dano`, "+2 se andou"] },
+    lagarto: { skill: ["+2 escudo", "empurra colado"] },
+    leao_menor: { skill: ["corpo a corpo", `${atk} dano`, "+1 em marcado"] },
+    lobo: { skill: ["corpo a corpo", `${atk} dano`, "+1 por aliado"] },
+    maquina_pneumatica: { skill: ["puxa para uma casa", "até 3 casas"] },
+    mesa: { skill: ["+3 escudo", "fixo"] },
+    microscopio: { skill: ["marca", "até 4 casas"] },
+    nuvens_de_magalhaes: { skill: ["névoa 2×2", "raios só 2 casas"] },
+    oitante: { skill: ["aliado anda 2", "até 3 casas"] },
+    pavao: { skill: ["+2 escudo", "provoca até 2"] },
+    peixe_austral: { skill: ["linha", `${atk} dano`, "empurra"] },
+    peixe_voador: { skill: ["salta 1", `${atk} dano`] },
+    pintor: { skill: ["tela até 3 casas", "prende", "2 dano"] },
+    popa: { skill: ["linha · 4 casas", `${atk} dano`, "puxa 1"] },
+    quadrante_mural: { skill: ["3 alvos", "até 4 casas", "1 dano"] },
+    quilha: { skill: ["+2 escudo", "empurra colado"] },
+    relogio: { skill: ["ataca por último", "−1 dano"] },
+    reticulo: { skill: ["até 3 casas", `${atk} dano`, "fora de linha"] },
+    saco_de_carvao: { skill: ["breu até 3 casas", "para tiros"] },
+    serpente: { skill: ["corpo a corpo", `${atk} dano`, "veneno"] },
+    sextante: { skill: ["alinhado a aliado", `${atk} dano`] },
+    telescopio: { skill: ["linha · 3+ casas", `${atk} dano`] },
+    triangulo_austral: { skill: ["+1 escudo", "em si e em 2"] },
+    tucano: { skill: ["até 2 em linha", `${atk} dano`] },
+    unicornio: { skill: ["cura 3 colado", "tira veneno"] },
+    veado: { skill: ["salta 2", `${atk} dano`] },
+    vela: { skill: ["sopra aliado 2", "até 3 casas"] },
+    // ★5
+    aguia: { skill: ["qualquer um em linha", `${atk} dano`, "por cima"], ult: ["agarra e larga", "até 3 casas", "2 de queda"] },
+    andromeda: { skill: ["puxa até 4", "prende inimigo"], ult: ["puxa quem está a 2", "colisão +1"] },
+    argo_navis: { skill: ["troca com aliado", "até 4 casas", "+2 escudo"], ult: ["anda 3 com os colados", "empurra"] },
+    baleia: { skill: ["puxa até 3", "linha"], ult: ["empurra a fileira 2", "colisão +1"] },
+    boieiro: { skill: ["puxa até 2", "provoca"], ult: ["empurra todos os inimigos 1"] },
+    cao_maior: { skill: ["corpo a corpo", `${atk} dano`, "+2 se já ferido"], ult: ["atordoa até 2", "empurra 1"] },
+    cefeu: { skill: ["linha · 4 casas (5 em Sombra)", `${atk} dano`, "+1 por casa"], ult: ["empurra 2", "linha e coluna"] },
+    centauro: { skill: ["2 casas em linha", `${atk} dano`], ult: ["frente e diagonais", "empurra 2"] },
+    ema: { skill: ["2 casas à frente", `${atk} dano`], ult: ["empurra os colados", "atordoa"] },
+    fenix: { skill: ["linha", `${atk} dano`, "1 nos vizinhos"], ult: ["atravessa 4", "2 dano cada", "troca com o último"] },
+    hercules: { skill: ["corpo a corpo", `${atk} dano`, "empurra 2"], ult: ["arremessa colado", "até 3 casas", "atordoa"] },
+    hidra: { skill: ["corpo a corpo", `${atk} dano`, "prende"], ult: ["prende 3×3"] },
+    homem_velho: { skill: ["empurra para qualquer lado", "até 2 casas"], ult: ["espelha uma fileira"] },
+    ofiuco: { skill: ["cura 3", "até 3 casas", "limpa"], ult: ["linha", "cura 3 aliados", "envenena inimigos"] },
+    pegaso: { skill: ["fonte até 2 casas", "cura 3"], ult: ["2×2", "cura 4", "empurra para fora"] },
+    perseu: { skill: ["corpo a corpo", `${atk} dano`, "×2 em atordoado/preso"], ult: ["linha", "petrifica"] },
+    pleiades: { skill: ["cura 2", "aliados até 2"], ult: ["traz 3 aliados", "cura 3"] },
+    ursa_maior: { skill: ["corpo a corpo", `${atk} dano`, "empurra", "+2 escudo"], ult: ["anda 3", "empurra a fila"] },
+    ursa_menor: { skill: ["cura 3", "até 3 casas", "fixo"], ult: ["ninguém se desloca", "1 rodada"] },
+    // ★6
+    aries: { skill: ["corpo a corpo", `${atk} dano`, "arremessa até bater"], ult: ["avança até a borda", "joga para os lados"] },
+    touro: { skill: ["corpo a corpo", `${atk} dano`, "empurra até imóvel", "atordoa se bater"], ult: ["corre até a borda", `${atk} dano`, "joga para os lados"] },
+    gemeos: { skill: ["os dois golpeiam", `${atk} dano cada`], ult: ["trocam de lugar", "golpeiam os colados"] },
+    cancer: { skill: ["dois colados", `${atk} dano cada`], ult: ["vira", "puxa a linha da frente"] },
+    leao: { skill: ["corpo a corpo", `${atk} dano`, "ruge se abater"], ult: ["salta até 4", "golpeia os colados"] },
+    virgem: { skill: ["cura 3", "+1 escudo", "até 3 casas"], ult: ["revive um caído", "metade do HP"] },
+    libra: { skill: ["escudo = dano de um inimigo", "até 3 casas"], ult: ["troca a % de HP", "de duas unidades"] },
+    sagitario: { skill: ["arco · 2 a 4 casas", `${atk} dano`, "anda depois"], ult: ["linha e coluna", "2 dano"] },
+    capricornio: {
+      skill: unit.form === "peixe" ? ["puxa até 3", "linha"] : ["empurra 2", "colado"],
+      ult: ["intenções giram 180°"],
+    },
+    aquario: { skill: ["jato até a borda", `${atk} dano`, "empurra com volta"], ult: ["todos andam 1", "volta pela borda"] },
+    peixes: { skill: ["liga dois aliados", "cura 2 cada"], ult: ["cura 4 todos", "refaz o Cordão"] },
+    cruzeiro_do_sul: { skill: ["+2 escudo", "em si e em cruz"], ult: ["cancela as intenções"] },
+    dragao: { skill: ["a cabeça contorna", "prende e fere"], ult: ["inverte o corpo", "fogo em linha"] },
   };
   const entry = tags[heroId];
   return (slot === "ult" ? entry.ult : entry.skill) ?? [];

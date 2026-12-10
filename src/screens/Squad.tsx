@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DEPLOY } from "../game/core/battle";
 import { squadIds, type Squad as Formation } from "../game/core/save";
-import { CLASS_LABEL, FAMILY_BONUS, FAMILY_LABEL, HEROES, HERO_IDS, MAGNITUDE, type HeroId } from "../game/data/heroes";
+import { classLabel, FAMILY_BONUS, FAMILY_LABEL, familyCounts, HEROES, HERO_IDS, MAGNITUDE, type HeroId } from "../game/data/heroes";
 import { setSquad, useMeta } from "../store/meta";
 import { CLASS_ICON, LevelPill, Stars } from "../ui/bits";
 import { haptic, sfx } from "../ui/feedback";
@@ -56,8 +56,8 @@ export function Squad() {
   const members = squadIds(squad);
   const owned = HERO_IDS.filter((id) => roster[id]).sort((a, b) => HEROES[b].rarity - HEROES[a].rarity || (roster[b]?.level ?? 1) - (roster[a]?.level ?? 1));
   const magnitude = members.reduce((sum, id) => sum + MAGNITUDE[HEROES[id].rarity], 0);
-  const families = new Map<string, number>();
-  for (const id of members) families.set(HEROES[id].family, (families.get(HEROES[id].family) ?? 0) + 1);
+  // Libra conta para as três famílias.
+  const families: Map<string, number> = familyCounts(members);
 
   // No celular, arrastar a carta não pode rolar a página junto.
   useEffect(() => {
@@ -363,7 +363,7 @@ function SlotCard({ slot, front, heroId, picked, lifted, target, armed, onTap, o
                 </span>
               </span>
               {owned && <LevelPill level={owned.level} ascension={owned.ascension} compact className="pointer-events-none absolute top-1.5 right-1.5 !bg-ink-950/80 ring-1 ring-star/10" />}
-              <span className="pointer-events-none absolute top-1.5 left-1.5 grid size-5 place-items-center rounded-full bg-ink-950/75 ring-1 ring-star/10" title={CLASS_LABEL[def.cls]}>
+              <span className="pointer-events-none absolute top-1.5 left-1.5 grid size-5 place-items-center rounded-full bg-ink-950/75 ring-1 ring-star/10" title={classLabel(def)}>
                 <Icon size={10} className="text-star/90" />
               </span>
             </>

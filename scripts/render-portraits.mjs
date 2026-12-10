@@ -7,7 +7,7 @@
  * Sobe o Vite, abre `portraits.html` no Chromium do Playwright (WebGL por software, então roda em
  * qualquer máquina) e salva o que a página devolve. Rode de novo sempre que a arte de um herói mudar.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
 import { createServer } from "vite";
@@ -16,7 +16,9 @@ const root = resolve(import.meta.dirname, "..");
 const out = resolve(root, "public/portraits");
 mkdirSync(out, { recursive: true });
 
-const HEROES = ["lince", "flecha", "corvo", "lira", "cisne", "escorpiao", "cassiopeia", "orion"];
+// Todo herói com modelo final, na ordem de `STATIC_HEROES`.
+const registry = readFileSync(resolve(root, "src/game/render/staticHeroes.ts"), "utf8");
+const HEROES = [...registry.matchAll(/^\s+([a-z_]+): \{ close:/gm)].map((m) => m[1]);
 const ENEMIES = ["fragmento", "lente", "buraco", "eclipse"];
 const only = process.argv.slice(2);
 const pick = (ids) => (only.length ? ids.filter((id) => only.includes(id)) : ids);

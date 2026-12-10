@@ -1,5 +1,5 @@
 import { motion } from "motion/react";
-import { CLASS_LABEL, HEROES, MAX_AWAKENING, type HeroId } from "../game/data/heroes";
+import { classLabel, HEROES, MAX_AWAKENING, type HeroId } from "../game/data/heroes";
 import { CLASS_ICON, LevelPill, Stars } from "./bits";
 import { haptic, sfx } from "./feedback";
 import { Portrait, rarityRing } from "./Portrait";
@@ -73,7 +73,7 @@ export function HeroCard({ heroId, owned, awakening = 0, onClick, compact = fals
           owned &&
           !compact && (
             <span className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full bg-ink-950/70 ring-1 ring-star/10">
-              <Icon size={12} className="text-star/90" aria-label={CLASS_LABEL[def.cls]} />
+              <Icon size={12} className="text-star/90" aria-label={classLabel(def)} />
             </span>
           )
         )}

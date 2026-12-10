@@ -37,7 +37,7 @@ import {
   useBattle,
   type FxItem,
 } from "../../store/battle";
-import { INTENT_ICON, intentQueue, threatAt, threatOn, type IntentInfo } from "../../ui/battleInfo";
+import { ARROW, INTENT_ICON, intentQueue, owlForecast, threatAt, threatOn, unitStatuses, type IntentInfo } from "../../ui/battleInfo";
 import { UltStars } from "../../ui/bits";
 import { haptic } from "../../ui/feedback";
 import { BOARD_H, BOARD_MARGIN, BOARD_W, boardTexture, dangerTileTexture, dashedRingTexture, dotTexture, softRingTexture, tileTexture } from "./boardArt";
@@ -45,7 +45,7 @@ import { boardBridge, isOverHud } from "./boardBridge";
 import { EnemyFigure } from "./EnemyFigure";
 import { Figurine } from "./Figurine";
 import { useReducedMotion } from "./quality";
-import { GEO, glow } from "./toon";
+import { GEO, glow, toon } from "./toon";
 
 const W = BOARD_W;
 const H = BOARD_H;
@@ -685,13 +685,49 @@ function UnitPiece({ unit }: { unit: Unit }) {
     <group ref={group}>
       <FloorRing unit={unit} />
       <group ref={turn}>
-        {isHero ? <Figurine heroId={unit.kind as HeroId} detail="board" /> :<EnemyFigure kind={unit.kind as EnemyKind} phase={unit.phase} />}
+        {isHero ? (
+          <Figurine
+            heroId={unit.kind as HeroId}
+            detail="board"
+            // Os Gêmeos: o modelo traz os dois irmãos; Castor (cabelo escuro) é o lado −x.
+            half={unit.twin ? (unit.id.endsWith(":polux") ? "right" : "left") : undefined}
+          />
+        ) : unit.side === "neutral" ? (
+          <StoneBlock />
+        ) : (
+          <EnemyFigure kind={unit.kind as EnemyKind} phase={unit.phase} />
+        )}
       </group>
       <group ref={flash} visible={false}>
         <mesh geometry={GEO.ring} material={glow("#ffffff", 2)} position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={unit.size * 1.2} />
       </group>
       <UnitLabel unit={unit} />
     </group>
+  );
+}
+
+/** Bloco de pedra do Escultor: não é herói nem inimigo, só ocupa a casa e para raios. */
+function StoneBlock() {
+  return (
+    <mesh geometry={GEO.box} material={toon("#8d8a9e")} position={[0, 0.32, 0]} scale={[0.72, 0.64, 0.72]} />
+  );
+}
+
+/**
+ * Corpo do Dragão (a regra quebrada: uma peça em 3 casas). A cabeça é a peça normal; as outras partes
+ * seguem o rastro dela no estado e aparecem aqui como escamas no chão.
+ */
+function SerpentBodies() {
+  const units = useBattle((s) => s.state?.units);
+  const parts = (units ?? []).filter((u) => u.hp > 0 && u.body?.length).flatMap((u) => u.body!.map((b, i) => ({ id: `${u.id}:${i}`, b, i })));
+  return (
+    <>
+      {parts.map(({ id, b, i }) => {
+        const p = toWorld(b.x, b.y);
+        const s = i === 0 ? 0.3 : 0.24;
+        return <mesh key={id} geometry={GEO.ball} material={toon("#5fb39a")} position={[p.x, s, p.z]} scale={s} />;
+      })}
+    </>
   );
 }
 
@@ -737,7 +773,18 @@ function IntentBadge({ info, focus }: { info: IntentInfo; focus: boolean }) {
   );
 }
 
-/** HP, escudo, veneno, ataque telegrafado e as estrelas da ultimate, presos acima da peça. */
+/** Sabedoria (Coruja): o que o inimigo marcado vai fazer na próxima rodada. */
+function ForecastBadge({ kind, dir }: { kind: IntentInfo["intent"]["kind"]; dir: Dir }) {
+  const Icon = INTENT_ICON[kind];
+  return (
+    <span className="flex items-center gap-[2px] rounded-full bg-[#1d1433]/90 px-1.5 py-[1px] text-[9px] leading-none font-extrabold whitespace-nowrap text-[#e2c6ff] ring-1 ring-[#e2c6ff]/50">
+      próx. <Icon size={9} strokeWidth={2.6} />
+      {ARROW[dir]}
+    </span>
+  );
+}
+
+/** HP, escudo, estados, ataque telegrafado e as estrelas da ultimate, presos acima da peça. */
 function UnitLabel({ unit }: { unit: Unit }) {
   const state = useBattle((s) => s.state);
   const focus = useBattle((s) => s.selectedId === unit.id);
@@ -746,7 +793,9 @@ function UnitLabel({ unit }: { unit: Unit }) {
   const playerTurn = state?.phase === "player";
   const threat = state && playerTurn ? threatOn(state, unit.id) : 0;
   const info = state && unit.side === "enemy" ? intentQueue(state).find((i) => i.unit.id === unit.id && !i.done) : undefined;
+  const forecast = state && playerTurn ? owlForecast(state, live) : null;
   if (live.hp <= 0) return null;
+  const statuses = unitStatuses(live).filter((st) => st.key !== "poison");
   const predicted = preview?.state.units.find((u) => u.id === unit.id);
   const predictedHp = predicted ? predicted.hp : live.hp;
   const isHero = live.side === "hero";
@@ -756,6 +805,7 @@ function UnitLabel({ unit }: { unit: Unit }) {
     <Html position={[0, height, 0]} center zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
       <div className={`flex flex-col items-center gap-[3px] transition-opacity ${acted ? "opacity-60" : ""}`} style={{ width: 92 }}>
         {info && <IntentBadge info={info} focus={focus} />}
+        {forecast && <ForecastBadge kind={forecast.kind} dir={forecast.dir} />}
         {predictedHp !== live.hp ? (
           <span
             className={`rounded-full px-1.5 text-[10px] leading-4 font-extrabold shadow ${
@@ -776,6 +826,12 @@ function UnitLabel({ unit }: { unit: Unit }) {
           <HpBar hp={live.hp} max={live.maxHp} predicted={predictedHp} tone={isHero ? "hero" : "enemy"} />
           {live.shield > 0 && <span className="text-[9px] leading-none font-extrabold text-cyan">◆{live.shield}</span>}
           {live.poison > 0 && <span className="text-[9px] leading-none font-extrabold text-[#9cf26b]">☠{live.poison}</span>}
+          {statuses.map((st) => (
+            <span key={st.key} title={st.label} className="text-[9px] leading-none font-extrabold text-[#e2c6ff]">
+              {st.icon}
+              {st.turns ?? ""}
+            </span>
+          ))}
         </div>
         {isHero && live.ultCost > 0 && <UltStars charge={live.ult} cost={live.ultCost} size={8} className="-mt-[1px]" />}
       </div>
@@ -893,6 +949,7 @@ function FloatingNumbers() {
         if (!u) return null;
         const p = toWorld(u.x, u.y, u.size);
         const { text, color, big = false, lift = 0 } = floatLabel(e, u.kind);
+        if (!text) return null;
         return (
           <Html key={item.seq} position={[p.x, 1.1 + lift, p.z]} center zIndexRange={[30, 20]} style={{ pointerEvents: "none" }}>
             <FloatText at={item.at} text={text} color={color} big={big} />
@@ -903,7 +960,16 @@ function FloatingNumbers() {
   );
 }
 
-const FLOATING = new Set<BattleEvent["t"]>(["damage", "heal", "buff", "refund", "awaken", "stun", "supernova", "ult"]);
+const FLOATING = new Set<BattleEvent["t"]>(["damage", "heal", "buff", "refund", "awaken", "stun", "supernova", "ult", "status", "immune", "revive", "form"]);
+
+const STATUS_FLOAT: Record<Extract<BattleEvent, { t: "status" }>["status"], string> = {
+  rooted: "preso",
+  marked: "marcado",
+  // O "tonto" já sai do evento `stun`.
+  stunned: "",
+  weak: "−1 dano",
+  cleanse: "limpo",
+};
 
 function floatLabel(e: BattleEvent, kind: string): { text: string; color: string; big?: boolean; lift?: number } {
   switch (e.t) {
@@ -922,6 +988,14 @@ function floatLabel(e: BattleEvent, kind: string): { text: string; color: string
       return { text: "SUPERNOVA!", color: "#ffb36b", big: true, lift: 0.35 };
     case "ult":
       return { text: "ULTIMATE", color: "#fff0b8", big: true, lift: 0.5 };
+    case "status":
+      return { text: STATUS_FLOAT[e.status], color: "#e2c6ff" };
+    case "immune":
+      return { text: e.label, color: "#c9d6ff" };
+    case "revive":
+      return { text: "DE VOLTA!", color: "#63e6c3", big: true, lift: 0.35 };
+    case "form":
+      return { text: e.form === "peixe" ? "Peixe" : "Cabra", color: "#edc56b" };
     default:
       return { text: "AÇÃO DE NOVO!", color: "#edc56b" };
   }
@@ -1106,6 +1180,7 @@ export function BoardScene() {
       <BoardSurface />
       <Highlights />
       {pieces}
+      <SerpentBodies />
       <Beams />
       <Bursts />
       <FloatingNumbers />

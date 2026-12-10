@@ -11,7 +11,7 @@ import { useNav } from "../app/nav";
 import { emptyPity, HARD_PITY } from "../game/core/gacha";
 import { squadIds } from "../game/core/save";
 import { CURRENT_BANNER } from "../game/data/banners";
-import { FAMILY_BONUS, HEROES } from "../game/data/heroes";
+import { FAMILY_BONUS, familyCounts, HEROES, HERO_IDS, type HeroId } from "../game/data/heroes";
 import { currentStage } from "../game/core/campaign";
 import { STAGES } from "../game/data/campaign";
 import { loadBattle } from "../store/battle";
@@ -183,11 +183,8 @@ export function Home() {
 }
 
 function activeFamilies(squad: string[]) {
-  const counts = new Map<string, number>();
-  for (const id of squad) {
-    const family = HEROES[id as keyof typeof HEROES]?.family;
-    if (family) counts.set(family, (counts.get(family) ?? 0) + 1);
-  }
+  // Libra conta para as três famílias; ids que não existem mais ficam de fora.
+  const counts = familyCounts(squad.filter((id): id is HeroId => (HERO_IDS as string[]).includes(id)));
   return [...counts.entries()]
     .filter(([, n]) => n >= 2)
     .map(([f]) => f) as (keyof typeof FAMILY_BONUS)[];

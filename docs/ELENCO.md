@@ -42,7 +42,7 @@
 | Marcado | leva +1 de dano de qualquer fonte até o fim da próxima rodada. (novo) |
 | Carga | o que enche a ultimate: +1 por ação usada e +1 por dano recebido. |
 
-Preso e Marcado são estados novos, ainda não implementados. Os outros já existem no combate.
+Preso e Marcado entraram no combate junto com o elenco completo, ao lado dos estados que já existiam.
 
 ## As regras quebradas (★6)
 

@@ -1,7 +1,8 @@
 import type { RngState } from "../rng";
 import type { Dir, Pos } from "../types";
 
-export type Side = "hero" | "enemy";
+/** `neutral`: peças que não lutam por ninguém (o bloco de pedra do Escultor). */
+export type Side = "hero" | "enemy" | "neutral";
 
 export interface Unit {
   id: string;
@@ -42,6 +43,42 @@ export interface Unit {
    * antes disso: para baixo, de frente para a câmera (ver `facingOf`).
    */
   facing?: Dir;
+
+  // ---- estados (todos opcionais: lutas salvas antes deles valem 0/ausente)
+  /** Preso: não anda e não pode ser deslocado. Rodadas restantes (desconta no fim de cada rodada). */
+  rooted?: number;
+  /** Marcado: leva +1 de dano de qualquer fonte. Rodadas restantes. */
+  marked?: number;
+  /** Quem marcou por último (Lâmina de Vidro do Microscópio, Sabedoria da Coruja). */
+  markedBy?: string;
+  /** Atordoado: 2 = perde o próximo ataque; 1 = já perdeu o desta rodada (só para mostrar). */
+  stunned?: number;
+  /** Enfraquecido: causa −1 de dano. Rodadas restantes (Garra do Leão, Pêndulo do Relógio). */
+  weak?: number;
+  /** Não pode ser deslocado até o próximo turno do jogador (Norte, Rochedo). */
+  anchored?: boolean;
+  /** Casas andadas neste turno (Galope Alado, Arranhão, Calma...). */
+  walked?: number;
+  /** Rodada em que levou dano pela última vez (Mordida do Cão Maior). */
+  hurtTurn?: number;
+  /** Rodada em que andou pela última vez (Rastreio do Índio). */
+  movedTurn?: number;
+  /** Camuflagem do Camaleão: nenhum inimigo o mira na próxima rodada. */
+  hidden?: boolean;
+  /** Bônus acumulados na luta (Trabalhos do Hércules, Cabeças da Hidra, Foco do Telescópio). */
+  stacks?: number;
+  /** Passivas de uma vez por luta já usadas, e marcas de poder (Gemma, Agulha, Promessa...). */
+  flags?: string[];
+  /** Forma do Capricórnio: Cabra (Guardião) ou Peixe (Místico). */
+  form?: "cabra" | "peixe";
+  /** Gêmeos: a outra peça (mesma barra de HP, mesma ação). */
+  twin?: string;
+  /** Dragão: as casas do corpo atrás da cabeça (x, y), da nuca para a cauda. */
+  body?: Pos[];
+  /** Cordão das Peixes: o aliado com quem divide dano, cura e escudo. */
+  cord?: string;
+  /** Quem criou a peça (o bloco do Escultor). */
+  owner?: string;
 }
 
 export type IntentKind = "strike" | "beam" | "pull" | "umbra" | "corona";
@@ -72,6 +109,8 @@ export interface BattleState {
   huntUsed: boolean;
   /** Próxima intenção a resolver na fase inimiga. */
   enemyCursor: number;
+  /** Efeitos presos a casas do tabuleiro (Breu, Névoa, Fonte, Tela, Eixo do Céu). Ausente: nenhum. */
+  fields?: Field[];
   /** Reforço dos inimigos nos capítulos mais altos (multiplica o HP, soma no ataque). Ausente: nenhum. */
   enemyBoost?: EnemyBoost;
 }
@@ -81,11 +120,25 @@ export interface EnemyBoost {
   atk: number;
 }
 
+export type FieldKind = "breu" | "nevoa" | "fonte" | "tela" | "eixo";
+
+/** Efeito numa área do tabuleiro. `turns`: rodadas restantes (desconta no fim de cada rodada). */
+export interface Field {
+  kind: FieldKind;
+  cells: Pos[];
+  owner: string;
+  turns: number;
+  /** Força do efeito (cura da Fonte, dano da Tela). */
+  power?: number;
+}
+
 export type SkillSlot = "skill" | "ult";
 
 export type Command =
   | { type: "move"; unitId: string; to: Pos }
   | { type: "skill"; unitId: string; slot: SkillSlot; picks: Pos[] }
+  /** Duas Naturezas do Capricórnio: troca de forma sem gastar ação. */
+  | { type: "transform"; unitId: string }
   | { type: "endTurn" };
 
 export type FxStyle = "melee" | "shot" | "beam" | "magic" | "gold" | "dark";
@@ -115,6 +168,18 @@ export type BattleEvent =
   | { t: "stun"; id: string }
   | { t: "supernova"; id: string; hp: number }
   | { t: "intent"; id: string }
+  /** Estado novo ou que saiu (preso, marcado, atordoado...). */
+  | { t: "status"; id: string; status: "rooted" | "marked" | "stunned" | "weak" | "cleanse"; turns: number }
+  /** Um herói caído voltou (Primavera da Virgem). */
+  | { t: "revive"; id: string; at: Pos; hp: number }
+  /** Uma peça entrou no tabuleiro (bloco do Escultor). */
+  | { t: "summon"; id: string; at: Pos }
+  /** Um efeito de casa apareceu ou disparou. */
+  | { t: "field"; kind: FieldKind; cells: Pos[] }
+  /** O Capricórnio trocou de forma. */
+  | { t: "form"; id: string; form: "cabra" | "peixe" }
+  /** Dano que não passou (Pele de Nemeia, Carapaça, Cauda Solta...). */
+  | { t: "immune"; id: string; label: string }
   | { t: "phase"; phase: BattlePhase; turn: number };
 
 export interface StepResult {

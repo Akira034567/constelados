@@ -2,7 +2,7 @@ import { motion } from "motion/react";
 import { useState } from "react";
 import { useNav } from "../app/nav";
 import type { HeroClass, Rarity } from "../game/core/types";
-import { CLASS_LABEL, HEROES, HERO_IDS } from "../game/data/heroes";
+import { CLASS_LABEL, hasClass, HEROES, HERO_IDS } from "../game/data/heroes";
 import { useMeta } from "../store/meta";
 import { CLASS_ICON } from "../ui/bits";
 import { haptic } from "../ui/feedback";
@@ -19,7 +19,7 @@ export function Collection() {
   const [cls, setCls] = useState<HeroClass | null>(null);
   const owned = HERO_IDS.filter((id) => roster[id]).length;
 
-  const visible = HERO_IDS.filter((id) => (rarity === "all" || HEROES[id].rarity === rarity) && (!cls || HEROES[id].cls === cls)).sort(
+  const visible = HERO_IDS.filter((id) => (rarity === "all" || HEROES[id].rarity === rarity) && (!cls || hasClass(HEROES[id], cls))).sort(
     (a, b) => HEROES[b].rarity - HEROES[a].rarity || Number(!!roster[b]) - Number(!!roster[a]),
   );
 

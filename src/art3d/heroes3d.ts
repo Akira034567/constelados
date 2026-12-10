@@ -9,8 +9,8 @@ import { LINCE } from "./lince";
 import { LIRA } from "./lira";
 import { ORION } from "./orion";
 
-/** A receita 3D de cada herói. */
-export const HERO_RECIPES: Record<HeroId, HeroRecipe> = {
+/** A receita 3D dos heróis montados em código (os de modelo pronto ficam em `staticHeroes.ts`). */
+export const HERO_RECIPES: Partial<Record<HeroId, HeroRecipe>> = {
   lince: LINCE,
   flecha: FLECHA,
   corvo: CORVO,

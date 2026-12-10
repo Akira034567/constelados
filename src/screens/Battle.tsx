@@ -1,4 +1,5 @@
 import {
+  Box,
   Check,
   ChevronLeft,
   CircleHelp,
@@ -11,6 +12,7 @@ import {
   Skull,
   Star,
   Swords,
+  Repeat,
   Undo2,
   X,
 } from "lucide-react";
@@ -24,6 +26,7 @@ import {
 } from "react";
 import { useNav } from "../app/nav";
 import {
+  canTransform,
   canUse,
   heroes,
   skillLogic,
@@ -33,7 +36,7 @@ import {
 } from "../game/core/battle";
 import { STAGES } from "../game/data/campaign";
 import { ENEMIES, type EnemyKind } from "../game/data/enemies";
-import { CLASS_LABEL, HEROES, type HeroId } from "../game/data/heroes";
+import { classLabel, HEROES, type HeroId } from "../game/data/heroes";
 import { MAX_LEVEL } from "../game/data/progression";
 import { boardBridge, isOverHud } from "../game/render/boardBridge";
 import {
@@ -48,6 +51,7 @@ import {
   loadBattle,
   select,
   startAim,
+  transformSelected,
   undoMove,
   updateAim,
   useBattle,
@@ -63,6 +67,7 @@ import {
   INTENT_ICON,
   intentQueue,
   intentSentence,
+  unitStatuses,
   type IntentInfo,
 } from "../ui/battleInfo";
 import {
@@ -83,7 +88,38 @@ import { setExpeditionView } from "./Expedition";
 const heroName = (u: Unit) =>
   u.side === "hero"
     ? HEROES[u.kind as HeroId].name
-    : ENEMIES[u.kind as EnemyKind].name;
+    : u.side === "neutral"
+      ? "Bloco de pedra"
+      : ENEMIES[u.kind as EnemyKind].name;
+
+/** Os estados da peça em texto curto, para a linha de números (veneno em verde). */
+function StatusText({ unit }: { unit: Unit }) {
+  return (
+    <>
+      {unitStatuses(unit).map((st) => (
+        <span
+          key={st.key}
+          className={st.key === "poison" ? "text-[#9cf26b]" : "text-gold-soft"}
+        >
+          {" "}
+          · {st.label.toLowerCase()}
+          {st.turns ? ` ${st.turns}` : ""}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** O bloco de pedra do Escultor não tem retrato: um ícone no lugar. */
+function BlockThumb({ className = "" }: { className?: string }) {
+  return (
+    <div
+      className={`grid place-items-center bg-white/[0.06] text-dim ring-1 ring-white/15 ${className}`}
+    >
+      <Box size={16} />
+    </div>
+  );
+}
 
 /** Sai da luta para a aba de onde ela veio (a luta fica salva para voltar depois). */
 function useLeave() {
@@ -447,6 +483,11 @@ function IntentChip({
                   heroId={u.kind as HeroId}
                   className={`size-6 rounded-full ring-[1.5px] ring-danger ${i > 0 ? "-ml-1.5" : ""}`}
                 />
+              ) : u.side === "neutral" ? (
+                <BlockThumb
+                  key={u.id}
+                  className={`size-6 rounded-full ${i > 0 ? "-ml-1.5" : ""}`}
+                />
               ) : (
                 <EnemyPortrait
                   key={u.id}
@@ -533,7 +574,10 @@ function BottomHud({
   coach: CoachStep | null;
 }) {
   const selectedId = useBattle((s) => s.selectedId);
-  const team = state.units.filter((u) => u.side === "hero");
+  // Os Gêmeos são duas peças e um cartão só: o de Pólux fica de fora.
+  const team = state.units.filter(
+    (u) => u.side === "hero" && !u.id.endsWith(":polux"),
+  );
   const playerTurn = state.phase === "player";
   const selected = selectedId
     ? state.units.find((u) => u.id === selectedId && u.hp > 0)
@@ -547,7 +591,7 @@ function BottomHud({
           <HeroChip
             key={u.id}
             unit={u}
-            selected={u.id === selectedId}
+            selected={u.id === selectedId || (!!u.twin && u.twin === selectedId)}
             playerTurn={playerTurn}
           />
         ))}
@@ -584,6 +628,14 @@ function ActionDock({
     key = `e:${selected.id}`;
     head = <EnemyHead unit={selected} />;
     body = <EnemyBody state={state} unit={selected} />;
+  } else if (selected?.side === "neutral") {
+    key = `n:${selected.id}`;
+    head = <BlockHead unit={selected} />;
+    body = (
+      <p className="self-center text-[12px] leading-snug text-dim">
+        Barra a passagem e os raios. Não luta por ninguém.
+      </p>
+    );
   } else if (selected) {
     key = `h:${selected.id}`;
     head = <HeroHead unit={selected} />;
@@ -692,12 +744,13 @@ function HeroHead({ unit }: { unit: Unit }) {
           <Stars rarity={def.rarity} size={7} />
         </div>
         <div className="mt-0.5 truncate text-[10.5px] text-dim">
-          {CLASS_LABEL[def.cls]} · Nv {unit.level ?? 1} ·{" "}
+          {classLabel(def)} · Nv {unit.level ?? 1} ·{" "}
           <span className="text-heal">{unit.hp}</span>/{unit.maxHp} · ATQ{" "}
           {unit.atk}
           {unit.shield > 0 && (
             <span className="text-cyan"> · ◆{unit.shield}</span>
           )}
+          <StatusText unit={unit} />
         </div>
       </div>
       <MoveMeter unit={unit} />
@@ -826,7 +879,13 @@ function HeroSkills({
         steps === 2 &&
         picks.length === 1
           ? "Toque para onde vai a casa de cima do giro."
-          : logic?.aim === "dir"
+          : (unit.kind === "gemeos" || unit.kind === "cancer") &&
+              steps === 2 &&
+              picks.length === 1
+            ? unit.kind === "gemeos"
+              ? "Agora o alvo do outro irmão. Sem alvo? Toque no irmão para pular."
+              : "Agora a segunda pinça. Sem alvo? Toque no Câncer para pular."
+            : logic?.aim === "dir"
             ? "Toque numa casa dourada na direção do tiro, ou arraste do ícone."
             : "Toque numa casa dourada para ver a prévia."}
       </>
@@ -861,6 +920,19 @@ function HeroSkills({
       )}
       <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 text-[11px] leading-snug text-dim">
         <p className="line-clamp-3">{hint}</p>
+        {!armed && unit.kind === "capricornio" && (
+          <button
+            type="button"
+            onClick={transformSelected}
+            disabled={!playerTurn || !canTransform(state, unit.id)}
+            className="inline-flex items-center gap-1 self-start rounded-full bg-violet/15 px-2 py-1 text-[10.5px] font-semibold text-star/90 ring-1 ring-violet/40 disabled:opacity-40"
+          >
+            <Repeat size={11} />
+            {(unit.form ?? "cabra") === "cabra"
+              ? "Virar Peixe (Místico)"
+              : "Virar Cabra (Guardião)"}
+          </button>
+        )}
         {armed && (
           <button
             type="button"
@@ -1082,6 +1154,23 @@ function HeroChip({
   );
 }
 
+function BlockHead({ unit }: { unit: Unit }) {
+  return (
+    <>
+      <BlockThumb className="size-8 shrink-0 rounded-full" />
+      <div className="min-w-0 flex-1">
+        <span className="display truncate text-[17px] leading-none">
+          Bloco de pedra
+        </span>
+        <div className="mt-0.5 truncate text-[10.5px] text-dim tabular-nums">
+          <span className="text-star">{unit.hp}</span>/{unit.maxHp} HP · do
+          Escultor
+        </div>
+      </div>
+    </>
+  );
+}
+
 function EnemyHead({ unit }: { unit: Unit }) {
   const def = ENEMIES[unit.kind as EnemyKind];
   return (
@@ -1102,9 +1191,7 @@ function EnemyHead({ unit }: { unit: Unit }) {
         <div className="mt-0.5 truncate text-[10.5px] text-dim tabular-nums">
           <span className="text-danger">{unit.hp}</span>/{unit.maxHp} HP · ATQ{" "}
           {unit.atk}
-          {unit.poison > 0 && (
-            <span className="text-[#9cf26b]"> · veneno {unit.poison}</span>
-          )}
+          <StatusText unit={unit} />
           {unit.immovable && " · não se move"}
         </div>
       </div>
@@ -1186,6 +1273,7 @@ function InspectSheet({ state }: { state: BattleState }) {
     : undefined;
   const hero = unit?.side === "hero" ? HEROES[unit.kind as HeroId] : null;
   const enemy = unit?.side === "enemy" ? ENEMIES[unit.kind as EnemyKind] : null;
+  const block = unit?.side === "neutral";
   const info =
     unit && enemy
       ? intentQueue(state).find((i) => i.unit.id === unit.id && !i.done)
@@ -1197,7 +1285,6 @@ function InspectSheet({ state }: { state: BattleState }) {
         ["Movimento", unit.move],
         ...(unit.armor > 0 ? [["Armadura", unit.armor]] : []),
         ...(unit.shield > 0 ? [["Escudo", unit.shield]] : []),
-        ...(unit.poison > 0 ? [["Veneno", `${unit.poison} rod.`]] : []),
       ]
     : [];
   return (
@@ -1210,6 +1297,8 @@ function InspectSheet({ state }: { state: BattleState }) {
                 heroId={unit.kind as HeroId}
                 className="size-16 shrink-0 rounded-2xl ring-1 ring-white/15"
               />
+            ) : block ? (
+              <BlockThumb className="size-16 shrink-0 rounded-2xl" />
             ) : (
               <EnemyPortrait
                 kind={unit.kind as EnemyKind}
@@ -1221,11 +1310,11 @@ function InspectSheet({ state }: { state: BattleState }) {
               <div
                 className={`display text-[24px] leading-tight ${enemy ? "text-[#ffb3c1]" : ""}`}
               >
-                {hero?.name ?? enemy?.name}
+                {hero?.name ?? enemy?.name ?? "Bloco de pedra"}
               </div>
               <div className="text-xs text-dim">
-                Nv {unit.level ?? 1}
-                {hero && ` · ${CLASS_LABEL[hero.cls]} · ${hero.title}`}
+                {block ? "Obra do Escultor" : `Nv ${unit.level ?? 1}`}
+                {hero && ` · ${classLabel(hero)} · ${hero.title}`}
               </div>
             </div>
           </div>
@@ -1242,6 +1331,26 @@ function InspectSheet({ state }: { state: BattleState }) {
               </div>
             ))}
           </div>
+          {unitStatuses(unit).map((st) => (
+            <div
+              key={st.key}
+              className="well flex items-baseline gap-2 rounded-xl px-3 py-1.5"
+            >
+              <span className="font-bold">
+                {st.icon} {st.label}
+                {st.turns ? ` · ${st.turns} rod.` : ""}
+              </span>
+              <span className="text-[12.5px] leading-snug text-dim">
+                {st.desc}
+              </span>
+            </div>
+          ))}
+          {block && (
+            <p className="leading-snug text-dim">
+              Pedra erguida pelo Escultor. Barra a passagem e os raios, e não
+              luta por ninguém.
+            </p>
+          )}
           {hero && unit.ultCost > 0 && (
             <div className="flex items-center justify-between rounded-xl bg-gold/8 px-3 py-2 ring-1 ring-gold/25">
               <span className="text-xs font-semibold text-gold-soft">

@@ -1,6 +1,8 @@
 import { ENEMIES, enemyStats, type EnemyKind } from "../../data/enemies";
 import { DOWN, type Dir, type Pos } from "../types";
-import { add, alive, cells, enemies, face, inBounds, isAdjacent, unitAt } from "./grid";
+import { add, alive, byId, cells, enemies, face, heroes, inBounds, isAdjacent, key, unitAt } from "./grid";
+import { afterDamage, armorOf, attackBonus, ignoresShield, immunity, onDeath, onKill, takenBonus } from "./passives";
+import { canDisplace, fieldAt, removeField, root, type DisplaceOptions } from "./status";
 import type { BattleEvent, BattleState, Unit } from "./types";
 
 /** Rascunho mutável de uma resolução: o estado (já clonado) e os eventos para a animação. */
@@ -20,78 +22,95 @@ export function proc(ctx: Ctx, u: Unit, level: number): void {
 /** Rodadas do veneno do Escorpião (Acrab, 1º Despertar: +1). */
 export const venomTurns = (u: Unit) => (aw(u, 1) ? 3 : 2);
 
+/**
+ * De onde vem o dano. Importa para as passivas: a Pele de Nemeia do Leão só deixa passar `melee` e
+ * `collision`; a Toalha de Nuvens da Mesa para `beam`; veneno e `pure` ignoram armadura e escudo.
+ */
+export type Via = "melee" | "ranged" | "beam" | "pull" | "collision" | "poison" | "pure";
+
 export interface DamageOptions {
   source?: Unit;
   /** Ignora armadura e escudo (veneno, execução). */
   pierce?: boolean;
+  via?: Via;
+  /** Parte já dividida pelo Cordão das Peixes: não divide de novo nem passa pela armadura. */
+  shared?: boolean;
+}
+
+/** As duas peças dos Gêmeos dividem a barra de HP e a carga: o que muda numa muda na outra. */
+export function syncTwin(s: BattleState, u: Unit): Unit | undefined {
+  const twin = u.twin ? byId(s, u.twin) : undefined;
+  if (twin) {
+    twin.hp = u.hp;
+    twin.ult = u.ult;
+  }
+  return twin;
+}
+
+/** O parceiro de Cordão (Peixes), se os dois estiverem de pé. */
+function cordPartner(s: BattleState, u: Unit): Unit | undefined {
+  const partner = u.cord ? byId(s, u.cord) : undefined;
+  return partner && alive(partner) && partner.cord === u.id ? partner : undefined;
 }
 
 export function damage(ctx: Ctx, target: Unit, amount: number, opts: DamageOptions = {}): number {
   if (!alive(target) || amount <= 0) return 0;
-  let dealt = opts.pierce ? amount : Math.max(1, amount - target.armor);
+  const s = ctx.s;
+  const via: Via = opts.via ?? (opts.pierce ? "pure" : "melee");
+  const source = opts.source;
+  const pierce = opts.pierce || via === "poison" || via === "pure";
+
+  if (!opts.shared) {
+    const immune = immunity(ctx, target, source, via);
+    if (immune) {
+      ctx.events.push({ t: "immune", id: target.id, label: immune });
+      return 0;
+    }
+  }
+  let total = amount;
+  if (!opts.shared && via !== "pure") total += takenBonus(s, target, via);
+  if (!opts.shared && source && (via === "melee" || via === "ranged" || via === "beam")) total += attackBonus(s, source, target);
+  if (total <= 0) return 0;
+
+  let dealt = pierce || opts.shared ? total : Math.max(1, total - armorOf(s, target));
+  // Cordão: metade (para baixo) vai para o parceiro.
+  const partner = opts.shared ? undefined : cordPartner(s, target);
+  const share = partner ? Math.floor(dealt / 2) : 0;
+  dealt -= share;
+
   let blocked = 0;
-  if (!opts.pierce && target.shield > 0) {
+  if (!pierce && target.shield > 0 && !ignoresShield(s, target, source)) {
     blocked = Math.min(target.shield, dealt);
     target.shield -= blocked;
     dealt -= blocked;
   }
+  // Sete Vidas (Gato): a primeira queda da luta para em 1 de HP.
+  if (dealt >= target.hp && target.side === "hero" && target.kind === "gato" && !target.flags?.includes("seteVidas")) {
+    target.flags = [...(target.flags ?? []), "seteVidas"];
+    dealt = target.hp - 1;
+    ctx.events.push({ t: "immune", id: target.id, label: "Sete Vidas" });
+  }
   target.hp = Math.max(0, target.hp - dealt);
-  ctx.events.push({ t: "damage", id: target.id, amount: dealt, hp: target.hp, blocked });
   if (dealt > 0 && target.ultCost > 0) target.ult = Math.min(target.ultCost, target.ult + 1);
-  stingBack(ctx, target, opts.source);
+  const twin = syncTwin(s, target);
+  ctx.events.push({ t: "damage", id: target.id, amount: dealt, hp: target.hp, blocked });
+  if (dealt + blocked > 0) target.hurtTurn = s.turn;
+  if (partner && share > 0) damage(ctx, partner, share, { source, via, shared: true });
+  afterDamage(ctx, target, source, dealt, via);
 
   if (target.hp === 0) {
-    if (supernova(ctx, target)) return dealt;
+    if (supernova(ctx, target)) {
+      syncTwin(s, target);
+      return dealt;
+    }
     ctx.events.push({ t: "death", id: target.id });
-    const source = opts.source;
+    if (twin && twin.hp === 0) ctx.events.push({ t: "death", id: twin.id });
+    onDeath(ctx, target, source);
     if (source && source.side === "hero" && target.side === "enemy") onKill(ctx, source, target);
   } else if (target.kind === "eclipse" && target.phase === 1 && target.hp <= target.maxHp / 2) {
     enterBossPhase2(ctx, target);
   }
   return dealt;
-}
-
-/**
- * Peçonha (a regra que o Escorpião ★6 quebra: só se age no próprio turno). Inimigo colado que o
- * atinge é envenenado na hora, se o Escorpião continuar de pé. Raios de longe não contam.
- */
-function stingBack(ctx: Ctx, target: Unit, source: Unit | undefined): void {
-  if (target.side !== "hero" || target.kind !== "escorpiao" || !alive(target)) return;
-  if (!source || source.side !== "enemy" || !alive(source) || !isAdjacent(source, target)) return;
-  const to = nearestCell(source, target);
-  face(target, target, to);
-  ctx.events.push({ t: "attack", id: target.id, to, style: "melee" });
-  applyPoison(ctx, source, venomTurns(target));
-}
-
-/** A casa do inimigo (que pode ter 2×2) mais perto de quem o ataca. */
-function nearestCell(of: Unit, from: Pos): Pos {
-  return cells(of).sort((a, b) => Math.abs(a.x - from.x) + Math.abs(a.y - from.y) - (Math.abs(b.x - from.x) + Math.abs(b.y - from.y)))[0]!;
-}
-
-/** Abate feito por um herói: Caçada do Órion e Coração Rubro do Escorpião. */
-function onKill(ctx: Ctx, source: Unit, victim: Unit): void {
-  // Caçada: o primeiro abate do Órion no turno devolve a ação dele.
-  if (source.kind === "orion" && ctx.s.phase === "player" && !ctx.s.huntUsed && alive(source)) {
-    ctx.s.huntUsed = true;
-    source.acted = false;
-    ctx.events.push({ t: "refund", id: source.id });
-    // Rigel (2º Despertar): volta também a andar.
-    if (aw(source, 2)) {
-      source.mp = Math.max(source.mp, 2);
-      proc(ctx, source, 2);
-      ctx.events.push({ t: "buff", id: source.id, label: "+2 mov" });
-    }
-  }
-  // Antares (6º Despertar): o veneno salta para os vizinhos da vítima e a carga volta.
-  if (source.kind === "escorpiao" && aw(source, 6)) {
-    proc(ctx, source, 6);
-    for (const e of enemies(ctx.s)) if (isAdjacent(e, victim)) applyPoison(ctx, e, venomTurns(source));
-    if (source.ultCost > 0 && alive(source)) {
-      source.ult = Math.min(source.ultCost, source.ult + 2);
-      ctx.events.push({ t: "buff", id: source.id, label: "+2 carga" });
-    }
-  }
 }
 
 /**
@@ -108,65 +127,252 @@ function supernova(ctx: Ctx, u: Unit): boolean {
   return true;
 }
 
-export function heal(ctx: Ctx, target: Unit, amount: number): number {
+export interface HealOptions {
+  source?: Unit;
+  shared?: boolean;
+}
+
+export function heal(ctx: Ctx, target: Unit, amount: number, opts: HealOptions = {}): number {
   if (!alive(target)) return 0;
-  const healed = Math.min(amount, target.maxHp - target.hp);
+  const partner = opts.shared ? undefined : cordPartner(ctx.s, target);
+  const share = partner ? Math.floor(amount / 2) : 0;
+  const healed = Math.min(amount - share, target.maxHp - target.hp);
   target.hp += healed;
+  syncTwin(ctx.s, target);
   ctx.events.push({ t: "heal", id: target.id, amount: healed, hp: target.hp });
+  // Colheita (Virgem): cada cura dela também dá 1 de carga ao curado.
+  if (opts.source?.kind === "virgem" && opts.source.side === "hero" && !opts.shared && target.ultCost > 0 && target.ult < target.ultCost) {
+    target.ult += 1;
+    syncTwin(ctx.s, target);
+    ctx.events.push({ t: "buff", id: target.id, label: "+1 carga" });
+  }
+  if (partner && share > 0) heal(ctx, partner, share, { ...opts, shared: true });
   return healed;
 }
 
+/** Escudo. Com Cordão, metade (para baixo) vai para o parceiro. */
+export function addShield(ctx: Ctx, unit: Unit, amount: number, opts: { shared?: boolean } = {}): void {
+  if (!alive(unit) || amount <= 0) return;
+  const partner = opts.shared ? undefined : cordPartner(ctx.s, unit);
+  const share = partner ? Math.floor(amount / 2) : 0;
+  unit.shield += amount - share;
+  ctx.events.push({ t: "buff", id: unit.id, label: `+${amount - share} escudo` });
+  if (partner && share > 0) addShield(ctx, partner, share, { shared: true });
+}
+
 /**
- * Empurra 1 casa. Contra a borda ou contra outra unidade, ninguém se move e há colisão: 1 de dano
- * (+`bonus`) para o empurrado e para quem estava no caminho. Unidades imóveis ignoram o empurrão.
+ * Põe o HP num valor exato, sem ser dano nem cura (Juízo da Libra): não divide pelo Cordão, não
+ * passa por armadura nem escudo e não enche carga. Os Gêmeos acompanham; o Eclipse entra na fase 2.
  */
-export function push(ctx: Ctx, unit: Unit, dir: Dir, opts: { bonus?: number; source?: Unit } = {}): boolean {
-  if (!alive(unit)) return false;
-  if (unit.immovable) {
+export function setHp(ctx: Ctx, u: Unit, hp: number): void {
+  if (!alive(u)) return;
+  const before = u.hp;
+  u.hp = Math.max(1, Math.min(u.maxHp, hp));
+  syncTwin(ctx.s, u);
+  if (u.hp < before) ctx.events.push({ t: "damage", id: u.id, amount: before - u.hp, hp: u.hp, blocked: 0 });
+  else if (u.hp > before) ctx.events.push({ t: "heal", id: u.id, amount: u.hp - before, hp: u.hp });
+  if (u.kind === "eclipse" && u.phase === 1 && u.hp <= u.maxHp / 2) enterBossPhase2(ctx, u);
+}
+
+// ------------------------------------------------------------------ deslocamento
+
+/** Move a pegada inteira (o corpo do Dragão vai junto) por um deslocamento. */
+function translate(unit: Unit, dx: number, dy: number): void {
+  unit.x += dx;
+  unit.y += dy;
+  if (unit.body) unit.body = unit.body.map((b) => ({ x: b.x + dx, y: b.y + dy }));
+}
+
+export interface PushOptions extends DisplaceOptions {
+  /** Dano extra da colisão (Corrente de Ar do Cisne, Rabanada da Baleia...). */
+  bonus?: number;
+  /** Dano extra só contra a borda (Achernar do Erídano). */
+  edgeBonus?: number;
+  source?: Unit;
+  /** Voa em linha até bater; a colisão dói +1 por casa voada (Áries). */
+  fly?: boolean;
+  /** Quem sai por um lado volta pelo oposto (Correnteza do Aquário). */
+  wrap?: boolean;
+  /** Casas a andar (empurrões de 2 casas). Padrão 1. */
+  steps?: number;
+}
+
+export interface PushResult {
+  moved: number;
+  /** Bateu (na borda ou em alguém). */
+  hit: boolean;
+  blocker?: Unit;
+}
+
+/** Casa de destino de um passo; com `wrap`, quem sai do tabuleiro entra pelo lado oposto. */
+function stepCells(s: BattleState, unit: Unit, dir: Dir, wrap: boolean): Pos[] | null {
+  const moved = cells(unit).map((c) => add(c, dir));
+  if (moved.every((c) => inBounds(s, c))) return moved;
+  if (!wrap || cells(unit).length > 1) return null;
+  const c = moved[0]!;
+  return [{ x: (c.x + s.w) % s.w, y: (c.y + s.h) % s.h }];
+}
+
+/**
+ * Empurra. Contra a borda ou contra outra unidade, para e há colisão: 1 de dano (+`bonus`) para o
+ * empurrado e para quem estava no caminho. Quem não pode ser deslocado ignora o empurrão.
+ */
+export function push(ctx: Ctx, unit: Unit, dir: Dir, opts: PushOptions = {}): PushResult {
+  const s = ctx.s;
+  if (!alive(unit)) return { moved: 0, hit: false };
+  if (!canDisplace(s, unit, opts)) {
     ctx.events.push({ t: "bump", id: unit.id, dir });
-    return false;
-  }
-  const collision = 1 + (opts.bonus ?? 0);
-  const to = add(unit, dir);
-  if (!inBounds(ctx.s, to)) {
-    ctx.events.push({ t: "bump", id: unit.id, dir });
-    damage(ctx, unit, collision, { source: opts.source });
-    return false;
-  }
-  const blocker = unitAt(ctx.s, to);
-  if (blocker && blocker !== unit) {
-    ctx.events.push({ t: "bump", id: unit.id, dir });
-    damage(ctx, unit, collision, { source: opts.source });
-    damage(ctx, blocker, collision, { source: opts.source });
-    return false;
+    return { moved: 0, hit: false };
   }
   const from = { x: unit.x, y: unit.y };
-  unit.x = to.x;
-  unit.y = to.y;
-  ctx.events.push({ t: "push", id: unit.id, from, to });
-  return true;
+  const steps = opts.fly ? Infinity : (opts.steps ?? 1);
+  let moved = 0;
+  let blocker: Unit | undefined;
+  let edge = false;
+  while (moved < steps) {
+    const next = stepCells(s, unit, dir, !!opts.wrap);
+    if (!next) {
+      edge = true;
+      break;
+    }
+    blocker = next.map((c) => unitAt(s, c)).find((o) => o && o !== unit);
+    if (blocker) break;
+    const anchor = next[0]!;
+    translate(unit, anchor.x - unit.x, anchor.y - unit.y);
+    moved++;
+    // Tela do Pintor: quem entra fica preso e para ali.
+    if (trap(ctx, unit)) break;
+  }
+  if (moved > 0) ctx.events.push({ t: "push", id: unit.id, from, to: { x: unit.x, y: unit.y } });
+  const hit = edge || !!blocker;
+  if (hit && (moved < steps || opts.fly)) {
+    ctx.events.push({ t: "bump", id: unit.id, dir });
+    const collision = 1 + (opts.bonus ?? 0) + (opts.fly ? moved : 0);
+    damage(ctx, unit, collision + (edge ? (opts.edgeBonus ?? 0) : 0), { source: opts.source, via: "collision" });
+    if (blocker) damage(ctx, blocker, collision, { source: opts.source, via: "collision" });
+  }
+  return { moved, hit: hit && (moved < steps || !!opts.fly), blocker };
+}
+
+/** Puxa `unit` em direção a `toward` até ficar colado (ou bater). Devolve quantas casas andou. */
+export function pullTo(ctx: Ctx, unit: Unit, toward: Unit, dir: Dir, opts: PushOptions = {}): PushResult {
+  let total: PushResult = { moved: 0, hit: false };
+  while (alive(unit) && !isAdjacent(unit, toward)) {
+    const r = push(ctx, unit, dir, { ...opts, steps: 1 });
+    total = { moved: total.moved + r.moved, hit: r.hit, blocker: r.blocker };
+    if (r.moved === 0) break;
+  }
+  return total;
+}
+
+/**
+ * Desloca várias unidades 1 casa ao mesmo tempo (Jorro e Dilúvio do Aquário). Com `wrap`, quem sai
+ * por um lado entra pelo oposto, e uma fila cheia gira como esteira. Quem não pode sair do lugar
+ * fica; quem dá de cara com quem ficou (ou com a borda) bate: 1 de dano nos dois.
+ */
+export function shiftAll(ctx: Ctx, units: Unit[], dir: Dir, opts: { wrap?: boolean; source?: Unit } = {}): void {
+  const s = ctx.s;
+  const plan = new Map<Unit, Pos[]>();
+  const bumps = new Map<Unit, Unit | undefined>();
+  for (const u of units) {
+    if (!alive(u)) continue;
+    if (!canDisplace(s, u)) {
+      ctx.events.push({ t: "bump", id: u.id, dir });
+      continue;
+    }
+    const next = stepCells(s, u, dir, !!opts.wrap);
+    if (next) plan.set(u, next);
+    else bumps.set(u, undefined);
+  }
+  // Quem vai para a casa de quem fica também fica (e bate nele), até ninguém mais mudar.
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const [u, next] of plan) {
+      const other = next.map((c) => unitAt(s, c)).find((o) => o && o !== u && !plan.has(o));
+      if (!other) continue;
+      plan.delete(u);
+      bumps.set(u, other);
+      changed = true;
+    }
+  }
+  const moves = [...plan].map(([u, next]) => ({ u, from: { x: u.x, y: u.y }, to: next[0]! }));
+  for (const m of moves) translate(m.u, m.to.x - m.u.x, m.to.y - m.u.y);
+  for (const m of moves) ctx.events.push({ t: "push", id: m.u.id, from: m.from, to: { x: m.u.x, y: m.u.y } });
+  for (const m of moves) trap(ctx, m.u);
+  for (const [u, blocker] of bumps) {
+    ctx.events.push({ t: "bump", id: u.id, dir });
+    damage(ctx, u, 1, { source: opts.source, via: "collision" });
+    if (blocker) damage(ctx, blocker, 1, { source: opts.source, via: "collision" });
+  }
 }
 
 export function teleport(ctx: Ctx, unit: Unit, to: Pos): void {
   const from = { x: unit.x, y: unit.y };
-  unit.x = to.x;
-  unit.y = to.y;
+  translate(unit, to.x - unit.x, to.y - unit.y);
   ctx.events.push({ t: "teleport", id: unit.id, from, to });
+  trap(ctx, unit);
 }
 
-export function moveAlong(ctx: Ctx, unit: Unit, path: Pos[]): void {
-  const tip = path[path.length - 1];
-  if (!tip || path.length < 2) return;
+/** Troca duas unidades de lugar. */
+export function swap(ctx: Ctx, a: Unit, b: Unit): void {
+  const pa = { x: a.x, y: a.y };
+  const pb = { x: b.x, y: b.y };
+  teleport(ctx, a, pb);
+  teleport(ctx, b, pa);
+}
+
+/**
+ * Anda por um caminho. `carried`: levado por outro (Navegação do Oitante), não conta como ter andado.
+ */
+export function moveAlong(ctx: Ctx, unit: Unit, path: Pos[], opts: { carried?: boolean } = {}): void {
+  let route = path;
+  // Tela do Pintor: o inimigo que entra numa tela para nela.
+  if (unit.side === "enemy") {
+    const cut = route.findIndex((p, i) => i > 0 && fieldAt(ctx.s, p, "tela"));
+    if (cut > 0) route = route.slice(0, cut + 1);
+  }
+  const tip = route[route.length - 1];
+  if (!tip || route.length < 2) return;
   // Quem anda fica de frente para onde deu o último passo.
-  face(unit, path[path.length - 2]!, tip);
+  face(unit, route[route.length - 2]!, tip);
+  // O corpo do Dragão segue o rastro da cabeça.
+  if (unit.body?.length) {
+    const trail = [...[...unit.body].reverse(), ...route];
+    unit.body = trail.slice(-1 - unit.body.length, -1).reverse();
+  }
   unit.x = tip.x;
   unit.y = tip.y;
-  ctx.events.push({ t: "move", id: unit.id, path });
+  if (!opts.carried) {
+    unit.walked = (unit.walked ?? 0) + route.length - 1;
+    // Quem anda no replanejamento (fim da fase inimiga) andou para a rodada seguinte.
+    unit.movedTurn = ctx.s.turn + (ctx.s.phase === "enemy" ? 1 : 0);
+  }
+  ctx.events.push({ t: "move", id: unit.id, path: route });
+  trap(ctx, unit);
 }
 
-export function applyPoison(ctx: Ctx, unit: Unit, turns: number): void {
+/** Tela do Pintor: o primeiro inimigo a entrar fica preso (e leva 2 com a Paleta). */
+function trap(ctx: Ctx, unit: Unit): boolean {
+  if (unit.side !== "enemy" || !alive(unit)) return false;
+  const field = cells(unit)
+    .map((c) => fieldAt(ctx.s, c, "tela"))
+    .find((f) => f);
+  if (!field) return false;
+  removeField(ctx.s, field);
+  ctx.events.push({ t: "field", kind: "tela", cells: field.cells });
+  root(ctx, unit);
+  const owner = byId(ctx.s, field.owner);
+  if (field.power) damage(ctx, unit, field.power, { source: owner && alive(owner) ? owner : undefined, via: "pure" });
+  return true;
+}
+
+/**
+ * Veneno. Serpentário (Ofiúco): veneno aplicado por qualquer aliado dura +1 rodada.
+ */
+export function applyPoison(ctx: Ctx, unit: Unit, turns: number, source?: Unit): void {
   if (!alive(unit)) return;
-  unit.poison = Math.max(unit.poison, turns);
+  const serpentario = source?.side === "hero" && heroes(ctx.s).some((h) => h.kind === "ofiuco");
+  unit.poison = Math.max(unit.poison, turns + (serpentario ? 1 : 0));
   ctx.events.push({ t: "poison", id: unit.id, turns: unit.poison });
 }
 
@@ -199,6 +405,33 @@ export function makeEnemy(s: BattleState, kind: EnemyKind, at: Pos, level = 1): 
   };
 }
 
+/** Bloco de pedra do Escultor: barra passagem e raios, tem 3 de HP e não luta por ninguém. */
+export function makeBlock(s: BattleState, at: Pos, owner: Unit): Unit {
+  return {
+    id: `b${s.nextId++}`,
+    side: "neutral",
+    kind: "bloco",
+    x: at.x,
+    y: at.y,
+    size: 1,
+    hp: 3,
+    maxHp: 3,
+    atk: 0,
+    move: 0,
+    armor: 0,
+    shield: 0,
+    mp: 0,
+    acted: true,
+    ult: 0,
+    ultCost: 0,
+    poison: 0,
+    immovable: false,
+    phase: 1,
+    cycle: 0,
+    owner: owner.id,
+  };
+}
+
 /** Casas livres da metade de cima, mais perto do centro primeiro. */
 export function freeSpawnCells(s: BattleState): Pos[] {
   const out: Pos[] = [];
@@ -221,4 +454,19 @@ function enterBossPhase2(ctx: Ctx, boss: Unit): void {
 /** Todas as casas ocupadas por unidades vivas, para checagens rápidas. */
 export function occupiedCells(s: BattleState): Pos[] {
   return s.units.filter(alive).flatMap(cells);
+}
+
+/** Casas livres coladas numa unidade (para pousos e revividas), mais perto de `near` primeiro. */
+export function freeAround(s: BattleState, u: Unit, near?: Pos): Pos[] {
+  const seen = new Set(cells(u).map(key));
+  const out: Pos[] = [];
+  for (const c of cells(u)) {
+    for (const d of [0, 1, 2, 3] as Dir[]) {
+      const n = add(c, d);
+      if (!inBounds(s, n) || seen.has(key(n)) || unitAt(s, n)) continue;
+      seen.add(key(n));
+      out.push(n);
+    }
+  }
+  return near ? out.sort((a, b) => Math.abs(a.x - near.x) + Math.abs(a.y - near.y) - (Math.abs(b.x - near.x) + Math.abs(b.y - near.y))) : out;
 }

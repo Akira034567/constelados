@@ -24,7 +24,7 @@ import type { OwnedHero } from "../game/core/save";
 import { AWAKENINGS, statText, ultCostFor } from "../game/data/awakenings";
 import { CURRENT_BANNER } from "../game/data/banners";
 import {
-  CLASS_LABEL,
+  classLabel,
   FAMILY_LABEL,
   HEROES,
   heroStats,
@@ -367,7 +367,7 @@ export function HeroDetail() {
           </p>
           <div className="mt-1.5 flex flex-wrap gap-1 text-[10.5px] font-semibold">
             <span className="glass inline-flex items-center gap-1 rounded-full px-2 py-0.5">
-              <Icon size={11} className="text-dim" /> {CLASS_LABEL[def.cls]}
+              <Icon size={11} className="text-dim" /> {classLabel(def)}
             </span>
             <span className="glass rounded-full px-2 py-0.5">
               {FAMILY_LABEL[def.family]}

@@ -18,9 +18,12 @@ describe("dados dos Despertares", () => {
   it("todo herói tem 6 nós; só as ★5/★6 têm poderes", () => {
     for (const id of HERO_IDS) {
       expect(AWAKENINGS[id]).toHaveLength(6);
-      const special = HEROES[id].rarity >= 5;
+      // Os poderes vêm desenhados um a um; o ELENCO ainda não traz os das ★5/★6 novas.
+      const special = AWAKENINGS[id][0]!.special;
       expect(AWAKENINGS[id].every((n) => n.special === special)).toBe(true);
+      if (special) expect(HEROES[id].rarity).toBeGreaterThanOrEqual(5);
     }
+    for (const id of ["escorpiao", "cassiopeia", "orion"] as HeroId[]) expect(AWAKENINGS[id].every((n) => n.special)).toBe(true);
   });
 
   it("cada poder leva o nome de uma estrela real da constelação do herói", () => {

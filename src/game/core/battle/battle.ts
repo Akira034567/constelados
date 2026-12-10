@@ -1,11 +1,13 @@
 import { ultCostFor } from "../../data/awakenings";
 import type { EncounterDef } from "../../data/encounters";
-import { HEROES, type HeroId } from "../../data/heroes";
+import { familiesOf, familyCounts, HEROES, type HeroId } from "../../data/heroes";
 import { seedState, type RngState } from "../rng";
-import { DOWN, type Dir, type Pos } from "../types";
+import { DOWN, UP, type Dir, type Pos } from "../types";
 import { damage, makeEnemy, moveAlong, type Ctx } from "./effects";
 import { executeIntent, planEnemies } from "./enemyAi";
-import { alive, byId, dirTo, enemies, face, heroes, key, manhattan, reachable, same } from "./grid";
+import { add, alive, byId, cells, dirTo, enemies, face, heroes, inBounds, key, manhattan, reachable, same } from "./grid";
+import { applySquadBonuses, endPlayerTurn, markAimers, startPlayerTurn } from "./passives";
+import { tickRound } from "./status";
 import { logicFor, type SkillLogic } from "./skills";
 import type { BattleState, Command, EnemyBoost, SkillSlot, StepResult, Unit } from "./types";
 
@@ -64,11 +66,20 @@ export function createBattle(setup: BattleSetup): StepResult {
     ...(setup.enemyBoost && (setup.enemyBoost.hp !== 1 || setup.enemyBoost.atk !== 0) ? { enemyBoost: setup.enemyBoost } : {}),
   };
 
-  const families = new Map<string, number>();
-  for (const h of setup.heroes) families.set(HEROES[h.heroId].family, (families.get(HEROES[h.heroId].family) ?? 0) + 1);
+  // Bônus de família: Libra (Fiel) conta como Boreal, Austral e Zodíaco.
+  const families = familyCounts(setup.heroes.map((h) => h.heroId));
+  const inFamily = (id: HeroId, family: string) => familiesOf(id).some((f) => f === family);
   const aurora = (families.get("boreal") ?? 0) >= 2;
   const cruzeiro = (families.get("austral") ?? 0) >= 2;
   const ecliptica = (families.get("zodiaco") ?? 0) >= 2;
+  // Casas que os inimigos do encontro vão ocupar: as peças extras (Gêmeos, Dragão) não entram nelas.
+  const blocked = new Set(
+    setup.encounter.enemies.flatMap((e) => {
+      const size = e.kind === "eclipse" ? 2 : 1;
+      return cells({ x: e.at.x, y: e.at.y, size }).map(key);
+    }),
+  );
+  for (const p of DEPLOY) blocked.add(key(p));
 
   // A ordem das unidades segue a das vagas: os cartões do HUD ficam na ordem da formação.
   const placed = setup.heroes.map((h, i) => ({ h, slot: h.slot ?? i })).sort((a, b) => a.slot - b.slot);
@@ -88,13 +99,13 @@ export function createBattle(setup: BattleSetup): StepResult {
       size: 1,
       hp: h.hp,
       maxHp: h.maxHp,
-      atk: h.atk + (cruzeiro && def.family === "austral" ? 1 : 0),
+      atk: h.atk + (cruzeiro && inFamily(h.heroId, "austral") ? 1 : 0),
       move: h.move,
       armor: def.cls === "guardiao" ? 1 : 0,
-      shield: (aurora && def.family === "boreal" ? 2 : 0) + (h.shield ?? 0),
+      shield: (aurora && inFamily(h.heroId, "boreal") ? 2 : 0) + (h.shield ?? 0),
       mp: h.move,
       acted: false,
-      ult: ecliptica && def.family === "zodiaco" ? Math.min(1, ultCostFor(h.heroId, h.awakening ?? 0)) : 0,
+      ult: ecliptica && inFamily(h.heroId, "zodiaco") ? Math.min(1, ultCostFor(h.heroId, h.awakening ?? 0)) : 0,
       ultCost: ultCostFor(h.heroId, h.awakening ?? 0),
       poison: 0,
       immovable: false,
@@ -104,13 +115,55 @@ export function createBattle(setup: BattleSetup): StepResult {
       level: h.level ?? 1,
       // O esquadrão entra de frente para a câmera; vira ao andar ou mirar.
       facing: DOWN,
+      ...((h.heroId as string) === "capricornio" ? { form: "cabra" as const } : {}),
     });
   }
+  for (const u of [...s.units]) {
+    if (u.kind === "gemeos") placeTwin(s, u, blocked);
+    if (u.kind === "dragao") placeSerpent(s, u, blocked);
+  }
+  applySquadBonuses(s);
   for (const e of setup.encounter.enemies) s.units.push(makeEnemy(s, e.kind, e.at, setup.enemyLevel ?? 1));
 
   const ctx: Ctx = { s, events: [] };
   planEnemies(ctx);
+  startPlayerTurn(ctx);
   return { state: s, events: ctx.events };
+}
+
+const free = (s: BattleState, blocked: Set<string>, p: Pos) => inBounds(s, p) && !blocked.has(key(p)) && !s.units.some((u) => cells(u).some((c) => same(c, p)));
+
+/**
+ * Gêmeos (a regra quebrada: um herói é uma peça): Pólux entra numa casa livre colada em Castor,
+ * com a mesma barra de HP e a mesma ação.
+ */
+function placeTwin(s: BattleState, castor: Unit, blocked: Set<string>): void {
+  const spot = ([3, 1, 0, 2] as Dir[]).map((d) => add(castor, d)).find((p) => free(s, blocked, p));
+  if (!spot) return;
+  const polux: Unit = { ...structuredClone(castor), id: `${castor.id}:polux`, x: spot.x, y: spot.y, twin: castor.id };
+  castor.twin = polux.id;
+  s.units.splice(s.units.indexOf(castor) + 1, 0, polux);
+}
+
+/**
+ * Dragão (a regra quebrada: cada peça ocupa uma casa): a cauda fica na vaga e a cabeça, duas casas à
+ * frente, de olho no inimigo. Sem espaço em pé, deita para um dos lados.
+ */
+function placeSerpent(s: BattleState, dragon: Unit, blocked: Set<string>): void {
+  const tail = { x: dragon.x, y: dragon.y };
+  const own = new Set([key(tail)]);
+  const ok = (p: Pos) => own.has(key(p)) || free(s, blocked, p);
+  for (const d of [UP, 1, 3] as Dir[]) {
+    const mid = add(tail, d);
+    const head = add(mid, d);
+    if (!ok(mid) || !ok(head)) continue;
+    dragon.x = head.x;
+    dragon.y = head.y;
+    dragon.body = [mid, tail];
+    dragon.facing = d;
+    return;
+  }
+  dragon.body = [];
 }
 
 // ------------------------------------------------------------------ consultas para a interface
@@ -119,9 +172,13 @@ export function skillLogic(u: Unit, slot: SkillSlot): SkillLogic | undefined {
   return logicFor(u, slot);
 }
 
+/**
+ * Casas aonde o herói pode andar. Agir zera o movimento (em `applyCommand`); o que ele tiver depois
+ * de agir é bônus e pode ser andado: Galope do Sagitário, Coice do Potro, Brincadeira do Golfinho.
+ */
 export function moveOptions(s: BattleState, unitId: string): Map<string, Pos[]> {
   const u = byId(s, unitId);
-  if (!u || s.phase !== "player" || u.side !== "hero" || !alive(u) || u.acted || u.mp <= 0) return new Map();
+  if (!u || s.phase !== "player" || u.side !== "hero" || !alive(u) || u.mp <= 0) return new Map();
   return reachable(s, u, u.mp);
 }
 
@@ -183,9 +240,15 @@ export function applyCommand(state: BattleState, cmd: Command): StepResult {
       const options = skillTargets(s, u.id, cmd.slot, cmd.picks.slice(0, i));
       if (!options.some((p) => same(p, pick))) throw new Error(`alvo inválido para ${u.id}`);
     });
-    // Agir encerra o movimento. Marcado ANTES de resolver: a Caçada do Órion pode devolver a ação.
+    // Agir encerra o movimento (salvo o Galope do Sagitário). Marcado ANTES de resolver: a Caçada do
+    // Órion pode devolver a ação. Os Gêmeos dividem a ação.
     u.acted = true;
-    u.mp = 0;
+    if (u.kind !== "sagitario") u.mp = 0;
+    const twin = u.twin ? byId(s, u.twin) : undefined;
+    if (twin) {
+      twin.acted = true;
+      twin.mp = 0;
+    }
     if (cmd.slot === "ult") {
       u.ult = 0;
       ctx.events.push({ t: "ult", id: u.id });
@@ -193,6 +256,7 @@ export function applyCommand(state: BattleState, cmd: Command): StepResult {
     const origin = { x: u.x, y: u.y };
     logic.resolve(ctx, u, cmd.picks);
     if (cmd.slot === "skill" && u.ultCost > 0) u.ult = Math.min(u.ultCost, u.ult + 1);
+    if (twin) twin.ult = u.ult;
     // Fica de frente para a última mira. Mira por direção: a direção apontada, de onde mirou (o
     // Escorpião passa do alvo e segue olhando para a frente). Mira por casa: de onde terminou (o
     // Salto do Escorpião cai ao lado do alvo e olha para ele); se terminou na própria casa mirada
@@ -200,13 +264,39 @@ export function applyCommand(state: BattleState, cmd: Command): StepResult {
     const last = cmd.picks[cmd.picks.length - 1]!;
     const from = logic.aim === "cell" && !same(u, last) ? { x: u.x, y: u.y } : origin;
     face(u, from, last);
+  } else if (cmd.type === "transform") {
+    const u = byId(s, cmd.unitId);
+    if (!u || !canTransform(s, cmd.unitId)) throw new Error(`troca de forma inválida de ${cmd.unitId}`);
+    transform(ctx, u);
   } else {
+    endPlayerTurn(ctx);
     s.phase = "enemy";
     s.enemyCursor = 0;
     ctx.events.push({ t: "phase", phase: "enemy", turn: s.turn });
   }
+  // Quem passou a mirar o Touro ou o Pavão (Provocação, Rumo...) fica marcado.
+  markAimers(ctx);
   settle(ctx);
   return { state: s, events: ctx.events };
+}
+
+/** Duas Naturezas (Capricórnio): pode trocar de forma no turno do jogador, sem gastar ação. */
+export function canTransform(s: BattleState, unitId: string): boolean {
+  const u = byId(s, unitId);
+  return !!u && s.phase === "player" && u.side === "hero" && u.kind === "capricornio" && alive(u);
+}
+
+/**
+ * Cabra é Guardião (armadura); Peixe é Místico (+2 de movimento). Ir e voltar não rende movimento: a
+ * Cabra devolve os 2 que o Peixe ganhou. Quem já agiu não ganha o movimento.
+ */
+function transform(ctx: Ctx, u: Unit): void {
+  const toFish = (u.form ?? "cabra") === "cabra";
+  u.form = toFish ? "peixe" : "cabra";
+  u.armor += toFish ? -1 : 1;
+  u.move += toFish ? 2 : -2;
+  u.mp = toFish ? (u.acted ? u.mp : u.mp + 2) : Math.max(0, u.mp - 2);
+  ctx.events.push({ t: "form", id: u.id, form: u.form });
 }
 
 /**
@@ -230,20 +320,18 @@ export function advanceEnemyPhase(state: BattleState): StepResult {
 
   for (const u of s.units) {
     if (!alive(u) || u.poison <= 0) continue;
-    damage(ctx, u, 2, { pierce: true });
+    damage(ctx, u, 2, { via: "poison" });
     u.poison--;
   }
   settle(ctx);
   if (s.phase !== "enemy") return { state: s, events: ctx.events };
 
+  tickRound(ctx);
   planEnemies(ctx);
   s.turn++;
   s.phase = "player";
   s.huntUsed = false;
-  for (const u of heroes(s)) {
-    u.mp = u.move;
-    u.acted = false;
-  }
+  startPlayerTurn(ctx);
   ctx.events.push({ t: "phase", phase: "player", turn: s.turn });
   return { state: s, events: ctx.events };
 }

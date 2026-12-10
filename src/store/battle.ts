@@ -4,6 +4,7 @@ import {
   aimTarget,
   applyCommand,
   byId,
+  canTransform,
   moveOptions,
   nearestTarget,
   same,
@@ -246,6 +247,18 @@ export function moveSelected(to: Pos): boolean {
   });
   set((s) => ({ undo: [...s.undo, before] }));
   return true;
+}
+
+/** Duas Naturezas (Capricórnio): troca de forma sem gastar a ação; dá para desfazer como um passo. */
+export function transformSelected(): void {
+  const { state, selectedId, busy } = get();
+  if (!state || !selectedId || busy || !canTransform(state, selectedId)) return;
+  const before = state;
+  set({ mode: "idle", picks: [], preview: null });
+  commit(applyCommand(state, { type: "transform", unitId: selectedId }), { keepUndo: true });
+  set((s) => ({ undo: [...s.undo, before] }));
+  sfx("select");
+  haptic("select");
 }
 
 export function beginSkill(slot: SkillSlot): void {

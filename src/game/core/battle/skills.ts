@@ -1,6 +1,6 @@
 import type { HeroId } from "../../data/heroes";
 import { DIRS, DOWN, LEFT, RIGHT, type Dir, type Pos } from "../types";
-import { applyPoison, aw, damage, heal, moveAlong, proc, push, teleport, venomTurns, type Ctx } from "./effects";
+import { addShield, applyPoison, aw, damage, heal, moveAlong, proc, push, teleport, venomTurns, type Ctx } from "./effects";
 import {
   add,
   alive,
@@ -21,30 +21,15 @@ import {
   unitAt,
   unitsOn,
 } from "./grid";
-import type { BattleState, FxStyle, Unit } from "./types";
+import { KITS3 } from "./kits3";
+import { KITS4 } from "./kits4";
+import { KITS5 } from "./kits5";
+import { KITS6 } from "./kits6";
+import { canDisplace } from "./status";
+import { adjacentEnemyCells, enemyAt, here, pickDir, shotTargets, type Kit, type SkillLogic } from "./skillkit";
+import type { BattleState, Unit } from "./types";
 
-export interface SkillLogic {
-  /** Quantos alvos o jogador escolhe. */
-  steps: number;
-  /**
-   * Como a mira por arrasto encaixa: `dir` aponta uma das 4 direções a partir do herói (cada direção
-   * tem no máximo um alvo); `cell` encaixa no alvo válido mais perto do dedo.
-   */
-  aim: "dir" | "cell";
-  style: FxStyle;
-  /** Alvos válidos para a próxima escolha, dadas as anteriores. */
-  targets(s: BattleState, u: Unit, picks: Pos[]): Pos[];
-  resolve(ctx: Ctx, u: Unit, picks: Pos[]): void;
-}
-
-const here = (u: Unit): Pos => ({ x: u.x, y: u.y });
-const enemyAt = (s: BattleState, p: Pos) => {
-  const other = unitAt(s, p);
-  return other && other.side === "enemy" ? other : undefined;
-};
-const adjacentEnemyCells = (s: BattleState, u: Unit) => neighbors(s, u).filter((p) => enemyAt(s, p));
-/** Direção da escolha a partir do herói. A escolha sempre vem de `targets`, então está alinhada. */
-const pickDir = (u: Unit, pick: Pos): Dir => dirTo(here(u), pick) ?? dirToward(here(u), pick);
+export type { Kit, SkillLogic } from "./skillkit";
 
 // ------------------------------------------------------------------ Lince
 
@@ -96,28 +81,17 @@ const lince: SkillLogic = {
 
 // ------------------------------------------------------------------ Flecha
 
-function firstInLine(s: BattleState, u: Unit, d: Dir, range: number) {
-  for (const p of line(s, here(u), d, range)) {
-    const other = unitAt(s, p);
-    if (other) return { unit: other, at: p };
-  }
-  return null;
-}
-
 const flecha: SkillLogic = {
   steps: 1,
   aim: "dir",
   style: "shot",
-  targets: (s, u) =>
-    DIRS.map((d) => firstInLine(s, u, d, 4))
-      .filter((hit) => hit && hit.unit.side === "enemy")
-      .map((hit) => hit!.at),
+  targets: (s, u) => shotTargets(s, u, 4),
   resolve(ctx, u, [pick]) {
     const target = enemyAt(ctx.s, pick!);
     if (!target) return;
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "shot" });
     ctx.events.push({ t: "beam", from: here(u), to: pick!, style: "shot" });
-    damage(ctx, target, u.atk, { source: u });
+    damage(ctx, target, u.atk, { source: u, via: "ranged" });
   },
 };
 
@@ -193,7 +167,7 @@ const escorpiao: SkillLogic = {
     const d = pickDir(u, pick!);
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "melee" });
     damage(ctx, target, u.atk, { source: u });
-    applyPoison(ctx, target, venomTurns(u));
+    applyPoison(ctx, target, venomTurns(u), u);
     // Atravessa: cai na primeira casa depois da pegada do alvo, se estiver livre.
     let behind = pick!;
     while (occupies(target, behind)) behind = add(behind, d);
@@ -205,7 +179,7 @@ const escorpiao: SkillLogic = {
         .sort((a, b) => Number(a.poison > 0) - Number(b.poison > 0) || a.hp - b.hp)[0];
       if (extra) {
         proc(ctx, u, 2);
-        applyPoison(ctx, extra, venomTurns(u));
+        applyPoison(ctx, extra, venomTurns(u), u);
       }
     }
   },
@@ -243,17 +217,12 @@ const escorpiaoUlt: SkillLogic = {
 
 /** Alcance do Reflexo (Caph, 1º Despertar: 4). */
 const reach = (u: Unit) => (aw(u, 1) ? 4 : 3);
-const swappable = (s: BattleState, u: Unit) => living(s).filter((o) => !o.immovable && manhattan(here(o), here(u)) <= reach(u));
+const swappable = (s: BattleState, u: Unit) => living(s).filter((o) => canDisplace(s, o, { swap: true }) && manhattan(here(o), here(u)) <= reach(u));
 
 /** Espelho: inimigo que ela tira do lugar leva 1 de dano (Ruchbah, 3º Despertar: 2). */
 function mirror(ctx: Ctx, u: Unit, moved: Unit[]) {
   const amount = aw(u, 3) ? 2 : 1;
   for (const unit of moved) if (unit.side === "enemy") damage(ctx, unit, amount, { source: u });
-}
-
-function addShield(ctx: Ctx, unit: Unit, amount: number) {
-  unit.shield += amount;
-  ctx.events.push({ t: "buff", id: unit.id, label: `+${amount} escudo` });
 }
 
 const cassiopeia: SkillLogic = {
@@ -296,7 +265,7 @@ function throneCenters(s: BattleState, u: Unit): Pos[] {
       const c = { x, y };
       if (manhattan(c, here(u)) > 3) continue;
       const inside = unitsOn(s, areaAround(c));
-      if (inside.length === 0 || inside.some((o) => o.immovable)) continue;
+      if (inside.length === 0 || inside.some((o) => !canDisplace(s, o, { swap: true }))) continue;
       out.push(c);
     }
   }
@@ -432,11 +401,11 @@ const orionUlt: SkillLogic = {
 /** A lógica certa para a unidade: a Coroa Completa troca o Trono por um de dois passos. */
 export function logicFor(u: Unit, slot: "skill" | "ult"): SkillLogic | undefined {
   if (slot === "ult" && u.kind === "cassiopeia" && aw(u, 6)) return cassiopeiaUltFull;
-  const kit = SKILLS[u.kind as HeroId] as { skill: SkillLogic; ult?: SkillLogic } | undefined;
+  const kit = SKILLS[u.kind as HeroId] as Kit | undefined;
   return slot === "skill" ? kit?.skill : kit?.ult;
 }
 
-export const SKILLS: Record<HeroId, { skill: SkillLogic; ult?: SkillLogic }> = {
+export const SKILLS: Record<HeroId, Kit> = {
   lince: { skill: lince },
   flecha: { skill: flecha },
   corvo: { skill: corvo },
@@ -445,4 +414,8 @@ export const SKILLS: Record<HeroId, { skill: SkillLogic; ult?: SkillLogic }> = {
   escorpiao: { skill: escorpiao, ult: escorpiaoUlt },
   cassiopeia: { skill: cassiopeia, ult: cassiopeiaUlt },
   orion: { skill: orion, ult: orionUlt },
+  ...KITS3,
+  ...KITS4,
+  ...KITS5,
+  ...KITS6,
 };
