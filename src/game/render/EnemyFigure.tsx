@@ -3,6 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { EnemyKind } from "../data/enemies";
+import { ENEMY_MODELS, useEnemyModel, type EnemyModel } from "./enemyModels";
 import { GEO, glow, toon } from "./toon";
 import { useQuality } from "./quality";
 
@@ -15,8 +16,77 @@ function Base({ size = 1 }: { size?: number }) {
   return <mesh geometry={GEO.ring} material={glow("#ff3b6b", 1.6)} position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={size} />;
 }
 
-/** Eclipsados: cristais, lentes e buracos escuros com brilho magenta, o contraste dos heróis claros. */
+/**
+ * Eclipsado com modelo do Meshy (`enemyModels.ts`). A peça do tabuleiro gira para a mira; este
+ * desfaz o giro para o modelo, quase chato, ficar de frente para a câmera (menos o Pulsar), e o
+ * inclina para trás em parte do ângulo da câmera: do alto do tabuleiro ele ficaria achatado. O Cometa
+ * espelha quando mira para a direita, para a cabeça ir na frente.
+ */
+function ModelFigure({ kind, spec, object }: { kind: EnemyKind; spec: EnemyModel; object: THREE.Object3D }) {
+  const face = useRef<THREE.Group>(null);
+  const float = useRef<THREE.Group>(null);
+  const tilt = useRef<THREE.Group>(null);
+  const spin = useRef<THREE.Group>(null);
+  const seed = useMemo(() => Math.random() * 10, []);
+  const turn = useMemo(() => ({ q: new THREE.Quaternion(), e: new THREE.Euler(), at: new THREE.Vector3() }), []);
+
+  useFrame(({ clock, camera }, delta) => {
+    const t = clock.elapsedTime + seed;
+    const g = face.current;
+    if (g && !spec.turns && g.parent) {
+      g.parent.getWorldQuaternion(turn.q);
+      const yaw = turn.e.setFromQuaternion(turn.q, "YXZ").y;
+      g.rotation.y = -yaw;
+      const side = Math.sin(yaw);
+      if (spec.mirrors && Math.abs(side) > 0.5) g.scale.x = side > 0 ? -1 : 1;
+      if (tilt.current) {
+        // Inclina em torno do próprio centro, para não recuar para a casa de trás.
+        tilt.current.getWorldPosition(turn.at);
+        const elevation = Math.atan2(camera.position.y - turn.at.y, Math.hypot(camera.position.x - turn.at.x, camera.position.z - turn.at.z));
+        tilt.current.rotation.x = -Math.max(0, elevation) * 0.55;
+      }
+    }
+    const f = float.current;
+    if (!f) return;
+    // O Asteroide é pesado: não flutua.
+    f.position.y = spec.y + (kind === "asteroide" ? 0 : Math.sin(t * 2.4) * 0.04);
+    if (kind === "labareda") {
+      // Chama que tremula.
+      const k = 1 + Math.sin(t * 9) * 0.05 + Math.sin(t * 13.7) * 0.03;
+      f.scale.set(1, k, 1);
+    } else if (kind === "gigante") {
+      // Estrela inchada que pulsa, prestes a colapsar.
+      f.scale.setScalar(1 + Math.sin(t * 3.2) * 0.04);
+    }
+    // O anel de escudos da Anã Branca gira no próprio plano; o disco do Quasar, em torno dos jatos.
+    if (spin.current && kind === "ana_branca") spin.current.rotation.z += delta * 0.35;
+    if (spin.current && kind === "quasar") spin.current.rotation.y += delta * 0.5;
+  });
+
+  return (
+    <group>
+      <Base size={kind === "gigante" ? 1.1 : 1} />
+      <group ref={face}>
+        <group ref={float} position={[0, spec.y, 0]}>
+          <group ref={tilt}>
+            <group ref={spin}>
+              <primitive object={object} />
+            </group>
+          </group>
+        </group>
+      </group>
+    </group>
+  );
+}
+
+/**
+ * Eclipsados: cristais, lentes e buracos escuros com brilho magenta, o contraste dos heróis claros.
+ * Quem tem modelo pronto (`ENEMY_MODELS`) usa o modelo; a figura de código abaixo fica enquanto ele
+ * carrega ou se não carregar.
+ */
 export function EnemyFigure({ kind, phase = 1, facing = 0 }: { kind: EnemyKind; phase?: number; facing?: number }) {
+  const model = useEnemyModel(kind);
+  const spec = ENEMY_MODELS[kind];
   const ref = useRef<THREE.Group>(null);
   const spin = useRef<THREE.Group>(null);
   const pulse = useRef<THREE.Group>(null);
@@ -36,6 +106,8 @@ export function EnemyFigure({ kind, phase = 1, facing = 0 }: { kind: EnemyKind; 
   });
 
   const line = outlines ? <Outlines thickness={0.02} color={OUTLINE} /> : null;
+
+  if (model && spec) return <ModelFigure kind={kind} spec={spec} object={model} />;
 
   if (kind === "fragmento") {
     return (

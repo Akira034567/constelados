@@ -6,6 +6,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import type { EnemyKind } from "../game/data/enemies";
 import type { HeroId } from "../game/data/heroes";
 import { EnemyFigure } from "../game/render/EnemyFigure";
+import { ENEMY_MODELS, loadEnemyModel } from "../game/render/enemyModels";
 import { heroEyeY } from "../game/render/Figurine";
 import { acquireHero, type HeroInstance } from "../game/render/heroModels";
 
@@ -35,8 +36,11 @@ const [W, H] = SIZE[framing];
 function frameFor(subject: Subject): { y: number; fit: number; yaw: number } {
   if (subject.kind === "enemy") {
     if (subject.id === "eclipse") return { y: 1.05, fit: 2.15, yaw: 0 };
-    // Cauda do Cometa e feixes do Pulsar ficam escondidos de frente: de três quartos.
-    if (subject.id === "cometa" || subject.id === "pulsar") return { y: 0.5, fit: 1.12, yaw: 0.95 };
+    // Modelo pronto: no centro dele. Os feixes do Pulsar somem de frente, então ele sai de três quartos
+    // (os outros ficam sempre de frente; veja `EnemyFigure`).
+    const model = ENEMY_MODELS[subject.id as EnemyKind];
+    if (subject.id === "pulsar" && model) return { y: model.y - 0.04, fit: model.size * 0.85, yaw: 0.95 };
+    if (model) return { y: model.y - 0.07, fit: model.size * 1.22, yaw: 0 };
     return { y: 0.48, fit: 1.12, yaw: 0 };
   }
   const eyeY = heroEyeY(subject.id as HeroId);
@@ -111,8 +115,13 @@ function HeroSubject({ id, onReady }: { id: HeroId; onReady(): void }) {
 
 function EnemySubject({ kind, onReady }: { kind: EnemyKind; onReady(): void }) {
   const frames = useRef(0);
+  // Com modelo pronto, só fotografa depois que ele chegou (antes aparece a figura de código).
+  const [loaded, setLoaded] = useState(!ENEMY_MODELS[kind]);
+  useEffect(() => {
+    void loadEnemyModel(kind)?.then(() => setLoaded(true));
+  }, [kind]);
   useFrame(() => {
-    if (++frames.current === 6) onReady();
+    if (loaded && ++frames.current === 6) onReady();
   });
   return (
     <group rotation={[0, frameFor({ kind: "enemy", id: kind }).yaw, 0]}>

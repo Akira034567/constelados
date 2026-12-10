@@ -2,7 +2,7 @@
 
 > Os inimigos do jogo: os 4 da fatia vertical e os 10 novos. Referência de design. Os dados ficam em
 > `src/game/data/enemies.ts`, os ataques e a IA em `src/game/core/battle/enemyAi.ts`, a arte em
-> `src/game/render/EnemyFigure.tsx`, e os testes de cada um em `src/game/core/battle/enemies.test.ts`.
+> `src/game/render/EnemyFigure.tsx` e `enemyModels.ts`, e os testes de cada um em `src/game/core/battle/enemies.test.ts`.
 
 ## Regras que valem para todos
 
@@ -194,18 +194,33 @@ Eta Carinae está para explodir, ganhou as Gigantes Vermelhas.
 
 ## Arte
 
-Peças low-poly no estilo dos Eclipsados (escuras, com brilho que pega o bloom) sobre o aro vermelho
-de inimigo. Os retratos saem de `npm run portraits`.
+Os dez novos têm modelo 3D gerado no Meshy a partir da arte de cada um (o documento "Os 10 novos
+Eclipsados"), reduzido a uns 800 triângulos com a textura original encolhida para 1024. Ficam em
+`public/models/enemies/` e são registrados em `src/game/render/enemyModels.ts`. A figura de código em
+`EnemyFigure.tsx` continua como reserva enquanto o arquivo carrega; os 4 da fatia vertical só têm ela.
+Todos ficam sobre o aro vermelho de inimigo, e os retratos saem de `npm run portraits`.
 
-| Inimigo | Peça |
-|---|---|
-| Cometa | núcleo de gelo escuro com a cauda ciano e violeta para trás |
-| Meteoro | rocha com veios em brasa e um rastro de fogo para cima e para trás |
-| Labareda | chama em camadas que tremula, com um miolo escuro |
-| Pulsar | núcleo aceso, dois feixes no eixo da mira e um anel girando |
-| Asteroide | rocha irregular com crateras, que não flutua |
-| Anã Branca | estrela pálida com seis escudos em órbita |
-| Magnetar | núcleo escuro entre duas alças azuis do campo magnético |
-| Gigante Vermelha | esfera vermelha que pulsa, com manchas e protuberâncias |
-| Espectro | vulto afinando para baixo, olhos ciano e um halo com as cores do espectro |
-| Quasar | núcleo negro num disco de acreção, com os dois jatos |
+Para trocar ou acrescentar um modelo:
+
+1. gerar no Meshy (Imagem para 3D, com textura) e baixar o GLB;
+2. `node scripts/reduce-enemy.mjs <modelo.glb> <tipo>`, com `--corte <fração>` se o Meshy grudou um
+   pedestal no corpo (o aro chato no chão sai sozinho);
+3. registrar o tipo em `ENEMY_MODELS`, com o tamanho e a altura do centro;
+4. `npm run portraits -- <tipo>`.
+
+Os modelos vieram de arte 2D e são quase chatos: no tabuleiro ficam sempre de frente para a câmera e
+inclinados para trás, em vez de girar com a mira. A exceção é o Pulsar, que é redondo e tem os feixes
+no eixo da mira. O Cometa espelha quando mira para a direita, para a cabeça ir na frente.
+
+| Inimigo | Modelo | Triângulos | Movimento |
+|---|---|---|---|
+| Cometa | cristal violeta com a cauda ciano, uma placa sem espessura | 691 | flutua |
+| Meteoro | rocha vermelha com veios de lava e lascas soltas | 800 | flutua |
+| Labareda | chama magenta em espiral | 798 | flutua e tremula |
+| Pulsar | núcleo com anel e dois feixes de cristal | 798 | flutua e gira com a mira |
+| Asteroide | rocha violeta com crateras | 800 | parado no chão |
+| Anã Branca | estrela pálida dentro de um anel com seis escudos | 800 | flutua, o anel gira |
+| Magnetar | esfera entre duas alças de cristal azul | 798 | flutua |
+| Gigante Vermelha | esfera vermelha com labaredas em volta | 788 | flutua e pulsa |
+| Espectro | vulto de fitas violeta, sem o pedestal da arte | 800 | flutua |
+| Quasar | vórtice com disco de acreção e dois jatos | 792 | flutua, o disco gira |
