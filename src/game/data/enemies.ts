@@ -56,8 +56,12 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   },
 };
 
-/** Status do inimigo no nível `level`: mesma regra de crescimento dos heróis. */
-export function enemyStats(kind: EnemyKind, level: number): { hp: number; atk: number } {
+/**
+ * Status do inimigo no nível `level`: mesma regra de crescimento dos heróis. `boost` é o reforço dos
+ * capítulos mais altos da Carta Celeste (HP multiplicado, ataque somado).
+ */
+export function enemyStats(kind: EnemyKind, level: number, boost?: { hp: number; atk: number }): { hp: number; atk: number } {
   const def = ENEMIES[kind];
-  return { hp: levelHp(def.hp, level), atk: def.atk + levelAtk(level) };
+  const hp = levelHp(def.hp, level);
+  return { hp: boost ? Math.round(hp * boost.hp) : hp, atk: def.atk + levelAtk(level) + (boost?.atk ?? 0) };
 }

@@ -1,24 +1,35 @@
 import { create } from "zustand";
 import type { BattleState } from "../game/core/battle";
-import { performPulls, setSquad as applySquad, claimSparkHero, type Grant, type RevealedPull } from "../game/core/collection";
+import { finishStage, startStage as beginStage } from "../game/core/campaign";
+import {
+  performPulls,
+  setSquad as applySquad,
+  claimSparkHero,
+  type Grant,
+  type RevealedPull,
+} from "../game/core/collection";
 import { finishNebula, startNebula as beginNebula } from "../game/core/nebula";
-import { ascend, grantXp, type XpGain } from "../game/core/progression";
-import { createRun, enterBattle, finishBattle as resolveBattle, syncParty, visitSanctuary, type RunHero } from "../game/core/run";
+import {
+  ascend,
+  feedElixirs,
+  type ElixirUse,
+  type XpGain,
+} from "../game/core/progression";
 import {
   createDefaultSave,
   importCode,
   loadSave,
   SAVE_KEY,
-  squadMembers,
   writeSave,
   type SaveData,
   type SaveStorage,
   type Settings,
   type Squad,
+  type TutorialFlags,
 } from "../game/core/save";
 import { CURRENT_BANNER } from "../game/data/banners";
+import { STAGES } from "../game/data/campaign";
 import type { HeroId } from "../game/data/heroes";
-import { SKIES } from "../game/data/skies";
 
 function browserStorage(): SaveStorage | null {
   try {
@@ -45,7 +56,11 @@ function boot(): SaveData {
     params.delete("reset");
     params.delete("seed");
     const query = params.toString();
-    history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
+    history.replaceState(
+      null,
+      "",
+      `${location.pathname}${query ? `?${query}` : ""}${location.hash}`,
+    );
   }
   writeSave(storage, save);
   return save;
@@ -70,7 +85,8 @@ export const useMeta = create<MetaStore>((set, get) => ({
   },
 }));
 
-const update = (mutate: (draft: SaveData) => void) => useMeta.getState().update(mutate);
+const update = (mutate: (draft: SaveData) => void) =>
+  useMeta.getState().update(mutate);
 
 // ------------------------------------------------------------------ ações
 
@@ -90,28 +106,9 @@ export function claimSpark(heroId: HeroId): Grant {
   return grant!;
 }
 
-/** A formação com o que cada herói tem na coleção: base de toda luta. */
-function formation(save: SaveData): RunHero[] {
-  return squadMembers(save.squad).flatMap(({ heroId, slot }) => {
-    const owned = save.roster[heroId];
-    return owned ? [{ heroId, slot, awakening: owned.awakening, level: owned.level, ascension: owned.ascension }] : [];
-  });
-}
-
-/** Leva para a expedição em andamento os níveis, Ascensões e vagas atuais. */
-function refreshRun(save: SaveData): void {
-  if (save.run && save.run.status === "active") save.run = syncParty(save.run, formation(save));
-}
-
-/**
- * Troca a formação. Durante a expedição os membros ficam travados (a tela só deixa trocar as
- * posições) e a nova ordem vale a partir da próxima luta.
- */
+/** Troca a formação. Vale a partir da próxima luta. */
 export function setSquad(squad: Squad): void {
-  update((save) => {
-    applySquad(save, squad);
-    refreshRun(save);
-  });
+  update((save) => applySquad(save, squad));
 }
 
 /** Ascensão Estelar de um herói. */
@@ -119,108 +116,150 @@ export function ascendHero(heroId: HeroId): number {
   let level = 0;
   update((save) => {
     level = ascend(save, heroId);
-    refreshRun(save);
   });
   return level;
+}
+
+/** Gasta Elixires para levar o herói ao nível `target`. */
+export function levelUpHero(heroId: HeroId, target: number): ElixirUse {
+  let use: ElixirUse | null = null;
+  update((save) => {
+    use = feedElixirs(save, heroId, target);
+  });
+  return use!;
 }
 
 export function updateSettings(patch: Partial<Settings>): void {
   update((save) => Object.assign(save.settings, patch));
 }
 
-/** Céus que o jogador já pode escolher: o I e um além do maior vencido. */
-export const unlockedSkies = (save: SaveData) => Math.min(SKIES.length, save.progress.skyCleared + 1);
+// ------------------------------------------------------------------ tutorial e dicas
 
-export function startRun(sky = 1): void {
+export function completeTutorial(step: keyof TutorialFlags): void {
+  if (useMeta.getState().save.tutorial[step]) return;
   update((save) => {
-    const tier = Math.min(Math.max(1, sky), unlockedSkies(save));
-    save.run = createRun(formation(save), `${save.seed}:r${save.runCount}`, tier);
-    save.runCount++;
+    save.tutorial[step] = true;
   });
 }
 
-/** Entra num nó: Santuário resolve na hora; luta monta a batalha. Devolve o tipo do nó. */
-export function enterNode(nodeId: string): "battle" | "sanctuary" {
-  let kind: "battle" | "sanctuary" = "battle";
+/** Pula o tutorial inteiro (a abertura oferece). */
+export function skipTutorial(): void {
   update((save) => {
-    if (!save.run) throw new Error("sem expedição");
-    if (save.nebula) throw new Error("há uma luta de nebulosa em andamento");
-    refreshRun(save);
-    const node = save.run!.nodes.find((n) => n.id === nodeId);
-    if (node?.kind === "sanctuary") {
-      kind = "sanctuary";
-      save.run = visitSanctuary(save.run!, nodeId);
-    } else {
-      save.run = enterBattle(save.run!, nodeId);
-    }
+    save.tutorial = { intro: true, battle: true, level: true };
   });
-  return kind;
+}
+
+/** Ajustes → "Rever o tutorial": tudo volta como numa conta nova. */
+export function replayTutorial(): void {
+  update((save) => {
+    save.tutorial = { intro: false, battle: false, level: false };
+    save.flags.tips = [];
+  });
+}
+
+export function dismissTip(id: string): void {
+  if (useMeta.getState().save.flags.tips.includes(id)) return;
+  update((save) => {
+    save.flags.tips = [...save.flags.tips, id];
+  });
+}
+
+// ------------------------------------------------------------------ lutas
+
+/** Entra num estágio da Carta Celeste e devolve a luta para a tela carregar. */
+export function startStage(index: number): BattleState {
+  let battle: BattleState | null = null;
+  update((save) => {
+    battle = beginStage(save, index);
+  });
+  return battle!;
 }
 
 /** Guarda a luta em andamento: fechar o app no meio do combate não perde nada. */
 export function persistBattle(battle: BattleState): void {
   update((save) => {
     if (save.nebula) save.nebula.battle = battle;
-    else if (save.run?.battle) save.run.battle = battle;
+    else if (save.stage) save.stage.battle = battle;
   });
 }
 
-/** O que a tela de resultado mostra, venha a luta da Expedição ou de uma Nebulosa. */
+/** O que a tela de resultado mostra, venha a luta da Carta Celeste ou de uma Nebulosa. */
 export interface BattleReport {
-  mode: "run" | "nebula";
+  mode: "stage" | "nebula";
+  /** A Nebulosa jogada (para "Lutar de novo"). */
+  nebulaId: string | null;
   won: boolean;
+  /** Estrelas desta luta (só nos estágios; 0 na derrota). */
+  stars: number;
+  /** Estrelas acesas pela primeira vez nesta luta. */
+  newStars: number[];
   goalMet: boolean;
   fragments: number;
   dust: number;
+  elixirs: number;
   xp: XpGain[];
   bossCleared: boolean;
-  /** O que esta vitória abriu pela primeira vez ("Céu II · Lua Nova", uma Nebulosa). */
+  /** O que esta vitória abriu pela primeira vez ("Estágio 1-2 · Canopus", uma Nebulosa). */
   unlocked: string | null;
+  /** Estágio jogado e o próximo que dá para jogar (para o botão "Próximo"). */
+  stageIndex: number | null;
+  nextStage: number | null;
 }
 
-/** A luta que está carregada é de Nebulosa (senão é da Expedição). */
-export const battleMode = (save: SaveData): "run" | "nebula" => (save.nebula ? "nebula" : "run");
+/** A luta que está carregada é de Nebulosa (senão é de estágio). */
+export const battleMode = (save: SaveData): "stage" | "nebula" =>
+  save.nebula ? "nebula" : "stage";
+
+/** A luta em andamento, de onde vier. */
+export const ongoingBattle = (save: SaveData): BattleState | null =>
+  save.nebula?.battle ?? save.stage?.battle ?? null;
 
 export function finishBattle(battle: BattleState): BattleReport {
   let report: BattleReport | null = null;
   update((save) => {
     if (save.nebula) {
+      const nebulaId = save.nebula.nebulaId;
       const result = finishNebula(save, battle);
       if (result.won) save.stats.battlesWon++;
-      refreshRun(save);
       report = {
         mode: "nebula",
+        nebulaId,
         won: result.won,
+        stars: 0,
+        newStars: [],
         goalMet: result.goalMet,
         fragments: 0,
         dust: result.dust,
+        elixirs: result.elixirs,
         xp: result.xp,
         bossCleared: false,
         unlocked: result.unlocked?.name ?? null,
+        stageIndex: null,
+        nextStage: null,
       };
       return;
     }
-    if (!save.run) throw new Error("sem expedição");
-    const sky = save.run.sky;
-    const firstClear = sky > save.progress.skyCleared;
-    const result = resolveBattle(save.run, battle, firstClear);
-    save.run = result.run;
-    save.fragments += result.reward;
-    const xp = grantXp(save, result.fighters, result.xp);
-    refreshRun(save);
-    let unlocked: string | null = null;
-    if (result.won) save.stats.battlesWon++;
-    if (result.bossCleared) {
-      save.stats.bossCleared = true;
-      if (firstClear) {
-        save.progress.skyCleared = sky;
-        const next = SKIES[sky];
-        if (next) unlocked = `Céu ${next.numeral} · ${next.name}`;
-      }
-    }
-    if (result.run.status === "won") save.stats.runsWon++;
-    if (result.run.status === "lost") save.stats.runsLost++;
-    report = { mode: "run", won: result.won, goalMet: result.goalMet, fragments: result.reward, dust: 0, xp, bossCleared: result.bossCleared, unlocked };
+    const result = finishStage(save, battle);
+    const next = result.stage.index + 1;
+    report = {
+      mode: "stage",
+      nebulaId: null,
+      won: result.won,
+      stars: result.stars,
+      newStars: result.newStars,
+      goalMet: result.won && battle.turn <= battle.turnGoal,
+      fragments: result.fragments,
+      dust: 0,
+      elixirs: result.elixirs,
+      xp: result.xp,
+      bossCleared: result.won && result.stage.boss,
+      unlocked: result.unlocked
+        ? `Estágio ${result.unlocked.code} · ${result.unlocked.name}`
+        : null,
+      stageIndex: result.stage.index,
+      nextStage:
+        next < STAGES.length && next <= save.campaign.cleared ? next : null,
+    };
   });
   return report!;
 }
@@ -234,23 +273,11 @@ export function startNebula(nebulaId: string): BattleState {
   return battle!;
 }
 
-/** Desiste da luta da Nebulosa em andamento (não custa nada, também não rende nada). */
-export function abandonNebula(): void {
+/** Desiste da luta em andamento (não custa nada, também não rende nada). */
+export function abandonBattle(): void {
   update((save) => {
     save.nebula = null;
-  });
-}
-
-export function abandonRun(): void {
-  update((save) => {
-    if (save.run && save.run.status === "active") save.stats.runsLost++;
-    save.run = null;
-  });
-}
-
-export function closeRun(): void {
-  update((save) => {
-    save.run = null;
+    save.stage = null;
   });
 }
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CURRENT_BANNER } from "../data/banners";
 import { claimSparkHero, grantHero, performPulls, setSquad } from "./collection";
 import { SPARK_COST } from "./gacha";
-import { createRun } from "./run";
+import { startStage } from "./campaign";
 import { createDefaultSave, exportCode, importCode, loadSave, sanitizeSave, SAVE_KEY, STARTER_FRAGMENTS, writeSave, type SaveStorage } from "./save";
 
 function memoryStorage(initial: Record<string, string> = {}): SaveStorage & { data: Record<string, string> } {
@@ -57,17 +57,44 @@ describe("save", () => {
     expect(save.squad).toEqual([null, "lince", null, null]);
   });
 
-  it("save de antes dos níveis: herói no Nv 1, formação corrida vira vagas e o Eclipse vencido vale o Céu I", () => {
+  it("save de antes dos níveis: herói no Nv 1 e formação corrida vira vagas", () => {
     const save = sanitizeSave({
       seed: "velho",
       roster: { lince: { awakening: 2, copies: 3 }, flecha: { awakening: 0, copies: 1 } },
       squad: ["flecha", "lince"],
-      stats: { bossCleared: true },
     });
     expect(save.roster.lince).toMatchObject({ awakening: 2, level: 1, xp: 0, ascension: 0 });
     expect(save.squad).toEqual(["flecha", "lince", null, null]);
-    expect(save.progress).toEqual({ skyCleared: 1, nebulaCleared: 0 });
     expect(save.nebula).toBeNull();
+    expect(save.stage).toBeNull();
+  });
+
+  it("v1 → v2: cada Céu vencido vale um capítulo, a expedição se perde e chegam os Elixires", () => {
+    const storage = memoryStorage({
+      [SAVE_KEY]: JSON.stringify({
+        saveVersion: 1,
+        seed: "v1",
+        roster: { lince: { awakening: 0, copies: 1, level: 12, xp: 0, ascension: 1 } },
+        squad: ["lince"],
+        run: { nodes: [], party: [] },
+        runCount: 4,
+        progress: { skyCleared: 2, nebulaCleared: 3 },
+        stats: { bossCleared: true, runsWon: 2 },
+      }),
+    });
+    const { save } = loadSave(storage);
+    expect(save.saveVersion).toBe(2);
+    expect(save.campaign.cleared).toBe(20);
+    expect(save.campaign.stars).toHaveLength(20);
+    expect(save.progress).toEqual({ nebulaCleared: 3 });
+    expect(save.elixirs).toBeGreaterThan(0);
+    expect(save.tutorial).toEqual({ intro: false, battle: false, level: false });
+    expect("run" in save).toBe(false);
+  });
+
+  it("v1 que só venceu o Eclipse uma vez (antes dos Céus) ganha o capítulo I", () => {
+    const { save } = loadSave(memoryStorage({ [SAVE_KEY]: JSON.stringify({ seed: "v0", roster: { lince: {} }, stats: { bossCleared: true } }) }));
+    expect(save.campaign.cleared).toBe(10);
   });
 
   it("nível acima do teto da Ascensão desce ao teto, e no teto não sobra experiência", () => {
@@ -76,14 +103,12 @@ describe("save", () => {
     expect(save.roster.corvo!.xp).toBeLessThan(90);
   });
 
-  it("expedição antiga sem o nível de Despertar herda o da coleção", () => {
-    const save = createDefaultSave("antiga");
-    save.roster.lince!.awakening = 4;
-    save.run = createRun([{ heroId: "lince", awakening: 4 }, { heroId: "flecha", awakening: 0 }], "antiga:r0");
-    const doc = JSON.parse(JSON.stringify(save)) as { run: { party: Record<string, unknown>[] } };
-    for (const member of doc.run.party) delete member.awakening;
-    const clean = sanitizeSave(doc);
-    expect(clean.run!.party.map((m) => m.awakening)).toEqual([4, 0]);
+  it("a luta de estágio em andamento sobrevive ao recarregar; estágio inexistente ou fechado some", () => {
+    const save = createDefaultSave("luta");
+    startStage(save, 0);
+    const back = sanitizeSave(JSON.parse(JSON.stringify(save)));
+    expect(back.stage?.stageIndex).toBe(0);
+    expect(sanitizeSave({ ...JSON.parse(JSON.stringify(save)), stage: { stageIndex: 7, battle: save.stage!.battle } }).stage).toBeNull();
   });
 
   it("o código de exportação devolve a mesma conta (com acentos)", () => {

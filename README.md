@@ -15,7 +15,7 @@ O design completo está em [docs/GDD.md](docs/GDD.md).
 ```bash
 npm install
 npm run dev          # http://localhost:5173 (e na rede local, para abrir no celular)
-npm test             # regras do jogo: gacha, batalha, expedição, nível, Nebulosas, save
+npm test             # regras do jogo: gacha, batalha, Carta Celeste, nível, Elixires, Nebulosas, save
 npm run typecheck
 npm run build
 npx playwright install chromium
@@ -33,18 +33,18 @@ próprio modelo 3D. Mudou um herói, uma roupa ou um inimigo? Rode `npm run port
 
 - `?seed=abc` cria uma conta nova com semente fixa, para testes reproduzíveis.
 - `?screen=observatory` abre direto numa tela.
-- `?reset=1` apaga o save local.
+- `?reset=1` apaga o save local (a conta nova abre com o tutorial; "Pular tutorial" vai direto ao jogo).
 
 ## Arquitetura
 
 ```
 src/
   app/        casca: roteador de telas, barra inferior, tema
-  ui/         componentes de interface, vibração, sons (ZzFX)
-  screens/    Início, Observatório, Coleção, Herói, Esquadrão, Expedição, Nebulosas, Batalha
+  ui/         componentes de interface, vibração, sons (sintetizados com Web Audio)
+  screens/    Abertura, Início, Observatório, Coleção, Herói, Esquadrão, Expedição (Carta Celeste e Nebulosas), Batalha
   game/
-    core/     regras em TypeScript puro (sem React e sem three): rng, gacha, batalha, run, progressão, nebulosas, save
-    data/     heróis, inimigos, banners, encontros, constelações, progressão, Céus, Nebulosas
+    core/     regras em TypeScript puro (sem React e sem three): rng, gacha, batalha, campanha, progressão, nebulosas, save
+    data/     heróis, inimigos, banners, encontros, constelações, progressão, Carta Celeste, Nebulosas
     render/   cenas 3D (React Three Fiber): tabuleiro, miniaturas, revelação
     store/    estado (Zustand) ligando o core à interface
 ```

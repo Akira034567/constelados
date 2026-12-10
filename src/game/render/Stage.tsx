@@ -5,10 +5,11 @@ import { Suspense, useEffect, useState } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { useNav } from "../../app/nav";
+import { useMeta } from "../../store/meta";
 import { BoardScene } from "./BoardScene";
-import { useQuality } from "./quality";
+import { useQuality, useReducedMotion } from "./quality";
 import { HeroScene, HomeScene, SkyScene } from "./scenes";
-import { Nebula, Starfield } from "./Starfield";
+import { Nebula, ShootingStars, Starfield } from "./Starfield";
 import { SummonScene } from "./SummonScene";
 
 function SceneSwitch() {
@@ -56,6 +57,8 @@ function HeroEnvironment() {
  */
 export default function Stage() {
   const quality = useQuality();
+  const level = useMeta((s) => s.save.settings.quality);
+  const reduced = useReducedMotion();
   const [dprCap, setDprCap] = useState(quality.dpr[1]);
   return (
     <Canvas
@@ -72,8 +75,9 @@ export default function Stage() {
       <ambientLight intensity={0.9} color="#c8d0ff" />
       <hemisphereLight args={["#bcd0ff", "#2a1d4a", 0.6]} />
       <directionalLight position={[3, 6, 5]} intensity={2.2} color="#fff4e0" />
-      <Nebula />
-      <Starfield key={quality.stars} count={quality.stars} />
+      <Nebula quality={level} />
+      <Starfield key={`${quality.stars}:${reduced}`} count={quality.stars} reduced={reduced} />
+      {!reduced && <ShootingStars />}
       <Suspense fallback={null}>
         <SceneSwitch />
       </Suspense>

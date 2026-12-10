@@ -3,8 +3,8 @@ import { enemyStats, type EnemyKind } from "../data/enemies";
 import { NEBULAE } from "../data/nebulae";
 import { battleXp } from "../data/progression";
 import { DEPLOY } from "./battle";
-import { finishNebula, nebulaDust, nebulaUnlocked, startNebula } from "./nebula";
-import { createRun, enterBattle } from "./run";
+import { finishNebula, nebulaDust, nebulaElixirs, nebulaUnlocked, startNebula } from "./nebula";
+import { startStage } from "./campaign";
 import { createDefaultSave } from "./save";
 
 const [lagoa, caranguejo] = NEBULAE;
@@ -43,6 +43,8 @@ describe("Nebulosas", () => {
     expect(outcome.dust).toBe(nebulaDust(lagoa!, true));
     expect(outcome.dust).toBe(9);
     expect(save.dust).toBe(9);
+    expect(outcome.elixirs).toBe(nebulaElixirs(lagoa!, true));
+    expect(save.elixirs).toBe(createDefaultSave("x").elixirs + outcome.elixirs);
     expect(outcome.xp.map((g) => g.heroId)).toEqual(["lince", "flecha", "corvo"]);
     expect(outcome.xp[0]!.amount).toBe(battleXp(1));
     expect(outcome.unlocked?.id).toBe("caranguejo");
@@ -68,9 +70,9 @@ describe("Nebulosas", () => {
     expect(save.nebula).toBeNull();
   });
 
-  it("não começa com uma luta da expedição em andamento", () => {
+  it("não começa com uma luta da Carta Celeste em andamento", () => {
     const save = createDefaultSave("ocupado");
-    save.run = enterBattle(createRun([{ heroId: "lince", awakening: 0 }], "ocupado:r0"), "n0");
+    startStage(save, 0);
     expect(() => startNebula(save, lagoa!.id)).toThrow();
   });
 

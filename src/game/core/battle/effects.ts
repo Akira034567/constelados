@@ -172,7 +172,7 @@ export function applyPoison(ctx: Ctx, unit: Unit, turns: number): void {
 
 export function makeEnemy(s: BattleState, kind: EnemyKind, at: Pos, level = 1): Unit {
   const def = ENEMIES[kind];
-  const stats = enemyStats(kind, level);
+  const stats = enemyStats(kind, level, s.enemyBoost);
   return {
     id: `e${s.nextId++}`,
     side: "enemy",

@@ -18,6 +18,8 @@ interface Props {
   ascension?: number;
   /** Vaga da formação (0–3): troca o ícone da classe pelo número da vaga. */
   slot?: number;
+  /** Sem o som de toque (quem usa toca o próprio). */
+  silent?: boolean;
 }
 
 /** Os seis Despertares como pontinhos: acesos em ouro. */
@@ -31,7 +33,7 @@ function AwakeningPips({ lit }: { lit: number }) {
   );
 }
 
-export function HeroCard({ heroId, owned, awakening = 0, onClick, compact = false, selected = false, badge, level, ascension = 0, slot }: Props) {
+export function HeroCard({ heroId, owned, awakening = 0, onClick, compact = false, selected = false, badge, level, ascension = 0, slot, silent = false }: Props) {
   const def = HEROES[heroId];
   const Icon = CLASS_ICON[def.cls];
   const holo = def.rarity === 6 && owned;
@@ -42,8 +44,10 @@ export function HeroCard({ heroId, owned, awakening = 0, onClick, compact = fals
       whileTap={{ scale: 0.95 }}
       transition={{ type: "spring", stiffness: 600, damping: 32 }}
       onClick={() => {
-        haptic("tap");
-        sfx("select");
+        if (!silent) {
+          haptic("tap");
+          sfx("select");
+        }
         onClick?.();
       }}
       className={`interactive relative block w-full rounded-[18px] p-[1.5px] text-left ${holo ? "holo" : ""} ${

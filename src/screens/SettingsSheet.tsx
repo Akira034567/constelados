@@ -1,13 +1,29 @@
-import { Copy, Trash2, Upload } from "lucide-react";
+import { Copy, GraduationCap, Trash2, Upload } from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
 import { exportCode, type Quality } from "../game/core/save";
-import { importSave, resetSave, updateSettings, useMeta } from "../store/meta";
+import {
+  importSave,
+  replayTutorial,
+  resetSave,
+  updateSettings,
+  useMeta,
+} from "../store/meta";
 import { Button } from "../ui/Button";
 import { haptic } from "../ui/feedback";
 import { Sheet } from "../ui/Sheet";
 
-function Toggle({ label, hint, value, onChange }: { label: string; hint?: string; value: boolean; onChange(value: boolean): void }) {
+function Toggle({
+  label,
+  hint,
+  value,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  value: boolean;
+  onChange(value: boolean): void;
+}) {
   return (
     <button
       type="button"
@@ -22,8 +38,12 @@ function Toggle({ label, hint, value, onChange }: { label: string; hint?: string
         <span className="block text-[14px] font-semibold">{label}</span>
         {hint && <span className="block text-[12px] text-dim">{hint}</span>}
       </span>
-      <span className={`relative h-[26px] w-[46px] shrink-0 rounded-full transition-colors ${value ? "btn-gold" : "bg-ink-600"}`}>
-        <span className={`absolute top-[3px] size-5 rounded-full bg-white shadow-md transition-[left] ${value ? "left-[23px]" : "left-[3px]"}`} />
+      <span
+        className={`relative h-[26px] w-[46px] shrink-0 rounded-full transition-colors ${value ? "btn-gold" : "bg-ink-600"}`}
+      >
+        <span
+          className={`absolute top-[3px] size-5 rounded-full bg-white shadow-md transition-[left] ${value ? "left-[23px]" : "left-[3px]"}`}
+        />
       </span>
     </button>
   );
@@ -35,7 +55,13 @@ const QUALITIES: { value: Quality; label: string }[] = [
   { value: "high", label: "Alta" },
 ];
 
-export function SettingsSheet({ open, onClose }: { open: boolean; onClose(): void }) {
+export function SettingsSheet({
+  open,
+  onClose,
+}: {
+  open: boolean;
+  onClose(): void;
+}) {
   const save = useMeta((s) => s.save);
   const { settings } = save;
   const [code, setCode] = useState("");
@@ -61,22 +87,58 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose(): voi
                     updateSettings({ quality: q.value });
                   }}
                 >
-                  {on && <motion.span layoutId="quality-pill" className="btn-gold absolute inset-0 rounded-full" transition={{ type: "spring", stiffness: 520, damping: 38 }} />}
+                  {on && (
+                    <motion.span
+                      layoutId="quality-pill"
+                      className="btn-gold absolute inset-0 rounded-full"
+                      transition={{
+                        type: "spring",
+                        stiffness: 520,
+                        damping: 38,
+                      }}
+                    />
+                  )}
                   <span className="relative">{q.label}</span>
                 </button>
               );
             })}
           </div>
-          <p className="mt-1.5 px-1 text-[12px] text-dim">Alta liga o brilho (bloom). Baixa reduz a resolução para poupar bateria.</p>
+          <p className="mt-1.5 px-1 text-[12px] text-dim">
+            Alta liga o brilho (bloom). Baixa reduz a resolução para poupar
+            bateria.
+          </p>
         </section>
 
         <section>
           <h3 className="label mb-2">Jogo</h3>
           <div className="well divide-y divide-star/[0.06] rounded-[18px]">
-            <Toggle label="Som" value={settings.sound} onChange={(sound) => updateSettings({ sound })} />
-            <Toggle label="Vibração" hint="Android. O iOS não deixa vibrar pelo navegador." value={settings.haptics} onChange={(haptics) => updateSettings({ haptics })} />
-            <Toggle label="Reduzir movimento" hint="Sem tremor de câmera, revelação curta." value={settings.reducedMotion} onChange={(reducedMotion) => updateSettings({ reducedMotion })} />
+            <Toggle
+              label="Som"
+              value={settings.sound}
+              onChange={(sound) => updateSettings({ sound })}
+            />
+            <Toggle
+              label="Vibração"
+              hint="Android. O iOS não deixa vibrar pelo navegador."
+              value={settings.haptics}
+              onChange={(haptics) => updateSettings({ haptics })}
+            />
+            <Toggle
+              label="Reduzir movimento"
+              hint="Sem tremor de câmera, revelação curta."
+              value={settings.reducedMotion}
+              onChange={(reducedMotion) => updateSettings({ reducedMotion })}
+            />
           </div>
+          <Button
+            className="mt-2 w-full text-[13px]"
+            onClick={() => {
+              replayTutorial();
+              onClose();
+            }}
+          >
+            <GraduationCap size={16} /> Rever o tutorial
+          </Button>
         </section>
 
         <section className="space-y-2">
@@ -87,7 +149,9 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose(): voi
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(exportCode(save));
-                  setMessage("Código copiado. Cole em outro aparelho para levar sua conta.");
+                  setMessage(
+                    "Código copiado. Cole em outro aparelho para levar sua conta.",
+                  );
                 } catch {
                   setCode(exportCode(save));
                   setMessage("Copie o código abaixo.");
@@ -119,7 +183,9 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose(): voi
             onChange={(e) => setCode(e.target.value)}
             style={{ userSelect: "text" }}
           />
-          {message && <p className="px-1 text-[13px] text-gold-soft">{message}</p>}
+          {message && (
+            <p className="px-1 text-[13px] text-gold-soft">{message}</p>
+          )}
           <Button
             variant={confirmReset ? "danger" : "ghost"}
             className="w-full text-[13px]"
@@ -131,17 +197,25 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose(): voi
               setMessage("Conta apagada. Um céu novo começa.");
             }}
           >
-            <Trash2 size={16} /> {confirmReset ? "Toque de novo para apagar tudo" : "Apagar conta"}
+            <Trash2 size={16} />{" "}
+            {confirmReset ? "Toque de novo para apagar tudo" : "Apagar conta"}
           </Button>
         </section>
 
         <section className="space-y-1 text-[12px] text-dim">
           <h3 className="label mb-1.5">Créditos</h3>
-          <p>Estrelas e traçados das constelações: d3-celestial, de Olaf Frohn (licença BSD-3).</p>
-          <p>Corpos e animações dos heróis 3D: Quaternius (CC0, domínio público).</p>
+          <p>
+            Estrelas e traçados das constelações: d3-celestial, de Olaf Frohn
+            (licença BSD-3).
+          </p>
+          <p>
+            Corpos e animações dos heróis 3D: Quaternius (CC0, domínio público).
+          </p>
         </section>
         <div className="rule" />
-        <p className="display text-center text-[13px] tracking-[0.2em] text-faint">CONSTELADOS · v0.1 · semente {save.seed}</p>
+        <p className="display text-center text-[13px] tracking-[0.2em] text-faint">
+          CONSTELADOS · v0.1 · semente {save.seed}
+        </p>
       </div>
     </Sheet>
   );

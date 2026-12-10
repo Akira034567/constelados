@@ -5,6 +5,7 @@ import { Collection } from "../screens/Collection";
 import { Expedition } from "../screens/Expedition";
 import { HeroDetail } from "../screens/HeroDetail";
 import { Home } from "../screens/Home";
+import { Intro } from "../screens/Intro";
 import { Nebulae } from "../screens/Nebulae";
 import { Observatory } from "../screens/Observatory";
 import { Squad } from "../screens/Squad";
@@ -32,8 +33,11 @@ const SCREENS: Record<Screen, () => React.ReactNode> = {
 export function Shell() {
   const screen = useNav((s) => s.screen);
   const heroId = useNav((s) => s.heroId);
-  const summoning = useSummon((s) => s.phase !== "idle" && s.phase !== "summary");
+  const summoning = useSummon(
+    (s) => s.phase !== "idle" && s.phase !== "summary",
+  );
   const reduced = useMeta((s) => s.save.settings.reducedMotion);
+  const intro = useMeta((s) => !s.save.tutorial.intro);
   const Current = SCREENS[screen];
   const showNav = screen !== "battle" && screen !== "hero" && !summoning;
 
@@ -53,7 +57,8 @@ export function Shell() {
 
   useEffect(() => {
     const target = new URLSearchParams(location.search).get("screen");
-    if (target && target in SCREENS && target !== "hero" && target !== "battle") useNav.getState().go(target as Screen);
+    if (target && target in SCREENS && target !== "hero" && target !== "battle")
+      useNav.getState().go(target as Screen);
   }, []);
 
   return (
@@ -62,6 +67,7 @@ export function Shell() {
       <Suspense fallback={null}>
         <Stage />
       </Suspense>
+      <div className="vignette" />
       <div className="ui-layer flex flex-col">
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.div
@@ -75,7 +81,12 @@ export function Shell() {
             <Current />
           </motion.div>
         </AnimatePresence>
-        <AnimatePresence initial={false}>{showNav && <BottomNav />}</AnimatePresence>
+        <AnimatePresence initial={false}>
+          {showNav && <BottomNav />}
+        </AnimatePresence>
+        <AnimatePresence>
+          {intro && screen !== "battle" && !summoning && <Intro key="intro" />}
+        </AnimatePresence>
       </div>
     </div>
   );

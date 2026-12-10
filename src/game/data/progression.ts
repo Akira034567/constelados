@@ -18,8 +18,16 @@ export const levelCap = (ascension: number) => Math.min(MAX_LEVEL, 10 * (Math.ma
 /** Experiência para ir do nível `level` ao seguinte. */
 export const xpToNext = (level: number) => 20 + 10 * level;
 
-/** Experiência por vitória, para cada herói que entrou na luta (caídos inclusive). O chefe vale 3×. */
-export const battleXp = (enemyLevel: number, boss = false) => (30 + 5 * Math.max(1, enemyLevel)) * (boss ? 3 : 1);
+/**
+ * Experiência por vitória, para cada herói que entrou na luta (caídos inclusive). O chefe vale 3×.
+ * É pouca de propósito: quem sobe o nível de verdade são os Elixires, gastos pelo jogador.
+ */
+export const battleXp = (enemyLevel: number, boss = false) => (4 + Math.max(1, enemyLevel)) * (boss ? 3 : 1);
+
+/** Experiência de um Elixir Estelar. */
+export const ELIXIR_XP = 50;
+/** Elixires de uma conta nova: o bastante para aprender a evoluir os três iniciais. */
+export const STARTER_ELIXIRS = 30;
 
 export interface AscensionDef {
   level: 1 | 2 | 3;

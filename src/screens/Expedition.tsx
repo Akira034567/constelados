@@ -1,478 +1,779 @@
-import { ChevronRight, Cloud, Flag, Heart, Hourglass, Lock, Moon, Swords, Users } from "lucide-react";
-import { motion } from "motion/react";
-import { useId, useState } from "react";
+import {
+  Cloud,
+  Crown,
+  Hourglass,
+  Lock,
+  Map as MapIcon,
+  Shield,
+  Star,
+  Swords,
+  Users,
+} from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useNav } from "../app/nav";
-import { nextNodes, REWARDS, type RunNode, type RunState } from "../game/core/run";
+import { stageUnlocked } from "../game/core/campaign";
 import { squadMembers } from "../game/core/save";
+import {
+  CHAPTERS,
+  replayReward,
+  STAGES,
+  stagesOf,
+  STAR_RULES,
+  starBonus,
+  type ChapterDef,
+  type StageDef,
+} from "../game/data/campaign";
 import { ENCOUNTERS } from "../game/data/encounters";
 import { ENEMIES, enemyStats, type EnemyKind } from "../game/data/enemies";
-import { HEROES } from "../game/data/heroes";
-import { battleXp } from "../game/data/progression";
-import { SKIES, skyByTier } from "../game/data/skies";
 import { loadBattle } from "../store/battle";
-import { abandonRun, closeRun, enterNode, startRun, unlockedSkies, useMeta } from "../store/meta";
-import { Bar, Fragments, LevelPill } from "../ui/bits";
+import { startStage, useMeta } from "../store/meta";
+import { Elixirs, Fragments, LevelPill } from "../ui/bits";
 import { Button } from "../ui/Button";
 import { haptic, sfx } from "../ui/feedback";
+import { OngoingBattle } from "../ui/OngoingBattle";
 import { EnemyPortrait, Portrait } from "../ui/Portrait";
 import { Sheet } from "../ui/Sheet";
+import { Tip } from "../ui/Tip";
 import { TopBar } from "../ui/TopBar";
 import "./meta.css";
+import { NebulaList } from "./Nebulae";
+
+type View = "campaign" | "nebulae";
+/** A aba fica como o jogador deixou (voltar de uma luta de Nebulosa cai nas Nebulosas). */
+let lastView: View = "campaign";
+/** Abre a Expedição já numa aba (o atalho das Nebulosas na Home). */
+export const setExpeditionView = (v: View) => {
+  lastView = v;
+};
 
 export function Expedition() {
-  const run = useMeta((s) => s.save.run);
-  if (!run) return <StartView />;
-  if (run.status !== "active") return <EndView run={run} />;
-  return <MapView run={run} />;
-}
+  const [view, setViewState] = useState<View>(lastView);
+  const cleared = useMeta((s) => s.save.campaign.cleared);
+  const setView = (v: View) => {
+    if (v === view) return;
+    haptic("tap");
+    sfx("tab");
+    lastView = v;
+    setViewState(v);
+  };
+  const segments: {
+    id: View;
+    label: string;
+    sub: string;
+    icon: typeof MapIcon;
+  }[] = [
+    {
+      id: "campaign",
+      label: "Carta Celeste",
+      sub: `Campanha · ${cleared}/${STAGES.length}`,
+      icon: MapIcon,
+    },
+    {
+      id: "nebulae",
+      label: "Nebulosas",
+      sub: "Poeira e Elixires",
+      icon: Cloud,
+    },
+  ];
 
-// ------------------------------------------------------------------ partida
-
-function StartView() {
-  const go = useNav((s) => s.go);
-  const squad = useMeta((s) => s.save.squad);
-  const roster = useMeta((s) => s.save.roster);
-  const skyCleared = useMeta((s) => s.save.progress.skyCleared);
-  const open = useMeta((s) => unlockedSkies(s.save));
-  const [tier, setTier] = useState(open);
-  const sky = skyByTier(Math.min(tier, open));
-  const firstClear = sky.tier > skyCleared;
-  const members = squadMembers(squad);
-  const avgLevel = Math.round(members.reduce((sum, m) => sum + (roster[m.heroId]?.level ?? 1), 0) / Math.max(1, members.length));
-  const reward = (n: number) => Math.round((n * sky.reward) / 5) * 5;
-  const underLevel = avgLevel < sky.enemyLevel - 2;
   return (
     <>
       <TopBar kicker="Rumo à estrela apagada" title="Expedição" />
-      {/* Rola em tela baixa; quando cabe, fica encostado embaixo, na zona do polegar. */}
-      <div className="interactive no-scrollbar min-h-0 flex-1 overflow-y-auto px-4 pb-28">
-        <div className="flex min-h-full flex-col justify-end gap-2.5">
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.98 }}
-            onClick={() => {
-              haptic("tap");
-              sfx("tap");
-              go("nebulae");
-            }}
-            className="glass interactive flex w-full items-center gap-3 rounded-[22px] p-3 text-left"
-          >
-            <span className="grid size-11 shrink-0 place-items-center rounded-[14px] bg-violet/15 text-violet ring-1 ring-violet/25">
-              <Cloud size={22} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="display block text-[17px] leading-tight">Nebulosas</span>
-              <span className="block text-[12px] text-dim">Lutas rápidas: Poeira Estelar e experiência.</span>
-            </span>
-            <ChevronRight size={18} className="shrink-0 text-faint" />
-          </motion.button>
-
-          <div className="glass interactive rounded-[26px] p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="display text-[30px] leading-none">O Eclipse</h2>
-                <p className="mt-1.5 text-[13px] leading-snug text-dim">Cinco paradas até o Eclipse, com um Santuário no caminho. O HP segue de uma luta para a outra.</p>
-              </div>
-              <EclipseGlyph className="mt-0.5 size-12 shrink-0" />
-            </div>
-
-            <div className="mt-4 flex items-center justify-between">
-              <span className="label">Céu</span>
-              <span className={`text-[11.5px] font-semibold ${underLevel ? "text-danger" : "text-dim"}`}>Seu esquadrão: Nv {avgLevel}</span>
-            </div>
-            <div className="mt-1.5 grid grid-cols-5 gap-1.5" role="radiogroup" aria-label="Céu">
-              {SKIES.map((s) => {
-                const locked = s.tier > open;
-                const chosen = s.tier === sky.tier;
-                return (
-                  <button
-                    key={s.tier}
-                    type="button"
-                    role="radio"
-                    aria-checked={chosen}
-                    aria-label={`Céu ${s.numeral}${locked ? " (fechado)" : ""}`}
-                    disabled={locked}
-                    onClick={() => {
-                      haptic("select");
-                      sfx("select");
-                      setTier(s.tier);
-                    }}
-                    className={`relative flex h-[58px] flex-col items-center justify-center rounded-[16px] transition-colors ${
-                      chosen ? "btn-gold" : locked ? "well text-faint" : "well text-star"
-                    }`}
-                  >
-                    {locked ? <Lock size={14} /> : <span className="display text-[20px] leading-none">{s.numeral}</span>}
-                    <span className={`mt-1 text-[9.5px] font-bold ${chosen ? "text-[#241703]/75" : "text-dim"}`}>Nv {s.enemyLevel}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="mt-2 flex items-baseline justify-between gap-2">
-              <span className="display text-[17px]">{sky.name}</span>
-              <span className="text-[11.5px] text-dim">Fragmentos ×{sky.reward.toLocaleString("pt-BR")}</span>
-            </div>
-            {open < SKIES.length && <p className="text-[11.5px] text-faint">Vença o Eclipse do Céu {SKIES[open - 1]!.numeral} para abrir o próximo.</p>}
-
-            <ul className="well mt-3 divide-y divide-star/[0.06] rounded-[16px] px-3 text-[12.5px]">
-              <li className="flex items-center gap-2 py-2">
-                <Swords size={14} className="shrink-0 text-dim" />
-                <span className="flex-1 text-dim">Vitória</span>
-                <Fragments value={reward(REWARDS.combat)} />
-                <span className="text-faint">+{reward(REWARDS.combatGoal)} na meta</span>
-              </li>
-              <li className="flex items-center gap-2 py-2">
-                <Moon size={14} className="shrink-0 text-dim" />
-                <span className="flex-1 text-dim">Eclipse</span>
-                <Fragments value={reward(REWARDS.boss)} />
-                {firstClear && <span className="text-gold">+{REWARDS.firstBossClear} na 1ª vez</span>}
-              </li>
-              <li className="flex items-center gap-2 py-2">
-                <span className="w-3.5 shrink-0 text-center text-[12px] text-dim">✦</span>
-                <span className="flex-1 text-dim">Experiência por vitória</span>
-                <span className="font-semibold">+{battleXp(sky.enemyLevel)} XP</span>
-              </li>
-            </ul>
-
-            <div className="mt-3 flex items-center gap-2">
-              {members.map(({ heroId }) => (
-                <div key={heroId} className="relative">
-                  <Portrait heroId={heroId} framing="bust" className="size-11 rounded-full ring-1 ring-star/15" />
-                  <LevelPill level={roster[heroId]?.level ?? 1} compact className="absolute -bottom-1 left-1/2 -translate-x-1/2 ring-1 ring-star/10" />
-                </div>
-              ))}
-              <Button variant="ghost" className="ml-auto !min-h-10 !px-2 text-[12px]" onClick={() => go("squad")}>
-                <Users size={14} /> Formação
-              </Button>
-            </div>
-            <Button variant="gold" className="mt-3 h-14 w-full text-[17px]" sound="confirm" onClick={() => startRun(sky.tier)}>
-              Partir
-            </Button>
-          </div>
+      <div className="interactive shrink-0 px-4">
+        <div
+          className="panel grid grid-cols-2 gap-1 rounded-[20px] p-1"
+          role="tablist"
+          aria-label="Modo da Expedição"
+        >
+          {segments.map((s) => {
+            const on = view === s.id;
+            const SegIcon = s.icon;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => setView(s.id)}
+                className={`relative flex items-center gap-2.5 rounded-[16px] px-3 py-2 text-left transition-colors ${on ? "text-star" : "text-dim"}`}
+              >
+                {on && (
+                  <motion.span
+                    layoutId="exp-seg"
+                    className="absolute inset-0 rounded-[16px] bg-star/[0.07] ring-1 ring-gold/35"
+                    transition={{ type: "spring", stiffness: 500, damping: 40 }}
+                  />
+                )}
+                <SegIcon
+                  size={19}
+                  className={`relative shrink-0 ${on ? "text-gold" : ""}`}
+                />
+                <span className="relative min-w-0">
+                  <span className="block text-[13.5px] leading-tight font-bold">
+                    {s.label}
+                  </span>
+                  <span className="block truncate text-[10.5px] text-dim">
+                    {s.sub}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
         </div>
+        <OngoingBattle className="mt-2" />
       </div>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={view}
+          initial={{ opacity: 0, x: view === "campaign" ? -14 : 14 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          {view === "campaign" ? <Campaign /> : <NebulaList />}
+        </motion.div>
+      </AnimatePresence>
     </>
   );
 }
 
-/** O Eclipse desenhado: disco negro com a coroa acesa. */
-function EclipseGlyph({ className = "", phase2 = false }: { className?: string; phase2?: boolean }) {
-  const corona = phase2 ? "#ff6b5a" : "#f6d98c";
-  const id = useId();
-  return (
-    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
-      <defs>
-        <radialGradient id={id} cx="50%" cy="50%" r="50%">
-          <stop offset="0.45" stopColor={corona} stopOpacity="0.9" />
-          <stop offset="0.62" stopColor={corona} stopOpacity="0.35" />
-          <stop offset="1" stopColor={corona} stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <circle cx="24" cy="24" r="24" fill={`url(#${id})`} />
-      <circle cx="24" cy="24" r="11.5" fill="#020108" stroke={corona} strokeWidth="1.4" />
-    </svg>
-  );
-}
+// ------------------------------------------------------------------ Carta Celeste
 
-// ------------------------------------------------------------------ mapa
+/** Altura de cada estágio no mapa e as margens de cima (capítulo) e de baixo (barra de navegação). */
+const ROW = 92;
+const TOP = 96;
+const BOTTOM = 132;
 
-const NODE_ICON = { combat: Swords, sanctuary: Heart, boss: Moon };
-const NODE_LABEL = { combat: "Combate", sanctuary: "Santuário", boss: "Chefe" };
+/** Onde cada estágio fica na largura do mapa (0 a 100): uma trilha sinuosa, do 1 embaixo ao chefe em cima. */
+const nodeX = (k: number, chapter: number) =>
+  k === 9 ? 50 : 50 + 27 * Math.sin(k * 1.05 + chapter * 0.8);
+const nodeY = (k: number) => TOP + (9 - k) * ROW + ROW / 2;
 
-/** Mapa como uma carta celeste: as paradas são estrelas ligadas como uma constelação. */
-function MapView({ run }: { run: RunState }) {
-  const go = useNav((s) => s.go);
-  const [preview, setPreview] = useState<RunNode | null>(null);
+function Campaign() {
+  const cleared = useMeta((s) => s.save.campaign.cleared);
+  const current = Math.min(cleared, STAGES.length - 1);
+  const [chapterN, setChapterN] = useState(STAGES[current]!.chapter);
+  const [preview, setPreview] = useState<StageDef | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [confirmQuit, setConfirmQuit] = useState(false);
-  const available = nextNodes(run);
-  const layers = Math.max(...run.nodes.map((n) => n.layer));
-  const sky = skyByTier(run.sky ?? 1);
-  // Camada 0 embaixo, Eclipse em cima: a expedição "sobe" pelo céu.
-  const pos = (n: RunNode) => ({ x: 14 + n.lane * 72, y: 88 - (n.layer / layers) * 76 });
-  const isOpen = (id: string) => available.some((a) => a.id === id);
-
-  const enter = (node: RunNode) => {
-    setPreview(null);
-    // Uma luta por vez: a da Nebulosa precisa acabar (ou ser abandonada) antes.
-    if (useMeta.getState().save.nebula) {
-      sfx("error");
-      setToast("Termine antes a luta da Nebulosa.");
-      setTimeout(() => setToast(null), 2600);
-      return;
-    }
-    const kind = enterNode(node.id);
-    if (kind === "sanctuary") {
-      sfx("heal");
-      haptic(4);
-      setToast("O Santuário curou o esquadrão e levantou os caídos.");
-      setTimeout(() => setToast(null), 2600);
-      return;
-    }
-    const battle = useMeta.getState().save.run?.battle;
-    if (battle) {
-      loadBattle(battle);
-      go("battle");
-    }
-  };
+  const chapter = CHAPTERS[chapterN - 1]!;
 
   return (
     <>
-      <TopBar kicker={`Expedição · Céu ${sky.numeral}`} title={sky.name} />
-      <div className="interactive grid grid-cols-4 gap-1.5 px-3 pb-1">
-        {run.party.map((m) => {
-          const down = m.hp <= 0;
-          const low = m.hp / m.maxHp <= 0.4;
-          return (
-            <div key={m.heroId} className={`glass flex items-center gap-1.5 rounded-[16px] p-1.5 pr-2 ${down ? "opacity-45 grayscale" : ""}`}>
-              <Portrait heroId={m.heroId} framing="bust" className="size-9 shrink-0 rounded-[11px]" />
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-[11px] leading-tight font-bold">{HEROES[m.heroId].name}</div>
-                <Bar value={m.hp} max={m.maxHp} color={low ? "#ff5f78" : "#63e6c3"} className="mt-1 !h-1" />
-                <div className={`mt-0.5 text-[9.5px] leading-none tabular-nums ${down ? "text-danger" : "text-dim"}`}>{down ? "caído" : `${m.hp}/${m.maxHp}`}</div>
-              </div>
-            </div>
+      <ChapterStrip
+        chapterN={chapterN}
+        cleared={cleared}
+        onPick={setChapterN}
+        onLocked={(c) => {
+          sfx("error");
+          setToast(
+            `Vença o ${STAGES[(c.n - 1) * 10 - 1]!.name} para abrir o capítulo ${c.numeral}.`,
           );
-        })}
-      </div>
-
-      <div className="relative mx-3 my-1 min-h-0 flex-1">
-        {/* Fundo da carta: círculos de declinação e meridianos finos. */}
-        <svg viewBox="0 0 100 160" preserveAspectRatio="xMidYMid slice" className="pointer-events-none absolute inset-0 size-full opacity-60" aria-hidden="true">
-          <g fill="none" stroke="#a3abc9" strokeWidth="0.15">
-            {[40, 70, 100, 130, 160].map((r) => (
-              <circle key={r} cx="50" cy="190" r={r} strokeDasharray="0.6 1.4" />
-            ))}
-            {[-50, -25, 0, 25, 50].map((dx) => (
-              <line key={dx} x1="50" y1="190" x2={50 + dx * 2.2} y2="-10" strokeDasharray="0.4 1.6" />
-            ))}
-          </g>
-        </svg>
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 size-full" aria-hidden="true">
-          {run.nodes.flatMap((n) =>
-            n.next.map((id) => {
-              const to = run.nodes.find((m) => m.id === id)!;
-              const a = pos(n);
-              const b = pos(to);
-              const walked = run.visited.includes(n.id) && run.visited.includes(id);
-              const ahead = run.at === n.id && isOpen(id);
-              return (
-                <line
-                  key={`${n.id}-${id}`}
-                  x1={a.x}
-                  y1={a.y}
-                  x2={b.x}
-                  y2={b.y}
-                  className={ahead ? "map-march" : undefined}
-                  stroke={walked ? "#edc56b" : ahead ? "#f6dc9a" : "#5a6290"}
-                  strokeOpacity={walked ? 0.95 : ahead ? 0.9 : 0.45}
-                  strokeWidth={walked ? 1.6 : ahead ? 1.4 : 1}
-                  strokeDasharray={walked ? undefined : ahead ? "5 4" : "2 4"}
-                  strokeLinecap="round"
-                  vectorEffect="non-scaling-stroke"
-                />
-              );
-            }),
-          )}
-        </svg>
-        {run.nodes.map((n) => {
-          const p = pos(n);
-          const open = isOpen(n.id);
-          const done = run.visited.includes(n.id);
-          const here = run.at === n.id;
-          return <MapNode key={n.id} node={n} x={p.x} y={p.y} open={open} done={done} here={here} onPick={() => setPreview(n)} />;
-        })}
-      </div>
-
-      {run.battle && (
-        <div className="px-4 pb-2">
-          <Button
-            variant="gold"
-            className="h-14 w-full text-lg"
-            sound="confirm"
-            onClick={() => {
-              loadBattle(run.battle!);
-              go("battle");
-            }}
-          >
-            <Swords size={20} /> Voltar à luta
-          </Button>
-        </div>
-      )}
-      <div className="interactive mx-4 mb-24 flex items-center justify-between gap-2">
-        <span className="text-[12.5px] text-dim">
-          Ganho na expedição: <Fragments value={run.earned} className="text-star" />
-        </span>
-        <Button
-          variant={confirmQuit ? "danger" : "ghost"}
-          className="!min-h-10 !px-3 text-[12.5px]"
-          onClick={() => {
-            if (confirmQuit) return abandonRun();
-            setConfirmQuit(true);
-            setTimeout(() => setConfirmQuit(false), 3500);
-          }}
-        >
-          <Flag size={14} /> {confirmQuit ? "Confirmar desistência" : "Desistir"}
-        </Button>
-      </div>
-
-      {toast && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className={`glass absolute inset-x-4 bottom-32 z-30 rounded-[18px] p-3 text-center text-sm font-semibold ${toast.startsWith("Termine") ? "text-danger" : "text-heal"}`}
-        >
-          {toast}
-        </motion.div>
-      )}
-
-      <Sheet open={!!preview} onClose={() => setPreview(null)} title={preview ? (preview.encounterId ? ENCOUNTERS[preview.encounterId]!.name : NODE_LABEL[preview.kind]) : ""}>
-        {preview && <NodePreview node={preview} level={run.enemyLevel ?? 1} onEnter={() => enter(preview)} />}
+          setTimeout(() => setToast(null), 2400);
+        }}
+      />
+      <ChapterMap
+        key={chapterN}
+        chapter={chapter}
+        cleared={cleared}
+        onPick={setPreview}
+      />
+      <Sheet open={!!preview} onClose={() => setPreview(null)} maxHeight={0.9}>
+        {preview && (
+          <StagePreview stage={preview} onClose={() => setPreview(null)} />
+        )}
       </Sheet>
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            className="glass absolute inset-x-4 bottom-32 z-30 rounded-[18px] p-3 text-center text-[13px] font-semibold text-gold-soft"
+          >
+            {toast}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </>
   );
 }
 
-function MapNode({ node, x, y, open, done, here, onPick }: { node: RunNode; x: number; y: number; open: boolean; done: boolean; here: boolean; onPick(): void }) {
-  const Icon = NODE_ICON[node.kind];
-  const boss = node.kind === "boss";
-  const sanctuary = node.kind === "sanctuary";
-  const tint = sanctuary ? "#63e6c3" : "#edc56b";
-  return (
-    <motion.button
-      type="button"
-      disabled={!open}
-      whileTap={open ? { scale: 0.9 } : undefined}
-      onClick={() => {
-        haptic("select");
-        sfx("select");
-        onPick();
-      }}
-      className="interactive absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
-      style={{ left: `${x}%`, top: `${y}%` }}
-      aria-label={`${NODE_LABEL[node.kind]}${open ? " (disponível)" : done ? " (concluído)" : ""}`}
-    >
-      {boss ? (
-        <span className={`relative grid size-[68px] place-items-center ${open ? "map-pulse" : ""}`}>
-          <EclipseGlyph className="absolute inset-0 size-full" />
-        </span>
-      ) : (
-        <span className="relative grid size-12 place-items-center">
-          {open && <span className="map-ping absolute inset-0 rounded-full" style={{ boxShadow: `0 0 0 2px ${tint}` }} />}
-          {/* A estrela de quatro pontas atrás do botão: cada parada é uma estrela da carta. */}
-          <svg viewBox="0 0 24 24" className={`absolute size-[54px] ${open ? "opacity-90" : done ? "opacity-70" : "opacity-25"}`} aria-hidden="true">
-            <path d="M12 0c.6 7 4.4 10.8 12 12-7.6 1.2-11.4 5-12 12-.6-7-4.4-10.8-12-12 7.6-1.2 11.4-5 12-12z" fill={done || open ? tint : "#7d86b5"} opacity="0.35" />
-          </svg>
-          <span
-            className={`relative grid size-10 place-items-center rounded-full ${
-              open ? "bg-ink-900 text-gold-soft" : done ? "bg-gold/90 text-ink-950" : "bg-ink-900/90 text-faint ring-1 ring-star/10"
-            }`}
-            style={open ? { boxShadow: `0 0 0 1.5px ${tint}, 0 0 18px ${tint}88` } : done ? { boxShadow: `0 0 14px ${tint}99` } : undefined}
-          >
-            <Icon size={17} style={open ? { color: tint } : undefined} />
-          </span>
-          {here && <span className="absolute -bottom-1 size-2 rounded-full bg-star shadow-[0_0_8px_#fff]" />}
-        </span>
-      )}
-      {(open || boss) && (
-        <span className={`mt-0.5 text-[10px] font-bold tracking-[0.14em] uppercase ${open ? "text-gold-soft" : "text-faint"}`}>{boss ? "Eclipse" : NODE_LABEL[node.kind]}</span>
-      )}
-    </motion.button>
+/** Os cinco capítulos numa fileira: o escolhido aberto, os fechados com cadeado. */
+function ChapterStrip({
+  chapterN,
+  cleared,
+  onPick,
+  onLocked,
+}: {
+  chapterN: number;
+  cleared: number;
+  onPick(n: number): void;
+  onLocked(c: ChapterDef): void;
+}) {
+  // Seleciona a lista guardada (estável) e soma aqui: um seletor que monta array novo re-renderiza sem fim.
+  const byStage = useMeta((s) => s.save.campaign.stars);
+  const stars = CHAPTERS.map((c) =>
+    stagesOf(c.n).reduce((sum, st) => sum + (byStage[st.index] ?? 0), 0),
   );
-}
-
-function NodePreview({ node, level, onEnter }: { node: RunNode; level: number; onEnter(): void }) {
-  if (node.kind === "sanctuary") {
-    return (
-      <div>
-        <div className="well flex items-center gap-3 rounded-[18px] p-3.5">
-          <span className="grid size-12 shrink-0 place-items-center rounded-full bg-heal/12 text-heal ring-1 ring-heal/30">
-            <Heart size={22} />
-          </span>
-          <p className="text-[13px] leading-snug text-dim">Cura metade do HP de quem está de pé e levanta os caídos com 30%.</p>
-        </div>
-        <Button variant="gold" className="mt-4 h-14 w-full" onClick={onEnter}>
-          <Heart size={18} /> Descansar
-        </Button>
-      </div>
-    );
-  }
-  const encounter = ENCOUNTERS[node.encounterId!]!;
-  const counts = new Map<string, number>();
-  for (const e of encounter.enemies) counts.set(e.kind, (counts.get(e.kind) ?? 0) + 1);
   return (
-    <div>
-      <div className="label mb-2">Inimigos · Nv {level}</div>
-      <ul className="space-y-2">
-        {[...counts.entries()].map(([kind, n]) => {
-          const def = ENEMIES[kind as EnemyKind];
-          const stats = enemyStats(def.kind, level);
+    <div className="interactive mt-2 shrink-0 px-4">
+      <div className="grid grid-cols-5 gap-1.5">
+        {CHAPTERS.map((c, i) => {
+          const open = (c.n - 1) * 10 <= cleared;
+          const on = c.n === chapterN;
+          const done = cleared >= c.n * 10;
           return (
-            <li key={kind} className="well flex gap-3 rounded-[18px] p-2.5">
-              <EnemyPortrait kind={def.kind} className="size-16 shrink-0 rounded-[14px]" />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="display text-[17px] leading-tight">
-                    {def.name} {n > 1 && <span className="font-sans text-[13px] font-bold text-danger">×{n}</span>}
-                  </span>
-                </div>
-                <div className="mt-1 flex gap-1.5 text-[11px] font-semibold">
-                  <span className="rounded-full bg-heal/10 px-2 py-0.5 text-heal">{stats.hp} HP</span>
-                  <span className="rounded-full bg-danger/10 px-2 py-0.5 text-danger">{stats.atk} ATQ</span>
-                </div>
-                <p className="mt-1 text-[12px] leading-snug text-dim">{def.desc}</p>
-              </div>
-            </li>
+            <button
+              key={c.n}
+              type="button"
+              aria-label={`Capítulo ${c.numeral}: ${c.name}${open ? "" : " (fechado)"}`}
+              aria-pressed={on}
+              onClick={() => {
+                if (!open) return onLocked(c);
+                if (on) return;
+                haptic("select");
+                sfx("select");
+                onPick(c.n);
+              }}
+              className={`relative flex h-[50px] flex-col items-center justify-center rounded-[14px] transition-colors ${on ? "panel" : "well"} ${open ? "" : "opacity-55"}`}
+              style={
+                on
+                  ? {
+                      boxShadow: `inset 0 0 0 1px ${c.tint}66, 0 0 22px -6px ${c.tint}88`,
+                    }
+                  : undefined
+              }
+            >
+              {open ? (
+                <span
+                  className="display text-[18px] leading-none"
+                  style={{ color: on ? c.tint : undefined }}
+                >
+                  {c.numeral}
+                </span>
+              ) : (
+                <Lock size={14} className="text-faint" />
+              )}
+              <span
+                className={`mt-1 inline-flex items-center gap-0.5 text-[9.5px] font-bold tabular-nums ${done ? "text-gold-soft" : "text-dim"}`}
+              >
+                {open ? (
+                  <>
+                    <Star size={8} className="fill-current" /> {stars[i]}
+                  </>
+                ) : (
+                  "—"
+                )}
+              </span>
+            </button>
           );
         })}
-      </ul>
-      <div className="well mt-3 flex items-center gap-2 rounded-[16px] px-3 py-2.5 text-[12.5px] text-dim">
-        <Hourglass size={14} className="text-gold" />
-        Meta: vencer em até <strong className="text-star">{encounter.turnGoal} turnos</strong> para ganhar o bônus.
       </div>
-      <Button variant="gold" className="mt-4 h-14 w-full text-[17px]" sound="confirm" onClick={onEnter}>
-        <Swords size={18} /> Lutar
-      </Button>
     </div>
   );
 }
 
-// ------------------------------------------------------------------ fim
+/** O mapa de um capítulo: dez estrelas numa trilha, do 1 lá embaixo ao Eclipse no alto. */
+function ChapterMap({
+  chapter,
+  cleared,
+  onPick,
+}: {
+  chapter: ChapterDef;
+  cleared: number;
+  onPick(stage: StageDef): void;
+}) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const starsByStage = useMeta((s) => s.save.campaign.stars);
+  const stages = stagesOf(chapter.n);
+  const height = TOP + 10 * ROW + BOTTOM;
+  const first = stages[0]!.index;
+  const here = cleared - first; // posição do próximo estágio dentro do capítulo (pode passar de 9)
+  const glowId = useId();
 
-function EndView({ run }: { run: RunState }) {
-  const won = run.status === "won";
+  // Abre o mapa com o próximo estágio no meio da tela.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const k = Math.max(0, Math.min(9, here));
+    el.scrollTop = Math.max(0, nodeY(k) - el.clientHeight * 0.55);
+  }, [here]);
+
+  const points = stages.map((_, k) => ({
+    x: nodeX(k, chapter.n),
+    y: nodeY(k),
+  }));
+  // Trilha suave entre as estrelas (curvas de Bézier verticais).
+  const pathBetween = (
+    a: { x: number; y: number },
+    b: { x: number; y: number },
+  ) => {
+    const my = (a.y + b.y) / 2;
+    return `M ${a.x} ${a.y} C ${a.x} ${my}, ${b.x} ${my}, ${b.x} ${b.y}`;
+  };
+
   return (
-    <>
-      <TopBar title="Expedição" />
-      <div className="flex flex-1 flex-col items-center justify-center px-6 pb-28 text-center">
-        <motion.div initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 220, damping: 18 }}>
-          {won ? (
-            <span className="relative grid size-28 place-items-center">
-              <span className="absolute inset-0 rounded-full bg-gold/20 blur-2xl" />
-              <svg viewBox="0 0 24 24" className="relative size-24 drop-shadow-[0_0_18px_rgba(237,197,107,0.8)]" aria-hidden="true">
-                <path d="M12 0c.6 7 4.4 10.8 12 12-7.6 1.2-11.4 5-12 12-.6-7-4.4-10.8-12-12 7.6-1.2 11.4-5 12-12z" fill="#fbe5a8" />
-              </svg>
-            </span>
-          ) : (
-            <EclipseGlyph className="size-28" phase2 />
-          )}
-        </motion.div>
-        <div className="label mt-4 !text-gold/80">{won ? "Expedição concluída" : "Expedição encerrada"}</div>
-        <h2 className={`display mt-1 text-[34px] leading-tight ${won ? "gold-text" : "text-star"}`}>{won ? "O céu reacendeu" : "O Eclipse venceu"}</h2>
-        <p className="font-lore mt-1 text-[17px] text-dim italic">{won ? "O Eclipse recuou. As estrelas voltam a brilhar." : "O esquadrão caiu, mas as constelações não se apagam de vez."}</p>
-        <div className="glass mt-6 grid w-full max-w-xs grid-cols-2 divide-x divide-star/10 rounded-[20px] py-3">
-          <div>
-            <div className="label !text-[9.5px]">Fragmentos</div>
-            <Fragments value={run.earned} className="mt-1 text-[22px]" />
+    <div
+      ref={scroller}
+      className="interactive no-scrollbar relative mt-2 min-h-0 flex-1 overflow-y-auto"
+    >
+      <div className="relative mx-auto w-full max-w-[440px]" style={{ height }}>
+        {/* Brilho do capítulo, atrás do Eclipse. */}
+        <div
+          className="pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-full opacity-35 blur-3xl"
+          style={{
+            top: TOP - 40,
+            width: 320,
+            height: 260,
+            background: `radial-gradient(circle, ${chapter.tint}, transparent 65%)`,
+          }}
+        />
+        <div className="absolute inset-x-4 top-1 text-center">
+          <div className="label !text-[9.5px]" style={{ color: chapter.tint }}>
+            Capítulo {chapter.numeral}
           </div>
-          <div>
-            <div className="label !text-[9.5px]">Metas cumpridas</div>
-            <div className="mt-1 text-[22px] font-semibold tabular-nums">{run.goalsMet}</div>
+          <h2 className="display text-[26px] leading-tight">{chapter.name}</h2>
+          <p className="font-lore mx-auto max-w-[300px] text-[15px] leading-snug text-dim italic">
+            {chapter.blurb}
+          </p>
+        </div>
+
+        <svg
+          className="pointer-events-none absolute inset-0 size-full"
+          viewBox={`0 0 100 ${height}`}
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id={glowId} x1="0" y1="1" x2="0" y2="0">
+              <stop offset="0" stopColor="#c9963d" />
+              <stop offset="1" stopColor="#fbe5a8" />
+            </linearGradient>
+          </defs>
+          {points.slice(1).map((p, i) => {
+            const walked = first + i + 1 <= cleared;
+            const next = first + i + 1 === cleared;
+            return (
+              <path
+                key={i}
+                d={pathBetween(points[i]!, p)}
+                fill="none"
+                vectorEffect="non-scaling-stroke"
+                stroke={
+                  walked
+                    ? `url(#${glowId})`
+                    : next
+                      ? chapter.tint
+                      : "rgba(220,228,255,0.16)"
+                }
+                strokeWidth={walked ? 2.5 : 1.6}
+                strokeDasharray={walked ? undefined : "2 7"}
+                strokeLinecap="round"
+                className={next ? "map-march" : undefined}
+                style={
+                  walked
+                    ? { filter: "drop-shadow(0 0 4px rgba(237,197,107,0.6))" }
+                    : undefined
+                }
+              />
+            );
+          })}
+        </svg>
+
+        {stages.map((stage, k) => {
+          const p = points[k]!;
+          return (
+            <StageNode
+              key={stage.index}
+              stage={stage}
+              x={p.x}
+              y={p.y}
+              tint={chapter.tint}
+              stars={starsByStage[stage.index] ?? 0}
+              state={
+                stage.index < cleared
+                  ? "done"
+                  : stage.index === cleared
+                    ? "next"
+                    : "locked"
+              }
+              onPick={() => onPick(stage)}
+            />
+          );
+        })}
+        {here === 0 && chapter.n === 1 && (
+          <div className="absolute inset-x-4" style={{ top: nodeY(0) + 52 }}>
+            <Tip id="campaign">
+              Toque na estrela para ver a luta. Cada estágio vale até{" "}
+              <strong>3 estrelas</strong>; vencer abre o próximo, e o 10º é o
+              Eclipse do capítulo.
+            </Tip>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function StageNode({
+  stage,
+  x,
+  y,
+  tint,
+  stars,
+  state,
+  onPick,
+}: {
+  stage: StageDef;
+  x: number;
+  y: number;
+  tint: string;
+  stars: number;
+  state: "done" | "next" | "locked";
+  onPick(): void;
+}) {
+  const size = stage.boss ? 74 : 54;
+  const labelLeft = x > 55;
+  const locked = state === "locked";
+  return (
+    <div
+      className="absolute"
+      style={{ left: `${x}%`, top: y, transform: "translate(-50%, -50%)" }}
+    >
+      <motion.button
+        type="button"
+        whileTap={locked ? undefined : { scale: 0.92 }}
+        onClick={() => {
+          haptic("tap");
+          sfx(locked ? "error" : "select");
+          onPick();
+        }}
+        aria-label={`Estágio ${stage.code}: ${stage.name}${locked ? " (fechado)" : state === "done" ? `, ${stars} estrelas` : ", próximo"}`}
+        className={`relative grid place-items-center rounded-full ${stage.boss && state === "next" ? "map-pulse" : ""}`}
+        style={{ width: size, height: size }}
+      >
+        {state === "next" && (
+          <span
+            className="map-ping absolute inset-0 rounded-full"
+            style={{ boxShadow: `0 0 0 2px ${tint}` }}
+          />
+        )}
+        {stage.boss ? (
+          <BossGlyph state={state} tint={tint} />
+        ) : (
+          <span
+            className={`grid size-full place-items-center rounded-full text-[17px] font-extrabold tabular-nums ${
+              state === "done"
+                ? "btn-gold"
+                : state === "next"
+                  ? "panel text-star"
+                  : "well text-faint"
+            }`}
+            style={
+              state === "next"
+                ? {
+                    boxShadow: `inset 0 0 0 2px ${tint}, 0 0 24px -2px ${tint}`,
+                  }
+                : undefined
+            }
+          >
+            {locked ? <Lock size={16} /> : stage.number}
+          </span>
+        )}
+      </motion.button>
+      {/* Estrelas ganhas, coladas embaixo da bolinha. */}
+      {state === "done" && (
+        <span
+          className="absolute left-1/2 flex -translate-x-1/2 gap-px"
+          style={{ top: size - 6 }}
+        >
+          {[1, 2, 3].map((n) => (
+            <Star
+              key={n}
+              size={11}
+              className={
+                n <= stars
+                  ? "fill-gold text-gold drop-shadow-[0_0_4px_#edc56b]"
+                  : "fill-ink-950 text-star/25"
+              }
+            />
+          ))}
+        </span>
+      )}
+      <span
+        className={`pointer-events-none absolute top-1/2 w-[128px] -translate-y-1/2 ${labelLeft ? "right-full mr-3 text-right" : "left-full ml-3"}`}
+      >
+        <span className="block text-[10px] font-bold tracking-[0.14em] text-dim tabular-nums">
+          {stage.boss ? `${stage.code} · CHEFE` : stage.code}
+        </span>
+        <span
+          className={`display block text-[15px] leading-tight ${locked ? "text-star/40" : state === "next" ? "text-star" : "text-star/80"}`}
+        >
+          {stage.name}
+        </span>
+        <span className="block text-[10.5px] text-faint">Nv {stage.level}</span>
+      </span>
+    </div>
+  );
+}
+
+function BossGlyph({
+  state,
+  tint,
+}: {
+  state: "done" | "next" | "locked";
+  tint: string;
+}) {
+  const id = useId();
+  const corona =
+    state === "locked"
+      ? "rgba(200,210,255,0.35)"
+      : state === "done"
+        ? "#f6d98c"
+        : tint;
+  return (
+    <svg viewBox="0 0 48 48" className="size-full" aria-hidden="true">
+      <defs>
+        <radialGradient id={id} cx="50%" cy="50%" r="50%">
+          <stop offset="0.45" stopColor={corona} stopOpacity="0.95" />
+          <stop offset="0.64" stopColor={corona} stopOpacity="0.3" />
+          <stop offset="1" stopColor={corona} stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <circle cx="24" cy="24" r="24" fill={`url(#${id})`} />
+      <circle
+        cx="24"
+        cy="24"
+        r="12"
+        fill="#020108"
+        stroke={corona}
+        strokeWidth="1.4"
+      />
+      {state === "locked" && (
+        <path
+          d="M21 24.5v-2a3 3 0 0 1 6 0v2m-7 0h8v5h-8z"
+          fill="none"
+          stroke="rgba(220,228,255,0.6)"
+          strokeWidth="1.3"
+          strokeLinejoin="round"
+        />
+      )}
+      {state === "done" && (
+        <path
+          d="M19.5 24.5l3 3 6-6.5"
+          fill="none"
+          stroke="#f6d98c"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
+    </svg>
+  );
+}
+
+// ------------------------------------------------------------------ estágio
+
+function StagePreview({
+  stage,
+  onClose,
+}: {
+  stage: StageDef;
+  onClose(): void;
+}) {
+  const go = useNav((s) => s.go);
+  const squad = useMeta((s) => s.save.squad);
+  const roster = useMeta((s) => s.save.roster);
+  const stars = useMeta((s) => s.save.campaign.stars[stage.index] ?? 0);
+  const open = useMeta((s) => stageUnlocked(s.save, stage.index));
+  const busy = useMeta((s) => !!(s.save.stage || s.save.nebula));
+  const cleared = useMeta((s) => s.save.campaign.cleared);
+  const chapter = CHAPTERS[stage.chapter - 1]!;
+  const encounter = ENCOUNTERS[stage.encounterId]!;
+  const members = squadMembers(squad);
+  const avgLevel = Math.round(
+    members.reduce((sum, m) => sum + (roster[m.heroId]?.level ?? 1), 0) /
+      Math.max(1, members.length),
+  );
+  const gap = stage.level - avgLevel;
+  const counts = new Map<EnemyKind, number>();
+  for (const e of encounter.enemies)
+    counts.set(e.kind, (counts.get(e.kind) ?? 0) + 1);
+  const won = stage.index < cleared;
+  const replay = replayReward(stage);
+  const reinforced = stage.boost.hp > 1.001 || stage.boost.atk > 0;
+
+  const fight = () => {
+    haptic("select");
+    const battle = startStage(stage.index);
+    loadBattle(battle);
+    onClose();
+    go("battle");
+  };
+
+  return (
+    <div>
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="label !text-[9.5px]" style={{ color: chapter.tint }}>
+            Capítulo {chapter.numeral} · Estágio {stage.number}
+            {stage.boss && " · Chefe"}
+          </div>
+          <h2 className="display text-[26px] leading-tight">{stage.name}</h2>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+            <span className="rounded-full bg-danger/12 px-2 py-0.5 text-danger ring-1 ring-danger/20">
+              Inimigos Nv {stage.level}
+            </span>
+            {reinforced && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-violet/12 px-2 py-0.5 text-violet ring-1 ring-violet/25">
+                <Shield size={10} /> Reforçados
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1 rounded-full bg-star/[0.06] px-2 py-0.5 text-dim">
+              <Hourglass size={10} /> Meta: {stage.turnGoal} turnos
+            </span>
           </div>
         </div>
-        <Button variant="gold" className="mt-6 h-14 w-full max-w-xs text-[17px]" onClick={closeRun}>
-          Voltar ao céu
+        <span
+          className="flex shrink-0 gap-0.5 pt-1"
+          aria-label={`${stars} de 3 estrelas`}
+        >
+          {[1, 2, 3].map((n) => (
+            <Star
+              key={n}
+              size={18}
+              className={
+                n <= stars
+                  ? "fill-gold text-gold drop-shadow-[0_0_6px_#edc56b]"
+                  : "text-star/20"
+              }
+            />
+          ))}
+        </span>
+      </div>
+
+      <div
+        className="mt-3 grid gap-2"
+        style={{
+          gridTemplateColumns: `repeat(${Math.max(3, counts.size)}, minmax(0, 1fr))`,
+        }}
+      >
+        {[...counts.entries()].map(([kind, n]) => {
+          const def = ENEMIES[kind];
+          const st = enemyStats(kind, stage.level, stage.boost);
+          return (
+            <div key={kind} className="well rounded-[16px] p-2 text-center">
+              <div className="relative mx-auto size-14">
+                <EnemyPortrait
+                  kind={kind}
+                  className="size-full rounded-[12px]"
+                />
+                {n > 1 && (
+                  <span className="absolute -right-1.5 -bottom-1 rounded-full bg-danger px-1.5 text-[10.5px] font-extrabold text-white">
+                    ×{n}
+                  </span>
+                )}
+              </div>
+              <div className="mt-1 truncate text-[12px] font-semibold">
+                {def.name}
+              </div>
+              <div className="text-[10.5px] text-dim tabular-nums">
+                <span className="text-heal">{st.hp}</span> HP ·{" "}
+                <span className="text-danger">{st.atk}</span> ATQ
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* O esquadrão contra o nível da luta. */}
+      <div className="well mt-2 flex items-center gap-2 rounded-[16px] p-2.5">
+        <div className="flex -space-x-2">
+          {members.map(({ heroId }) => (
+            <Portrait
+              key={heroId}
+              heroId={heroId}
+              framing="bust"
+              className="size-9 rounded-full ring-2 ring-ink-900"
+            />
+          ))}
+        </div>
+        <div className="min-w-0 flex-1 pl-1 text-[12px] leading-tight">
+          <span className="text-dim">Seu esquadrão</span>{" "}
+          <LevelPill level={avgLevel} className="ml-0.5 align-middle" />
+          <div
+            className={`mt-0.5 font-semibold ${gap > 4 ? "text-danger" : gap > 1 ? "text-gold-soft" : "text-heal"}`}
+          >
+            {gap > 4
+              ? "Muito difícil: evolua com Elixires"
+              : gap > 1
+                ? "Desafiador"
+                : "Equilibrado"}
+          </div>
+        </div>
+        <Button
+          variant="ghost"
+          className="btn-ghost-line !min-h-9 !rounded-full !px-3 text-[12px]"
+          onClick={() => {
+            onClose();
+            go("squad");
+          }}
+        >
+          <Users size={13} /> Formação
         </Button>
       </div>
-    </>
+
+      {/* Estrelas e prêmios. */}
+      <ul className="well mt-2 divide-y divide-star/[0.06] rounded-[16px] px-3 text-[12.5px]">
+        {STAR_RULES.map((rule, i) => (
+          <li key={rule} className="flex items-center gap-2 py-2">
+            <Star
+              size={14}
+              className={
+                i < stars
+                  ? "shrink-0 fill-gold text-gold"
+                  : "shrink-0 text-star/25"
+              }
+            />
+            <span className={`flex-1 ${i < stars ? "text-star" : "text-dim"}`}>
+              {i === 2 ? `Vencer em até ${stage.turnGoal} turnos` : rule}
+            </span>
+            {i > 0 && i >= stars && (
+              <Fragments value={starBonus(stage)} className="text-[12px]" />
+            )}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-2 flex items-center justify-between gap-2 rounded-[16px] bg-gold/[0.06] px-3 py-2.5 text-[12.5px] ring-1 ring-gold/15">
+        <span className="inline-flex items-center gap-1.5 font-semibold text-gold-soft">
+          <Crown size={14} /> {won ? "Repetir" : "Primeira vitória"}
+        </span>
+        <span className="flex items-center gap-3">
+          <Fragments value={won ? replay.fragments : stage.fragments} />
+          <Elixirs value={won ? replay.elixirs : stage.elixirs} />
+        </span>
+      </div>
+
+      <Button
+        variant="gold"
+        className="mt-4 h-14 w-full text-[17px]"
+        sound="confirm"
+        disabled={!open || busy || members.length === 0}
+        onClick={fight}
+      >
+        {open ? (
+          <>
+            <Swords size={18} />{" "}
+            {busy ? "Termine a luta em andamento" : "Lutar"}
+          </>
+        ) : (
+          <>
+            <Lock size={16} /> Vença o estágio anterior
+          </>
+        )}
+      </Button>
+    </div>
   );
 }

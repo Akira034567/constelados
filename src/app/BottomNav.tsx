@@ -16,7 +16,7 @@ export function BottomNav() {
   const screen = useNav((s) => s.screen);
   const go = useNav((s) => s.go);
   const canPull = useMeta((s) => s.save.fragments >= 100);
-  const runActive = useMeta((s) => s.save.run?.status === "active");
+  const runActive = useMeta((s) => !!(s.save.stage || s.save.nebula));
 
   return (
     <motion.nav

@@ -2,7 +2,7 @@ import { ChevronLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { useNav } from "../app/nav";
 import { useMeta } from "../store/meta";
-import { Dust, Fragments } from "./bits";
+import { Dust, Elixirs, Fragments } from "./bits";
 import { IconButton } from "./Button";
 
 interface Props {
@@ -17,6 +17,7 @@ interface Props {
 export function TopBar({ title, kicker, back = false, right, currencies = true }: Props) {
   const fragments = useMeta((s) => s.save.fragments);
   const dust = useMeta((s) => s.save.dust);
+  const elixirs = useMeta((s) => s.save.elixirs);
   const goBack = useNav((s) => s.back);
   return (
     <header className="safe-top relative z-20 flex items-center gap-2.5 px-4 pb-2">
@@ -34,9 +35,11 @@ export function TopBar({ title, kicker, back = false, right, currencies = true }
         <div className="flex-1" />
       )}
       {currencies && (
-        <div className="glass interactive flex h-10 items-center gap-3 rounded-full px-3.5 text-[13px]">
+        <div className="glass interactive flex h-9 shrink-0 items-center gap-2.5 rounded-full px-3 text-[12.5px]" aria-label="Moedas">
           <Fragments value={fragments} />
-          <span className="h-4 w-px bg-star/12" />
+          <span className="h-3.5 w-px bg-star/12" />
+          <Elixirs value={elixirs} />
+          <span className="h-3.5 w-px bg-star/12" />
           <Dust value={dust} />
         </div>
       )}

@@ -8,6 +8,12 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
   await page.mouse.up();
 }
 
+/** Conta nova abre com a história do tutorial: estes testes pulam direto para o jogo. */
+async function skipIntro(page: Page) {
+  await page.getByRole("button", { name: "Pular tutorial" }).click();
+  await expect(page.getByRole("dialog", { name: "Abertura" })).toBeHidden();
+}
+
 async function summonTen(page: Page) {
   await page.getByRole("button", { name: /Observatório/ }).first().click();
   await page.getByRole("button", { name: /Invocar 10/ }).click();
@@ -26,6 +32,7 @@ test("conta nova: invocar, montar esquadrão e lutar com toque", async ({ page }
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("./?reset=1&seed=e2e");
+  await skipIntro(page);
   await expect(page.getByRole("heading", { name: "CONSTELADOS" })).toBeVisible();
   await expect(page.getByText("2.000")).toBeVisible();
 
@@ -33,14 +40,13 @@ test("conta nova: invocar, montar esquadrão e lutar com toque", async ({ page }
   await expect(page.getByText("1.000").first()).toBeVisible();
 
   await page.getByRole("button", { name: /Coleção/ }).first().click();
-  await expect(page.getByText(/Coleção \d\/8/)).toBeVisible();
+  await expect(page.getByText(/Coleção \d+\/\d+/)).toBeVisible();
 
-  // Expedição: primeira luta.
+  // Expedição: o primeiro estágio da Carta Celeste.
   await page.getByRole("button", { name: /Expedição/ }).last().click();
-  await page.getByRole("button", { name: "Partir" }).click();
-  await page.getByRole("button", { name: /Combate \(disponível\)/ }).first().click();
+  await page.getByRole("button", { name: /^Estágio 1-1: Sírius/ }).click();
   await page.getByRole("button", { name: "Lutar" }).click();
-  await expect(page.getByText(/Turno 1/)).toBeVisible();
+  await expect(page.getByRole("banner").getByText(/Turno 1/)).toBeVisible();
   await page.waitForFunction(() => !!window.__constelados?.cellToScreen);
   await page.screenshot({ path: info.outputPath("batalha.png") });
 
@@ -109,8 +115,8 @@ test("conta nova: invocar, montar esquadrão e lutar com toque", async ({ page }
     .toBe(true);
 
   // Toque: seleciona pelo chip, usa a habilidade se houver alvo e encerra o turno pelo botão.
-  await page.getByRole("button", { name: "Encerrar" }).click();
-  await expect(page.getByText(/Turno 2/)).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Encerrar turno" }).click();
+  await expect(page.getByRole("banner").getByText(/Turno 2/)).toBeVisible({ timeout: 30_000 });
 
   // Daqui em diante um piloto automático guloso termina a luta pelas ações da própria interface.
   for (let round = 0; round < 30; round++) {
@@ -156,14 +162,15 @@ test("conta nova: invocar, montar esquadrão e lutar com toque", async ({ page }
 
   await expect(page.getByText(/^(Vitória|Derrota)$/)).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: info.outputPath("resultado.png") });
-  await page.getByRole("button", { name: /Seguir viagem|Continuar/ }).click();
-  await expect(page.getByText(/Ganho na expedição|O céu reacendeu|O Eclipse venceu/)).toBeVisible();
+  await page.getByRole("button", { name: /Mapa/ }).click();
+  await expect(page.getByRole("tab", { name: /Carta Celeste/ })).toBeVisible();
 
   expect(errors).toEqual([]);
 });
 
 test("o save sobrevive ao recarregar", async ({ page }) => {
   await page.goto("./?reset=1&seed=persist");
+  await skipIntro(page);
   await summonTen(page);
   await page.reload();
   await expect(page.getByText("1.000").first()).toBeVisible();
@@ -173,6 +180,7 @@ test("a formação escolhida no Esquadrão vale na batalha (Nebulosa)", async ({
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("./?reset=1&seed=formacao");
+  await skipIntro(page);
   await page.getByRole("button", { name: /Esquadrão/ }).first().click();
   // Toque em duas vagas: o Lince sai da vaga 1 para a 4, que estava livre.
   await page.getByRole("button", { name: /^Vaga 1: Lince/ }).click();
@@ -182,9 +190,9 @@ test("a formação escolhida no Esquadrão vale na batalha (Nebulosa)", async ({
     .toEqual([null, "flecha", "corvo", "lince"]);
 
   await page.getByRole("button", { name: /Expedição/ }).last().click();
-  await page.getByRole("button", { name: /Nebulosas/ }).first().click();
+  await page.getByRole("tab", { name: /Nebulosas/ }).click();
   await page.getByRole("button", { name: "Entrar na Nebulosa da Lagoa" }).click();
-  await expect(page.getByText(/Turno 1/)).toBeVisible();
+  await expect(page.getByRole("banner").getByText(/Turno 1/)).toBeVisible();
   const placed = await page.evaluate(() => {
     const { battle, core } = window.__constelados!;
     return core!.heroes(battle!.useBattle.getState().state!).map((u) => ({ id: u.id, x: u.x, y: u.y }));

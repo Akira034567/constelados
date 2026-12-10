@@ -1,4 +1,10 @@
-import { ChevronRight, Cloud, Map as MapIcon, Settings, Swords } from "lucide-react";
+import {
+  ChevronRight,
+  Cloud,
+  Map as MapIcon,
+  Settings,
+  Swords,
+} from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
 import { useNav } from "../app/nav";
@@ -6,35 +12,42 @@ import { emptyPity, HARD_PITY } from "../game/core/gacha";
 import { squadIds } from "../game/core/save";
 import { CURRENT_BANNER } from "../game/data/banners";
 import { FAMILY_BONUS, HEROES } from "../game/data/heroes";
-import { skyByTier } from "../game/data/skies";
+import { currentStage } from "../game/core/campaign";
+import { STAGES } from "../game/data/campaign";
 import { loadBattle } from "../store/battle";
-import { unlockedSkies, useMeta } from "../store/meta";
+import { ongoingBattle, useMeta } from "../store/meta";
 import { Stars } from "../ui/bits";
 import { Button, IconButton } from "../ui/Button";
 import { haptic, sfx } from "../ui/feedback";
 import { Portrait } from "../ui/Portrait";
+import { useOngoingLabel } from "../ui/OngoingBattle";
 import { TopBar } from "../ui/TopBar";
+import { setExpeditionView } from "./Expedition";
 import { SettingsSheet } from "./SettingsSheet";
 
 export function Home() {
   const go = useNav((s) => s.go);
   const save = useMeta((s) => s.save);
-  const open = useMeta((s) => unlockedSkies(s.save));
   const [settings, setSettings] = useState(false);
-  const run = save.run;
+  const ongoing = ongoingBattle(save);
+  const ongoingLabel = useOngoingLabel();
   const pity = save.gacha.pity[CURRENT_BANNER.id] ?? emptyPity();
   const featured = HEROES[CURRENT_BANNER.featured6[0]!];
   const families = activeFamilies(squadIds(save.squad));
-  const nebula = save.nebula;
   const pityLeft = HARD_PITY - pity.since6;
 
-  // O botão principal diz em que pé está a expedição.
-  const activeSky = run?.status === "active" ? skyByTier(run.sky ?? 1) : null;
-  const expedition = run?.battle
-    ? { title: "Voltar à luta", sub: `Expedição · Céu ${activeSky?.numeral ?? "I"}`, icon: Swords }
-    : activeSky
-      ? { title: "Continuar", sub: `Expedição · Céu ${activeSky.numeral} · ${activeSky.name}`, icon: MapIcon }
-      : { title: "Expedição", sub: `Céu ${skyByTier(open).numeral} · ${skyByTier(open).name}`, icon: MapIcon };
+  // O botão principal diz em que pé está a campanha.
+  const next = currentStage(save);
+  const allDone = save.campaign.cleared >= STAGES.length;
+  const expedition = ongoing
+    ? { title: "Voltar à luta", sub: ongoingLabel ?? "", icon: Swords }
+    : {
+        title: allDone ? "Carta Celeste" : "Continuar",
+        sub: allDone
+          ? "Campanha completa · repita por estrelas"
+          : `Estágio ${next.code} · ${next.name}`,
+        icon: MapIcon,
+      };
   const ExpeditionIcon = expedition.icon;
 
   return (
@@ -49,8 +62,14 @@ export function Home() {
       <div className="px-5 pt-1 text-center">
         <motion.h1
           className="display gold-text text-[38px] leading-none tracking-[0.2em]"
-          initial={{ opacity: 0, filter: "blur(8px) drop-shadow(0 0 18px rgba(237,197,107,0))" }}
-          animate={{ opacity: 1, filter: "blur(0px) drop-shadow(0 0 18px rgba(237,197,107,0.35))" }}
+          initial={{
+            opacity: 0,
+            filter: "blur(8px) drop-shadow(0 0 18px rgba(237,197,107,0))",
+          }}
+          animate={{
+            opacity: 1,
+            filter: "blur(0px) drop-shadow(0 0 18px rgba(237,197,107,0.35))",
+          }}
           transition={{ duration: 0.8 }}
         >
           CONSTELADOS
@@ -60,11 +79,16 @@ export function Home() {
           <span className="text-[10px] text-gold/80">✦</span>
           <span className="rule flex-1" />
         </div>
-        <p className="font-lore mt-1.5 text-[17px] text-dim italic">O céu está apagando. Desperte as constelações.</p>
+        <p className="font-lore mt-1.5 text-[17px] text-dim italic">
+          O céu está apagando. Desperte as constelações.
+        </p>
         {families.length > 0 && (
           <div className="mt-2.5 flex flex-wrap justify-center gap-1.5">
             {families.map((f) => (
-              <span key={f} className="rounded-full bg-cyan/10 px-2.5 py-1 text-[11px] font-semibold text-cyan ring-1 ring-cyan/20">
+              <span
+                key={f}
+                className="rounded-full bg-cyan/10 px-2.5 py-1 text-[11px] font-semibold text-cyan ring-1 ring-cyan/20"
+              >
                 {FAMILY_BONUS[f]}
               </span>
             ))}
@@ -88,11 +112,19 @@ export function Home() {
           aria-label={`Banner ${CURRENT_BANNER.name}: ${featured.name} em destaque`}
         >
           <span className="holo shrink-0 rounded-[16px] p-[1.5px]">
-            <Portrait heroId={featured.id} framing="bust" className="size-[62px] rounded-[14.5px]" />
+            <Portrait
+              heroId={featured.id}
+              framing="bust"
+              className="size-[62px] rounded-[14.5px]"
+            />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="label block !text-[9.5px] !text-gold">Banner em destaque</span>
-            <span className="display block truncate text-[18px] leading-tight">{CURRENT_BANNER.name}</span>
+            <span className="label block !text-[9.5px] !text-gold">
+              Banner em destaque
+            </span>
+            <span className="display block truncate text-[18px] leading-tight">
+              {CURRENT_BANNER.name}
+            </span>
             <span className="mt-1 flex items-center gap-2 text-[11.5px] text-dim">
               <span className="holo-text font-bold">{featured.name}</span>
               <Stars rarity={featured.rarity} size={8} />
@@ -107,33 +139,37 @@ export function Home() {
           <Button
             className="h-[60px] shrink-0 flex-col !items-start !gap-0 !px-4 text-left"
             onClick={() => {
-              if (nebula) {
-                loadBattle(nebula.battle);
-                return go("battle");
-              }
-              go("nebulae");
+              setExpeditionView("nebulae");
+              go("expedition");
             }}
           >
             <span className="flex items-center gap-1.5 text-[15px] font-bold">
               <Cloud size={16} className="text-violet" /> Nebulosas
             </span>
-            <span className="text-[11px] font-medium text-dim">{nebula ? "Voltar à luta" : "Poeira Estelar"}</span>
+            <span className="text-[11px] font-medium text-dim">
+              Poeira e Elixires
+            </span>
           </Button>
           <Button
             variant="gold"
             className="h-[60px] flex-1 !justify-between !px-4 text-left"
             sound="confirm"
             onClick={() => {
-              if (run?.battle) {
-                loadBattle(run.battle);
+              if (ongoing) {
+                loadBattle(ongoing);
                 return go("battle");
               }
+              setExpeditionView("campaign");
               go("expedition");
             }}
           >
             <span className="flex min-w-0 flex-col">
-              <span className="display text-[20px] leading-tight">{expedition.title}</span>
-              <span className="truncate text-[11px] font-semibold opacity-75">{expedition.sub}</span>
+              <span className="display text-[20px] leading-tight">
+                {expedition.title}
+              </span>
+              <span className="truncate text-[11px] font-semibold opacity-75">
+                {expedition.sub}
+              </span>
             </span>
             <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#241703]/12">
               <ExpeditionIcon size={19} />
@@ -152,5 +188,7 @@ function activeFamilies(squad: string[]) {
     const family = HEROES[id as keyof typeof HEROES]?.family;
     if (family) counts.set(family, (counts.get(family) ?? 0) + 1);
   }
-  return [...counts.entries()].filter(([, n]) => n >= 2).map(([f]) => f) as (keyof typeof FAMILY_BONUS)[];
+  return [...counts.entries()]
+    .filter(([, n]) => n >= 2)
+    .map(([f]) => f) as (keyof typeof FAMILY_BONUS)[];
 }

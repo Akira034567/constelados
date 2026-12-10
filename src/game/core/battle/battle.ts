@@ -7,7 +7,7 @@ import { damage, makeEnemy, moveAlong, type Ctx } from "./effects";
 import { executeIntent, planEnemies } from "./enemyAi";
 import { alive, byId, dirTo, enemies, face, heroes, key, manhattan, reachable, same } from "./grid";
 import { logicFor, type SkillLogic } from "./skills";
-import type { BattleState, Command, SkillSlot, StepResult, Unit } from "./types";
+import type { BattleState, Command, EnemyBoost, SkillSlot, StepResult, Unit } from "./types";
 
 export const GRID_W = 5;
 export const GRID_H = 6;
@@ -44,6 +44,8 @@ export interface BattleSetup {
   seed: RngState | string;
   /** Nível dos inimigos (1 se ausente). */
   enemyLevel?: number;
+  /** Reforço dos inimigos (capítulos altos da Carta Celeste). */
+  enemyBoost?: EnemyBoost;
 }
 
 export function createBattle(setup: BattleSetup): StepResult {
@@ -59,6 +61,7 @@ export function createBattle(setup: BattleSetup): StepResult {
     nextId: 1,
     huntUsed: false,
     enemyCursor: 0,
+    ...(setup.enemyBoost && (setup.enemyBoost.hp !== 1 || setup.enemyBoost.atk !== 0) ? { enemyBoost: setup.enemyBoost } : {}),
   };
 
   const families = new Map<string, number>();

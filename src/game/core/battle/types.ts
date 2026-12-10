@@ -72,6 +72,13 @@ export interface BattleState {
   huntUsed: boolean;
   /** Próxima intenção a resolver na fase inimiga. */
   enemyCursor: number;
+  /** Reforço dos inimigos nos capítulos mais altos (multiplica o HP, soma no ataque). Ausente: nenhum. */
+  enemyBoost?: EnemyBoost;
+}
+
+export interface EnemyBoost {
+  hp: number;
+  atk: number;
 }
 
 export type SkillSlot = "skill" | "ult";

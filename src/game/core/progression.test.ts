@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { enemyStats, ENEMIES } from "../data/enemies";
 import { heroStats, HEROES } from "../data/heroes";
-import { ASCENSIONS, battleXp, levelCap, MAX_LEVEL, xpToNext } from "../data/progression";
-import { addXp, ascend, ascendBlock, grantXp } from "./progression";
+import { ASCENSIONS, battleXp, ELIXIR_XP, levelCap, MAX_LEVEL, xpToNext } from "../data/progression";
+import { addXp, ascend, ascendBlock, elixirsFor, feedElixirs, grantXp, levelWithElixirs, xpToReach } from "./progression";
 import { createDefaultSave, newHero } from "./save";
 
 describe("nível", () => {
@@ -30,8 +30,9 @@ describe("nível", () => {
   it("a curva e a experiência por luta", () => {
     expect(xpToNext(1)).toBe(30);
     expect(xpToNext(9)).toBe(110);
-    expect(battleXp(1)).toBe(35);
-    expect(battleXp(10, true)).toBe(240);
+    // Lutas dão pouca experiência: o nível vem dos Elixires.
+    expect(battleXp(1)).toBe(5);
+    expect(battleXp(10, true)).toBe(42);
   });
 
   it("vitória dá experiência só a quem lutou e só a heróis possuídos", () => {
@@ -40,6 +41,38 @@ describe("nível", () => {
     expect(gains).toEqual([{ heroId: "lince", amount: 35, from: 1, to: 2, capped: false }]);
     expect(save.roster.lince).toMatchObject({ level: 2, xp: 5 });
     expect(save.roster.flecha).toMatchObject({ level: 1, xp: 0 });
+  });
+});
+
+describe("Elixires", () => {
+  it("contam a experiência que falta, já descontando a guardada", () => {
+    const hero = newHero(new Date());
+    expect(xpToReach(hero, 3)).toBe(30 + 40);
+    hero.xp = 25;
+    expect(xpToReach(hero, 2)).toBe(5);
+    expect(elixirsFor(hero, 2)).toBe(1);
+    expect(elixirsFor(hero, 1)).toBe(0);
+    // Nunca além do teto da Ascensão.
+    expect(elixirsFor(hero, 40)).toBe(elixirsFor(hero, 10));
+  });
+
+  it("o nível que os Elixires alcançam", () => {
+    const hero = newHero(new Date());
+    expect(levelWithElixirs(hero, 0)).toBe(1);
+    expect(levelWithElixirs(hero, 1)).toBe(2);
+    expect(levelWithElixirs(hero, 10_000)).toBe(10);
+  });
+
+  it("gastar sobe o nível, desconta os Elixires e guarda a sobra", () => {
+    const save = createDefaultSave("elixir");
+    save.elixirs = 5;
+    const use = feedElixirs(save, "lince", 3);
+    expect(use).toMatchObject({ spent: 2, amount: 2 * ELIXIR_XP, from: 1, to: 3 });
+    expect(save.elixirs).toBe(3);
+    expect(save.roster.lince).toMatchObject({ level: 3, xp: 2 * ELIXIR_XP - 70 });
+    expect(() => feedElixirs(save, "lince", 3)).toThrow();
+    expect(() => feedElixirs(save, "lince", 10)).toThrow();
+    expect(() => feedElixirs(save, "orion", 2)).toThrow();
   });
 });
 

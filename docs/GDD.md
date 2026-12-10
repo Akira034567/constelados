@@ -12,51 +12,52 @@ e os leva em **Expedições** pelo mapa estelar até a estrela apagada.
 ## Loop
 
 ```
-Observatório (invocar) → Esquadrão (formação de 4) → Expedição (Fragmentos + XP) → Observatório …
-                                                   ↘ Nebulosas (Poeira + XP) → Ascensão Estelar
+Observatório (invocar) → Esquadrão (formação de 4) → Carta Celeste (Fragmentos + Elixires) → Observatório …
+                                                   ↘ Nebulosas (Poeira + Elixires) → Evoluir e Ascender
 ```
 
-- **Fragmentos de Céu:** a moeda do Observatório. Vêm só da Expedição (vitórias, primeira vitória
-  de cada Céu, metas de turno). Não existe dinheiro real.
+- **Fragmentos de Céu:** a moeda do Observatório. Vêm da Carta Celeste (primeira vitória de cada
+  estágio, estrelas novas, repetições). Não existe dinheiro real.
+- **Elixires Estelares:** sobem o nível dos heróis, na ficha do herói (aba Evoluir). Vêm das
+  vitórias na Carta Celeste e nas Nebulosas; a conta nova começa com 30.
 - **Poeira Estelar:** paga a Ascensão Estelar. Vem das Nebulosas e das duplicatas de heróis já no
   máximo.
-- **Experiência:** toda vitória, na Expedição ou numa Nebulosa, dá experiência a cada herói que
-  entrou na luta (caídos inclusive).
+- **Experiência:** toda vitória dá um pouco a cada herói que entrou na luta (caídos inclusive). O
+  grosso do nível vem dos Elixires, por escolha do jogador.
 
-## Expedição (roguelite)
+## Expedição
 
-O mapa é ramificado, no estilo Slay the Spire. O progresso é salvo a cada nó, então dá para
-fechar o app e voltar.
+A Expedição tem duas abas, lado a lado no topo da tela: a **Carta Celeste** (a campanha) e as
+**Nebulosas** (o farm). O atalho "Nebulosas" da Home abre direto na segunda.
 
-| Nó | Função |
-|---|---|
-| Combate | luta comum |
-| Elite | luta difícil, mais recompensa (próximas versões) |
-| Evento | escolha narrativa (próximas versões) |
-| Santuário | cura e revive o esquadrão |
-| Loja de Astrolábios | relíquias que mudam regras (próximas versões) |
-| Chefe | Eclipse |
+### Carta Celeste (campanha)
 
-**Na fatia vertical:** 5 camadas (Combate → 2 opções de Combate → 2 opções de Combate →
-Santuário → Chefe). O HP dos heróis persiste entre os nós. Heróis derrubados ficam fora até o
-Santuário.
+Cinco capítulos de dez estágios, num mapa vertical: o estágio 1 embaixo e o Eclipse do capítulo
+no alto, ligados por uma trilha que se acende conforme o jogador avança. Cada estágio leva o nome
+de uma estrela de verdade e é uma luta com o esquadrão de HP cheio. Vencer abre o seguinte; o 10º
+de cada capítulo é o chefe, e vencê-lo abre o próximo capítulo. A luta em andamento fica salva.
 
-### Céus (dificuldade)
-
-Antes de partir, o jogador escolhe o Céu. O Céu fixa o nível de todos os inimigos da expedição e
-multiplica os Fragmentos. Vencer o Eclipse de um Céu abre o seguinte e paga +500 Fragmentos na
-primeira vez.
-
-| Céu | Nome | Inimigos | Fragmentos |
+| Capítulo | Nome | Inimigos | Reforço dos inimigos |
 |---|---|---|---|
-| I | Crepúsculo | Nv 1 | ×1 |
-| II | Lua Nova | Nv 10 | ×1,25 |
-| III | Meia-Noite | Nv 20 | ×1,5 |
-| IV | Penumbra | Nv 30 | ×1,75 |
-| V | Eclipse Total | Nv 40 | ×2 |
+| I | Crepúsculo | Nv 1–9 | — |
+| II | Lua Nova | Nv 9–18 | HP ×1,1 |
+| III | Meia-Noite | Nv 18–27 | HP ×1,2, +1 de ataque |
+| IV | Penumbra | Nv 27–36 | HP ×1,32, +1 de ataque |
+| V | Eclipse Total | Nv 36–45 | HP ×1,45, +2 de ataque |
 
-Quem sobe de nível ou ascende no meio da expedição já entra mais forte na luta seguinte. O HP sobe
-junto com o máximo, e quem caiu continua caído.
+Dentro do capítulo, o reforço de HP cresce mais 0,6% por estágio. Os encontros também pesam mais:
+nos capítulos altos entram Sentinelas, Pinça, Cerco, Vórtice, Abismo e os Eclipses coroados.
+
+**Estrelas (até 3 por estágio):** vencer; nenhum herói cair; vencer dentro da meta de turnos.
+
+**Prêmios:**
+- **primeira vitória:** Fragmentos (40 × escala; o chefe, 300 × escala, com escala = 1 + 0,25 por
+  capítulo) e Elixires (3 + 2 por capítulo; o chefe, o triplo);
+- **cada estrela nova** (a 2ª e a 3ª): +25% dos Fragmentos do estágio;
+- **repetir um estágio vencido:** 15% dos Fragmentos e um terço dos Elixires.
+
+A folha do estágio mostra os inimigos (com HP e ataque já reforçados), o nível médio do esquadrão
+contra o da luta ("Equilibrado", "Desafiador", "Muito difícil"), as três estrelas e os prêmios.
 
 ## Combate
 
@@ -65,7 +66,7 @@ junto com o máximo, e quem caiu continua caído.
   fileira de baixo, no centro; as 3 e 4, uma fileira acima, nas pontas. Cada herói entra sempre na
   casa da sua vaga, mesmo que um colega tenha caído, e vaga vazia é permitida. A tela de Esquadrão
   mostra essas duas fileiras casa por casa. Troca-se de posição tocando duas vagas ou arrastando;
-  durante a expedição os membros ficam travados, mas as posições podem mudar entre as lutas.
+  as posições podem mudar entre as lutas.
 - **Ritmo da rodada:** os inimigos se posicionam e **telegrafam** o ataque → você joga → os ataques
   telegrafados acontecem → repete.
 - **Intenções relativas:** a intenção do inimigo é presa à posição e à direção dele. Empurrar,
@@ -83,21 +84,23 @@ junto com o máximo, e quem caiu continua caído.
 - **Colisão:** unidade empurrada contra outra unidade ou contra a borda leva 1 de dano. A unidade
   atingida também leva 1.
 - **Vitória:** derrotar todos os inimigos. Derrota: perder todos os heróis.
-- **Meta de turnos:** vencer dentro da meta rende Fragmentos extras e mantém a partida em 3–5 min.
+- **Meta de turnos:** vencer dentro da meta vale uma estrela (ou +50% nas Nebulosas) e mantém a
+  partida em 3–5 min.
 
 ### Gestos (mobile primeiro)
 
 | Gesto | Efeito |
 |---|---|
+| (nada) | o turno abre com o primeiro herói pronto já escolhido; depois de cada ação, o próximo |
 | tocar no herói | seleciona e mostra o alcance |
 | arrastar o herói | move; a peça flutua acima do dedo e o destino é a casa sob a peça |
 | tocar numa casa azul | move o selecionado (alternativa ao arrasto) |
-| Habilidade / Ultimate | acende os alvos válidos |
+| tocar no ícone da habilidade | arma: acende os alvos válidos (tocar de novo desiste) |
 | **arrastar a mira** (habilidade armada) | de qualquer ponto do tabuleiro, a mira sai do herói em direção ao dedo, com a prévia ao vivo; soltar dispara |
-| arrastar a partir do botão da habilidade | arma e já sai mirando, num gesto só |
+| arrastar a partir do ícone da habilidade | arma e já sai mirando, num gesto só |
 | soltar perto do herói ou sobre o HUD | desiste do tiro (a habilidade continua armada) |
 | tocar num alvo | mostra a prévia (dano, empurrões, HP final) |
-| tocar de novo ou Confirmar | executa |
+| tocar de novo no alvo ou no ícone (que mostra ✓ "Usar") | executa |
 | toque longo | ficha de informação (não existe hover no celular) |
 
 **Miniatura na ficha do herói.** Arrastar gira a miniatura; pinçar (ou a roda do mouse, ou os botões
@@ -128,17 +131,23 @@ A tela responde sempre a quatro perguntas: **quem ataca, quando, quanto e onde**
   Prévia de dano aparece como um fantasma piscando na barra.
 - **Movimento:** casas azuis mostram até onde o herói anda; o caminho aparece em pontos com "N passos"
   ou "perigo −N" se o destino estiver na mira de algum inimigo.
-- **Painel de ação (embaixo, altura fixa):** sem seleção, os 3 passos do turno (Mover → Agir →
-  Encerrar) com o passo da vez aceso; com herói, retrato, pegadas de movimento restante e os botões
-  das habilidades com etiquetas curtas ("avança 2", "2 dano", "empurra"); mirando, o que fazer e
-  Cancelar/Confirmar; com inimigo, a frase do ataque ("Golpe ↓ · 2 de dano no Corvo").
+- **Painel de ação (embaixo, altura fixa):** em cima, quem está escolhido (retrato, HP, ataque,
+  pegadas de movimento, ícone da passiva); embaixo, as habilidades como **ícones grandes** (a arte de
+  cada habilidade), com o nome e, na ultimate, um anel de carga que enche. Ao lado, uma linha do que
+  fazer agora ("Toque numa casa dourada", "Toque de novo para usar") e Cancelar. Com inimigo, a
+  frase do ataque ("Golpe ↓ · 2 de dano no Corvo"). O botão **Encerrar** fica sempre no mesmo lugar,
+  à direita. Não há mais o lembrete "Mover · Agir · Encerrar" a cada turno: o aviso de turno é só o
+  título, e o passo a passo ficou na luta guiada do tutorial.
 - **Bandeja do esquadrão:** rosto de cada herói com vida, estrelas da ultimate, ponto dourado se
   ainda pode agir e ✓ se já agiu. O botão Encerrar diz quantos ainda estão prontos e pulsa em ouro
   quando ninguém falta.
 - **Câmera:** enquadra o tabuleiro no vão entre a fila de cima e o painel de baixo, em qualquer
   tamanho de tela; em telas baixas o HUD encolhe.
-- **"?":** folha "Como jogar" com os 3 passos, a legenda das cores e as dicas de colisão e
+- **"?":** folha "Como jogar" com o turno, a legenda das cores e as dicas de colisão e
   intenção relativa.
+- **Resultado:** as estrelas acendem uma a uma (cada uma com sua nota), com as regras cumpridas ou
+  não, os prêmios, a experiência de cada herói e os botões "Próximo estágio" (ou "Tentar de novo"),
+  "Mapa" e "Esquadrão".
 
 ### Classes
 
@@ -195,8 +204,11 @@ complica.
 
 - **HP:** +4% do HP base por nível (no Nv 40, 2,56× o base). Os Despertares somam por cima.
 - **Ataque:** +1 nos níveis 10, 20, 30 e 40.
-- **Experiência por vitória:** 30 + 5 × nível do inimigo (o chefe vale 3×). Para subir do nível N:
-  20 + 10 × N.
+- **Experiência por vitória:** pouca, 4 + nível do inimigo (o chefe vale 3×). Para subir do nível
+  N: 20 + 10 × N.
+- **Elixires Estelares:** cada um vale 50 de experiência. Na aba Evoluir da ficha: "+1 nível" ou
+  "Até o Nv X" (o máximo que os Elixires da conta pagam, até o teto). A aba acende um ponto verde
+  quando dá para subir de nível ou ascender.
 - **Curas e dano fixo:** o Acorde da Lira acompanha o nível. Colisão, veneno e Espelho continuam
   fixos, valendo mais no começo.
 
@@ -210,26 +222,26 @@ ascender é preciso estar no teto e pagar Poeira Estelar:
 | ✦✦ | Fulgor | +1 de ataque | Nv 30 | 100 |
 | ✦✦✦ | Zênite | +1 de movimento | Nv 40 | 200 |
 
-No teto, a experiência ganha se perde. A ficha do herói mostra o nível, a barra de experiência, as
-três Ascensões e o botão de ascender, com o motivo quando ele está bloqueado.
+No teto, a experiência ganha se perde. A aba Evoluir mostra o nível, a barra de experiência, os
+botões de Elixir, as três Ascensões e o botão de ascender, com o motivo quando ele está bloqueado.
 
 ## Nebulosas (farm)
 
 Nuvens onde as estrelas nascem. Cada Nebulosa é uma luta avulsa: sem mapa, com o esquadrão de HP
-cheio e com uma luta sorteada da lista dela. Rende **Poeira Estelar** (+50% dentro da meta de
-turnos) e experiência. A primeira começa aberta, e vencer uma abre a seguinte. Derrota não custa
-nada.
+cheio e com uma luta sorteada da lista dela. Rende **Poeira Estelar** e **Elixires** (os dois +50%
+dentro da meta de turnos) e um pouco de experiência. A primeira começa aberta, e vencer uma abre a
+seguinte. Derrota não custa nada.
 
-| Nebulosa | Catálogo | Inimigos | Poeira |
-|---|---|---|---|
-| da Lagoa | M8 | Nv 1 | 6 |
-| do Caranguejo | M1 | Nv 10 | 10 |
-| da Águia | M16 | Nv 20 | 16 |
-| Cabeça de Cavalo | B33 | Nv 30 | 24 |
-| de Carina | NGC 3372 | Nv 40 | 32 |
+| Nebulosa | Catálogo | Inimigos | Poeira | Elixires |
+|---|---|---|---|---|
+| da Lagoa | M8 | Nv 1 | 6 | 2 |
+| do Caranguejo | M1 | Nv 10 | 10 | 4 |
+| da Águia | M16 | Nv 20 | 16 | 6 |
+| Cabeça de Cavalo | B33 | Nv 30 | 24 | 8 |
+| de Carina | NGC 3372 | Nv 40 | 32 | 10 |
 
-A luta em andamento fica salva, como a da Expedição. Só uma luta por vez: não se entra numa
-Nebulosa durante uma luta da Expedição, nem o contrário.
+A luta em andamento fica salva, como a da Carta Celeste. Só uma luta por vez: não se entra numa
+Nebulosa durante uma luta da Carta Celeste, nem o contrário.
 
 ## Elenco (fatia vertical)
 
@@ -331,15 +343,27 @@ O conceito é **peças de um tabuleiro astral**.
   - "reduzir movimento";
   - raridade por cor e por contagem de estrelas;
   - intenção inimiga com padrão listrado, não só vermelho.
-- **Qualidade Baixa / Média / Alta:** controla DPR, contorno e bloom.
+- **Qualidade Baixa / Média / Alta:** controla DPR, contorno, bloom e a resolução do céu.
+- **Tutorial:** conta nova abre com a história em quatro cartões (o Eclipse, os heróis, o combate,
+  os Elixires) e "Começar a primeira luta", que entra no estágio 1-1 com uma luta guiada: uma dica
+  no topo reage ao que o jogador faz (andar → tocar no ícone → mirar → usar → casas listradas →
+  encerrar → vez do Eclipse). Depois, dicas de primeira visita (Carta Celeste, Nebulosas, Elixires)
+  que somem ao fechar. "Pular tutorial" na abertura; "Rever o tutorial" nos Ajustes.
+- **Som:** tudo sintetizado na hora (Web Audio, sem arquivos), no mesmo motor do Observatório:
+  sinos de vidro, FM, cordas dedilhadas, sopros e impactos com corpo. Cada evento da batalha tem
+  um som próprio, tocado no instante em que a animação dele começa; os sons variam um pouco de
+  afinação a cada toque e há um limite de vozes simultâneas.
+- **Céu:** nebulosa procedural (ruído com distorção de domínio, faixa galáctica, poeira escura e
+  poeira de estrelas) assada uma vez num cubemap, estrelas com magnitude, cor de temperatura e
+  espículas nas mais brilhantes, estrelas cadentes e vinheta.
 - **App instalável (PWA):** funciona offline.
 
 ## Roadmap
 
 | Marco | Conteúdo |
 |---|---|
-| 0 — fatia vertical (este repo) | gacha completo, 8 heróis, 3 inimigos + chefe, expedição de 5 camadas, PWA |
-| 1 — profundidade | ~~níveis de herói~~ (feito: nível, Ascensão Estelar, Nebulosas, Céus), Elite, Eventos, Loja de Astrolábios, segundo banner, novos heróis do [elenco de 100](ELENCO.md) |
+| 0 — fatia vertical (este repo) | gacha completo, 8 heróis, 3 inimigos + chefe, expedição (hoje a Carta Celeste), PWA |
+| 1 — profundidade | ~~níveis de herói~~ (feito: nível, Ascensão Estelar, Nebulosas, Carta Celeste com 50 estágios, Elixires, tutorial), Elite, Eventos, Loja de Astrolábios, segundo banner, novos heróis do [elenco de 100](ELENCO.md) |
 | 2 — conta na nuvem | Supabase: save na nuvem e puxadas validadas no servidor (Edge Function) |
 | 3 — arte | modelos GLB animados, trilha sonora, dublagem curta |
 | 4 — lojas | empacotar com Capacitor para Android/iOS |

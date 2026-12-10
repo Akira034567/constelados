@@ -18,7 +18,7 @@ import {
   type StepResult,
 } from "../game/core/battle";
 import type { Dir, Pos } from "../game/core/types";
-import { haptic, sfx } from "../ui/feedback";
+import { battleSfx, haptic, sfx, stopBattleSfx } from "../ui/feedback";
 import { finishBattle, persistBattle, type BattleReport } from "./meta";
 
 export interface FxItem {
@@ -134,21 +134,33 @@ function pushFx(events: BattleEvent[]): number {
   }
   const keep = get().fx.filter((item) => item.at > now - 2500);
   set({ fx: [...keep, ...items] });
-  playSounds(events);
+  // Cada som no instante em que a animação dele começa.
+  battleSfx(items);
+  const ult = items.find(
+    (i) => i.event.t === "ult" || i.event.t === "supernova",
+  );
+  if (ult) haptic("heavy");
+  const hit = items.find((i) => i.event.t === "damage");
+  if (hit) setTimeout(() => haptic("hit"), Math.max(0, hit.at - now));
   return t;
 }
 
-function playSounds(events: BattleEvent[]): void {
-  const first = (t: BattleEvent["t"]) => events.find((e) => e.t === t);
-  const attack = first("attack");
-  if (first("ult") || first("supernova")) {
-    sfx("confirm");
-    haptic("heavy");
+/**
+ * O próximo herói que ainda pode agir, na ordem da formação, a partir de `after` (para o turno já
+ * abrir com alguém na mão e passar para o seguinte depois de cada ação).
+ */
+function nextReady(
+  state: BattleState,
+  after: string | null = null,
+): string | null {
+  if (state.phase !== "player") return null;
+  const team = state.units.filter((u) => u.side === "hero");
+  const start = after ? team.findIndex((u) => u.id === after) + 1 : 0;
+  for (let k = 0; k < team.length; k++) {
+    const u = team[(start + k) % team.length]!;
+    if (u.hp > 0 && !u.acted) return u.id;
   }
-  if (attack && attack.t === "attack") sfx(attack.style === "shot" || attack.style === "gold" ? "shot" : attack.style === "magic" ? "heal" : "hit");
-  if (first("damage")) haptic("hit");
-  if (first("heal")) sfx("heal");
-  if (first("move")) sfx("move");
+  return null;
 }
 
 // ------------------------------------------------------------------ ciclo de vida
@@ -172,6 +184,7 @@ export function loadBattle(state: BattleState): void {
     finished: false,
   });
   if (state.phase === "enemy") void runEnemyPhase(session);
+  else set({ selectedId: nextReady(state) });
 }
 
 function commit(result: StepResult, opts: { keepUndo?: boolean } = {}): number {
@@ -184,8 +197,15 @@ function commit(result: StepResult, opts: { keepUndo?: boolean } = {}): number {
 
 function checkEnd(delay: number): void {
   const { state, finished } = get();
-  if (!state || finished || (state.phase !== "won" && state.phase !== "lost")) return;
-  set({ finished: true, busy: true, selectedId: null, mode: "idle", preview: null });
+  if (!state || finished || (state.phase !== "won" && state.phase !== "lost"))
+    return;
+  set({
+    finished: true,
+    busy: true,
+    selectedId: null,
+    mode: "idle",
+    preview: null,
+  });
   const current = session;
   void wait(delay + 700).then(() => {
     if (current !== session) return;
@@ -202,7 +222,14 @@ export function select(id: string | null): void {
   const { state } = get();
   if (id && state && !byId(state, id)) return;
   aimBase = null;
-  set({ selectedId: id, mode: "idle", picks: [], preview: null, inspectId: null, aim: null });
+  set({
+    selectedId: id,
+    mode: "idle",
+    picks: [],
+    preview: null,
+    inspectId: null,
+    aim: null,
+  });
   if (id) {
     sfx("select");
     haptic("select");
@@ -214,7 +241,9 @@ export function moveSelected(to: Pos): boolean {
   if (!state || !selectedId || busy) return false;
   if (!moveOptions(state, selectedId).has(key(to))) return false;
   const before = state;
-  commit(applyCommand(state, { type: "move", unitId: selectedId, to }), { keepUndo: true });
+  commit(applyCommand(state, { type: "move", unitId: selectedId, to }), {
+    keepUndo: true,
+  });
   set((s) => ({ undo: [...s.undo, before] }));
   return true;
 }
@@ -228,7 +257,8 @@ export function beginSkill(slot: SkillSlot): void {
   sfx("select");
   // Um único alvo possível numa habilidade de um passo (as Asas do Cisne): já mostra a prévia.
   const unit = byId(state, selectedId)!;
-  if (targets.length === 1 && skillLogic(unit, slot)?.steps === 1) pick(targets[0]!);
+  if (targets.length === 1 && skillLogic(unit, slot)?.steps === 1)
+    pick(targets[0]!);
 }
 
 function pick(p: Pos): void {
@@ -249,21 +279,36 @@ function pick(p: Pos): void {
     sfx("select");
     return;
   }
-  set({ picks: next, mode: "confirm", preview: applyCommand(state, { type: "skill", unitId: selectedId, slot, picks: next }) });
+  set({
+    picks: next,
+    mode: "confirm",
+    preview: applyCommand(state, {
+      type: "skill",
+      unitId: selectedId,
+      slot,
+      picks: next,
+    }),
+  });
 }
 
 export function confirmSkill(): void {
   const { state, selectedId, slot, picks, mode, busy } = get();
   if (!state || !selectedId || mode !== "confirm" || busy) return;
-  const result = applyCommand(state, { type: "skill", unitId: selectedId, slot, picks });
+  const result = applyCommand(state, {
+    type: "skill",
+    unitId: selectedId,
+    slot,
+    picks,
+  });
   set({ mode: "idle", picks: [], preview: null, busy: true });
   const duration = commit(result);
   void wait(duration).then(() => {
     if (!get().finished) set({ busy: false });
   });
-  // O Órion pode ter recuperado a ação; senão, libera a seleção para o próximo herói.
+  // O Órion pode ter recuperado a ação; senão, a seleção passa para o próximo herói pronto.
   const after = byId(result.state, selectedId);
-  if (!after || after.acted) set({ selectedId: null });
+  if (!get().finished && (!after || after.acted))
+    set({ selectedId: nextReady(result.state, selectedId) });
 }
 
 export function cancelSkill(): void {
@@ -274,15 +319,23 @@ export function cancelSkill(): void {
 // ------------------------------------------------------------------ mira por arrasto
 
 /** Como estava a mira antes do arrasto, para desistir sem perder as escolhas anteriores. */
-let aimBase: { mode: Mode; picks: Pos[]; preview: StepResult | null } | null = null;
+let aimBase: { mode: Mode; picks: Pos[]; preview: StepResult | null } | null =
+  null;
 
 /** Escolhas já fechadas (sem a do passo que está sendo mirado). */
-const settledPicks = (mode: Mode, picks: Pos[]) => (mode === "confirm" ? picks.slice(0, -1) : picks);
+const settledPicks = (mode: Mode, picks: Pos[]) =>
+  mode === "confirm" ? picks.slice(0, -1) : picks;
 
 /** Começa a mirar arrastando. A habilidade precisa estar armada (`beginSkill`). */
 export function startAim(): boolean {
   const { state, selectedId, mode, picks, preview, busy } = get();
-  if (!state || !selectedId || busy || (mode !== "target" && mode !== "confirm")) return false;
+  if (
+    !state ||
+    !selectedId ||
+    busy ||
+    (mode !== "target" && mode !== "confirm")
+  )
+    return false;
   const unit = byId(state, selectedId);
   if (!unit) return false;
   aimBase = { mode, picks, preview };
@@ -304,18 +357,29 @@ export function updateAim(point: { x: number; y: number }): void {
   let target: Pos | null = null;
   if (logic.aim === "dir") {
     dir = snapDir(aim.from, point);
-    target = dir === null ? null : aimTarget(state, selectedId, slot, dir, base);
+    target =
+      dir === null ? null : aimTarget(state, selectedId, slot, dir, base);
   } else {
     target = nearestTarget(skillTargets(state, selectedId, slot, base), point);
   }
-  const changed = !(target && aim.target ? same(target, aim.target) : target === aim.target);
+  const changed = !(target && aim.target
+    ? same(target, aim.target)
+    : target === aim.target);
   set({ aim: { ...aim, point, dir, target, final } });
   if (!changed) return;
   if (target) haptic("select");
   set({
     mode: "target",
     picks: base,
-    preview: target && final ? applyCommand(state, { type: "skill", unitId: selectedId, slot, picks: [...base, target] }) : null,
+    preview:
+      target && final
+        ? applyCommand(state, {
+            type: "skill",
+            unitId: selectedId,
+            slot,
+            picks: [...base, target],
+          })
+        : null,
   });
 }
 
@@ -337,14 +401,24 @@ export function endAim(): void {
     sfx("select");
     return;
   }
-  set({ mode: "confirm", picks, preview: applyCommand(state, { type: "skill", unitId: selectedId, slot, picks }) });
+  set({
+    mode: "confirm",
+    picks,
+    preview: applyCommand(state, {
+      type: "skill",
+      unitId: selectedId,
+      slot,
+      picks,
+    }),
+  });
   confirmSkill();
 }
 
 export function cancelAim(): void {
   const before = aimBase;
   aimBase = null;
-  if (before) set({ mode: before.mode, picks: before.picks, preview: before.preview });
+  if (before)
+    set({ mode: before.mode, picks: before.picks, preview: before.preview });
   set({ aim: null });
 }
 
@@ -352,7 +426,14 @@ export function undoMove(): void {
   const { undo, busy } = get();
   const previous = undo[undo.length - 1];
   if (!previous || busy) return;
-  set({ state: previous, undo: undo.slice(0, -1), mode: "idle", picks: [], preview: null, fx: [] });
+  set({
+    state: previous,
+    undo: undo.slice(0, -1),
+    mode: "idle",
+    picks: [],
+    preview: null,
+    fx: [],
+  });
   persistBattle(previous);
   sfx("tap");
 }
@@ -377,7 +458,8 @@ async function runEnemyPhase(current: number): Promise<void> {
     state = result.state;
     await wait(duration + 260);
   }
-  if (current === session && !get().finished) set({ busy: false });
+  if (current === session && !get().finished)
+    set({ busy: false, selectedId: state ? nextReady(state) : null });
 }
 
 /** Toque numa casa: seleciona, move, mira ou confirma, conforme o modo. */
@@ -406,12 +488,25 @@ export function inspect(id: string | null): void {
 
 export function setDrag(id: string | null, hovered: Pos | null = null): void {
   const current = get();
-  if (current.dragId === id && ((hovered === null && current.hovered === null) || (hovered && current.hovered && same(hovered, current.hovered)))) return;
+  if (
+    current.dragId === id &&
+    ((hovered === null && current.hovered === null) ||
+      (hovered && current.hovered && same(hovered, current.hovered)))
+  )
+    return;
   set({ dragId: id, hovered });
 }
 
 export function leaveBattle(): void {
   session++;
+  stopBattleSfx();
   aimBase = null;
-  set({ state: null, outcome: null, finished: false, busy: false, fx: [], aim: null });
+  set({
+    state: null,
+    outcome: null,
+    finished: false,
+    busy: false,
+    fx: [],
+    aim: null,
+  });
 }

@@ -1,14 +1,14 @@
 import { CURRENT_BANNER } from "../data/banners";
 import { HEROES, HERO_IDS, MAX_AWAKENING, type HeroId } from "../data/heroes";
 import { nebulaById } from "../data/nebulae";
-import { levelCap, MAX_ASCENSION, xpToNext } from "../data/progression";
-import { SKIES } from "../data/skies";
+import { STAGES } from "../data/campaign";
+import { levelCap, MAX_ASCENSION, STARTER_ELIXIRS, xpToNext } from "../data/progression";
 import type { BattleState } from "./battle";
+import type { StageBattle } from "./campaign";
 import { emptyPity, type PityState } from "./gacha";
 import { randomSeed, seedState, type RngState } from "./rng";
-import type { RunState } from "./run";
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export const SAVE_KEY = "constelados.save";
 export const STARTER_HEROES: HeroId[] = ["lince", "flecha", "corvo"];
 export const STARTER_FRAGMENTS = 2000;
@@ -56,6 +56,24 @@ export const squadMembers = (squad: Squad): { heroId: HeroId; slot: number }[] =
 /** Só os heróis da formação, na ordem das vagas. */
 export const squadIds = (squad: Squad): HeroId[] => squad.filter((id): id is HeroId => !!id);
 
+/** Até onde o jogador chegou na Carta Celeste. */
+export interface CampaignProgress {
+  /** Quantos estágios já foram vencidos (o próximo a jogar é este índice). */
+  cleared: number;
+  /** Melhor resultado (0–3 estrelas) de cada estágio, pelo índice. */
+  stars: number[];
+}
+
+/** Passos do tutorial já vistos. */
+export interface TutorialFlags {
+  /** A abertura (história e o que fazer). */
+  intro: boolean;
+  /** A primeira luta guiada. */
+  battle: boolean;
+  /** Evoluir um herói com Elixir. */
+  level: boolean;
+}
+
 export interface SaveData {
   saveVersion: number;
   seed: string;
@@ -63,20 +81,26 @@ export interface SaveData {
   updatedAt: string;
   fragments: number;
   dust: number;
+  /** Elixires Estelares: a experiência que o jogador gasta para subir o nível dos heróis. */
+  elixirs: number;
   roster: Partial<Record<HeroId, OwnedHero>>;
   squad: Squad;
   gacha: { rng: RngState; pity: Record<string, PityState> };
-  run: RunState | null;
-  /** Contador de expedições, para cada uma ter semente própria. */
-  runCount: number;
+  campaign: CampaignProgress;
+  /** Luta de estágio em andamento. */
+  stage: StageBattle | null;
+  /** Contador de lutas de estágio (semente de cada uma). */
+  stageCount: number;
   nebula: NebulaBattle | null;
   /** Contador de lutas nas Nebulosas (semente de cada uma). */
   nebulaCount: number;
-  /** Maior Céu vencido (0 = nenhum) e quantas Nebulosas já foram vencidas, na ordem. */
-  progress: { skyCleared: number; nebulaCleared: number };
+  /** Quantas Nebulosas já foram vencidas, na ordem. */
+  progress: { nebulaCleared: number };
   settings: Settings;
-  stats: { pulls: number; battlesWon: number; runsWon: number; runsLost: number; bossCleared: boolean };
-  flags: { firstPullDone: boolean };
+  stats: { pulls: number; battlesWon: number; bossCleared: boolean };
+  tutorial: TutorialFlags;
+  /** `tips`: dicas de primeira visita já fechadas (por id). */
+  flags: { firstPullDone: boolean; tips: string[] };
 }
 
 export function defaultSettings(): Settings {
@@ -95,17 +119,20 @@ export function createDefaultSave(seed = randomSeed(), now = new Date()): SaveDa
     updatedAt: iso,
     fragments: STARTER_FRAGMENTS,
     dust: 0,
+    elixirs: STARTER_ELIXIRS,
     roster,
     squad: padSquad([...STARTER_HEROES]),
     gacha: { rng: seedState(`${seed}:gacha`), pity: { [CURRENT_BANNER.id]: emptyPity() } },
-    run: null,
-    runCount: 0,
+    campaign: { cleared: 0, stars: [] },
+    stage: null,
+    stageCount: 0,
     nebula: null,
     nebulaCount: 0,
-    progress: { skyCleared: 0, nebulaCleared: 0 },
+    progress: { nebulaCleared: 0 },
     settings: defaultSettings(),
-    stats: { pulls: 0, battlesWon: 0, runsWon: 0, runsLost: 0, bossCleared: false },
-    flags: { firstPullDone: false },
+    stats: { pulls: 0, battlesWon: 0, bossCleared: false },
+    tutorial: { intro: false, battle: false, level: false },
+    flags: { firstPullDone: false, tips: [] },
   };
 }
 
@@ -132,8 +159,30 @@ export function cleanSquad(list: unknown[], roster: SaveData["roster"]): Squad {
 // ------------------------------------------------------------------ migrações e saneamento
 
 type Doc = Record<string, unknown>;
-/** Cada migração leva o documento da versão N para N+1. A v1 é a primeira: ainda não há nenhuma. */
-const MIGRATIONS: Record<number, (doc: Doc) => Doc> = {};
+/** Cada migração leva o documento da versão N para N+1. */
+const MIGRATIONS: Record<number, (doc: Doc) => Doc> = {
+  /**
+   * v1 → v2: a expedição em roguelite virou a Carta Celeste. Cada Céu vencido vale o capítulo
+   * inteiro (com uma estrela por estágio); a expedição em andamento se perde, e a conta ganha os
+   * Elixires iniciais, já que as lutas agora dão bem menos experiência.
+   */
+  1: (doc) => {
+    const progress = isRecord(doc.progress) ? doc.progress : {};
+    const stats = isRecord(doc.stats) ? doc.stats : {};
+    const skies = num(progress.skyCleared, bool(stats.bossCleared, false) ? 1 : 0);
+    const cleared = Math.min(STAGES.length, skies * 10);
+    const rest = { ...doc };
+    delete rest.run;
+    delete rest.runCount;
+    return {
+      ...rest,
+      saveVersion: 2,
+      elixirs: num(doc.elixirs, STARTER_ELIXIRS),
+      campaign: { cleared, stars: Array.from({ length: cleared }, () => 1) },
+      progress: { nebulaCleared: num(progress.nebulaCleared, 0) },
+    };
+  },
+};
 
 export function migrate(doc: Doc, from: number, to = SAVE_VERSION): Doc {
   let current = doc;
@@ -200,11 +249,21 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
   const quality = settingsDoc.quality === "low" || settingsDoc.quality === "high" || settingsDoc.quality === "medium" ? settingsDoc.quality : base.settings.quality;
   const statsDoc = isRecord(doc.stats) ? doc.stats : {};
   const flagsDoc = isRecord(doc.flags) ? doc.flags : {};
-  const run = isRecord(doc.run) && Array.isArray(doc.run.nodes) && Array.isArray(doc.run.party) ? sanitizeRun(doc.run, roster) : null;
+  const tutorialDoc = isRecord(doc.tutorial) ? doc.tutorial : {};
   const nebulaDoc = isRecord(doc.nebula) ? doc.nebula : null;
   const nebula =
     nebulaDoc && typeof nebulaDoc.nebulaId === "string" && nebulaById(nebulaDoc.nebulaId) && isRecord(nebulaDoc.battle) && Array.isArray(nebulaDoc.battle.units)
       ? { nebulaId: nebulaDoc.nebulaId, battle: nebulaDoc.battle as unknown as BattleState }
+      : null;
+  const campaignDoc = isRecord(doc.campaign) ? doc.campaign : {};
+  const cleared = Math.min(STAGES.length, num(campaignDoc.cleared, 0));
+  const stars = (Array.isArray(campaignDoc.stars) ? campaignDoc.stars : []).slice(0, STAGES.length).map((n) => Math.min(3, num(n, 0)));
+  const stageDoc = isRecord(doc.stage) ? doc.stage : null;
+  const stageIndex = stageDoc ? num(stageDoc.stageIndex, -1, -1) : -1;
+  // Uma luta por vez: se houver as duas (save mexido à mão), fica a da Nebulosa.
+  const stage =
+    !nebula && stageDoc && stageIndex >= 0 && stageIndex <= cleared && STAGES[stageIndex] && isRecord(stageDoc.battle) && Array.isArray(stageDoc.battle.units)
+      ? { stageIndex, battle: stageDoc.battle as unknown as BattleState }
       : null;
   const progressDoc = isRecord(doc.progress) ? doc.progress : {};
   const bossCleared = bool(statsDoc.bossCleared, false);
@@ -216,18 +275,16 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
     updatedAt: typeof doc.updatedAt === "string" ? doc.updatedAt : base.updatedAt,
     fragments: num(doc.fragments, base.fragments),
     dust: num(doc.dust, 0),
+    elixirs: num(doc.elixirs, base.elixirs),
     roster,
     squad: squadIds(squad).length > 0 ? squad : padSquad(Object.keys(roster) as HeroId[]),
     gacha: { rng: isRngState(gachaDoc.rng) ? gachaDoc.rng : base.gacha.rng, pity },
-    run,
-    runCount: num(doc.runCount, 0),
+    campaign: { cleared, stars },
+    stage,
+    stageCount: num(doc.stageCount, 0),
     nebula,
     nebulaCount: num(doc.nebulaCount, 0),
-    progress: {
-      // Saves de antes dos Céus: quem já venceu o Eclipse venceu o Céu I.
-      skyCleared: Math.min(SKIES.length, num(progressDoc.skyCleared, bossCleared ? 1 : 0)),
-      nebulaCleared: num(progressDoc.nebulaCleared, 0),
-    },
+    progress: { nebulaCleared: num(progressDoc.nebulaCleared, 0) },
     settings: {
       quality,
       reducedMotion: bool(settingsDoc.reducedMotion, base.settings.reducedMotion),
@@ -237,34 +294,18 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
     stats: {
       pulls: num(statsDoc.pulls, 0),
       battlesWon: num(statsDoc.battlesWon, 0),
-      runsWon: num(statsDoc.runsWon, 0),
-      runsLost: num(statsDoc.runsLost, 0),
       bossCleared,
     },
-    flags: { firstPullDone: bool(flagsDoc.firstPullDone, false) },
+    tutorial: {
+      intro: bool(tutorialDoc.intro, false),
+      battle: bool(tutorialDoc.battle, false),
+      level: bool(tutorialDoc.level, false),
+    },
+    flags: {
+      firstPullDone: bool(flagsDoc.firstPullDone, false),
+      tips: Array.isArray(flagsDoc.tips) ? flagsDoc.tips.filter((t): t is string => typeof t === "string").slice(0, 50) : [],
+    },
   };
-}
-
-/**
- * Expedições salvas antes dos Despertares especiais não guardavam o Despertar; antes dos níveis,
- * nem nível, Ascensão, vaga ou Céu. O que falta vem da coleção (ou da ordem da lista).
- */
-function sanitizeRun(doc: Doc, roster: SaveData["roster"]): RunState {
-  const run = doc as unknown as RunState;
-  const party = (doc.party as unknown[]).filter(isRecord).map((m, i) => {
-    const member = m as unknown as RunState["party"][number];
-    const owned = isHero(member.heroId) ? roster[member.heroId] : undefined;
-    return {
-      ...member,
-      awakening: Math.min(MAX_AWAKENING, num(m.awakening, owned?.awakening ?? 0)),
-      level: num(m.level, 1, 1),
-      ascension: Math.min(MAX_ASCENSION, num(m.ascension, 0)),
-      shield: num(m.shield, 0),
-      slot: Math.min(SQUAD_SIZE - 1, num(m.slot, i)),
-    };
-  });
-  const sky = Math.min(SKIES.length, num(doc.sky, 1, 1));
-  return { ...run, party, sky, enemyLevel: num(doc.enemyLevel, SKIES[sky - 1]!.enemyLevel, 1) };
 }
 
 // ------------------------------------------------------------------ persistência
@@ -304,9 +345,9 @@ export function writeSave(storage: SaveStorage | null, save: SaveData): void {
 
 // ------------------------------------------------------------------ código de exportação
 
-/** Código copiável: JSON em base64 (UTF-8), sem a expedição em andamento para ficar curto. */
+/** Código copiável: JSON em base64 (UTF-8), sem a luta em andamento para ficar curto. */
 export function exportCode(save: SaveData): string {
-  const bytes = new TextEncoder().encode(JSON.stringify({ ...save, run: null }));
+  const bytes = new TextEncoder().encode(JSON.stringify({ ...save, stage: null, nebula: null }));
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
   return btoa(binary);

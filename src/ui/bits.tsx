@@ -1,4 +1,4 @@
-import { Crosshair, Gem, Heart, Shield, Sparkles, Swords, type LucideIcon } from "lucide-react";
+import { Crosshair, FlaskConical, Gem, Heart, Shield, Sparkles, Swords, type LucideIcon } from "lucide-react";
 import type { HeroClass, Rarity } from "../game/core/types";
 
 export const RARITY_COLOR: Record<Rarity, string> = {
@@ -60,6 +60,16 @@ export function Dust({ value, className = "" }: { value: number; className?: str
   return (
     <span className={`inline-flex items-center gap-1 font-semibold tabular-nums ${className}`}>
       <Sparkles size={14} className="text-violet" aria-hidden="true" />
+      {value.toLocaleString("pt-BR")}
+    </span>
+  );
+}
+
+/** Elixir Estelar: a experiência que o jogador gasta nos heróis. */
+export function Elixirs({ value, className = "", size = 14 }: { value: number; className?: string; size?: number }) {
+  return (
+    <span className={`inline-flex items-center gap-1 font-semibold tabular-nums ${className}`}>
+      <FlaskConical size={size} className="text-heal" aria-hidden="true" />
       {value.toLocaleString("pt-BR")}
     </span>
   );

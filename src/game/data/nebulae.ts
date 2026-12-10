@@ -1,6 +1,6 @@
 /**
  * Nebulosas: o lugar de farmar. Nuvens de gás e poeira onde as estrelas nascem. Cada uma é uma luta
- * avulsa e repetível (sem mapa, HP cheio) que rende Poeira Estelar, para a Ascensão, e experiência.
+ * avulsa e repetível (sem mapa, HP cheio) que rende Poeira Estelar, para a Ascensão, e Elixires.
  * Vencer uma abre a seguinte.
  */
 export interface NebulaDef {
@@ -12,6 +12,8 @@ export interface NebulaDef {
   level: number;
   /** Poeira Estelar por vitória (+50% dentro da meta de turnos). */
   dust: number;
+  /** Elixires Estelares por vitória (+50% dentro da meta de turnos). */
+  elixirs: number;
   /** Lutas possíveis: cada entrada sorteia uma. */
   encounters: string[];
   lore: string;
@@ -24,6 +26,7 @@ export const NEBULAE: NebulaDef[] = [
     catalog: "M8",
     level: 1,
     dust: 6,
+    elixirs: 2,
     encounters: ["vanguarda", "emboscada"],
     lore: "Uma lagoa de gás rosado em Sagitário. Até a olho nu ela aparece, como uma mancha de luz.",
   },
@@ -33,6 +36,7 @@ export const NEBULAE: NebulaDef[] = [
     catalog: "M1",
     level: 10,
     dust: 10,
+    elixirs: 4,
     encounters: ["vanguarda", "lentes-gemeas", "emboscada"],
     lore: "O que sobrou de uma estrela que explodiu em 1054. No coração, um pulsar ainda gira 30 vezes por segundo.",
   },
@@ -42,6 +46,7 @@ export const NEBULAE: NebulaDef[] = [
     catalog: "M16",
     level: 20,
     dust: 16,
+    elixirs: 6,
     encounters: ["lentes-gemeas", "horizonte"],
     lore: "Abriga os Pilares da Criação, colunas de poeira onde estrelas novas estão nascendo agora mesmo.",
   },
@@ -51,6 +56,7 @@ export const NEBULAE: NebulaDef[] = [
     catalog: "B33",
     level: 30,
     dust: 24,
+    elixirs: 8,
     encounters: ["horizonte", "gravidade"],
     lore: "Uma nuvem escura recortada contra o brilho vermelho atrás dela, logo abaixo do cinturão do Órion.",
   },
@@ -60,6 +66,7 @@ export const NEBULAE: NebulaDef[] = [
     catalog: "NGC 3372",
     level: 40,
     dust: 32,
+    elixirs: 10,
     encounters: ["gravidade", "horizonte", "lentes-gemeas"],
     lore: "Quatro vezes maior que a de Órion e só visível do hemisfério sul. Ali mora Eta Carinae, prestes a explodir.",
   },
