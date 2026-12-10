@@ -550,7 +550,8 @@ function PhaseBanner({
             enemy: false,
           },
     );
-    const id = setTimeout(() => setShown(null), 950);
+    // O aviso do inimigo sai antes: o primeiro ataque dele começa logo depois (`runEnemyPhase`).
+    const id = setTimeout(() => setShown(null), phase === "enemy" ? 560 : 950);
     return () => clearTimeout(id);
   }, [phase, turn]);
   return (

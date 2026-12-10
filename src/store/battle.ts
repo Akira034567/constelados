@@ -99,7 +99,8 @@ function gap(event: BattleEvent): number {
     case "move":
       return 110 * Math.max(1, event.path.length - 1);
     case "attack":
-      return 170;
+      // Os golpes do Eclipse têm um respiro a mais, para dar tempo de ler o efeito (o Meteoro voa).
+      return event.style === "dark" ? 240 : 170;
     case "beam":
       return 70;
     case "push":
@@ -467,7 +468,8 @@ export function endTurn(): void {
 async function runEnemyPhase(current: number): Promise<void> {
   set({ busy: true });
   let state = get().state;
-  await wait(420);
+  // Espera o aviso "Vez do Eclipse" sair da frente do tabuleiro.
+  await wait(720);
   while (state && state.phase === "enemy") {
     if (current !== session) return;
     const result = advanceEnemyPhase(state);

@@ -139,7 +139,8 @@ A tela responde sempre a quatro perguntas: **quem ataca, quando, quanto e onde**
   fazer agora ("Toque numa casa dourada", "Toque de novo para usar") e Cancelar. Com inimigo, a
   frase do ataque ("Golpe ↓ · 2 de dano no Corvo"). O botão **Encerrar** fica sempre no mesmo lugar,
   à direita. Não há mais o lembrete "Mover · Agir · Encerrar" a cada turno: o aviso de turno é só o
-  título, e o passo a passo ficou na luta guiada do tutorial.
+  título, e o passo a passo ficou na luta guiada do tutorial. O "Vez do Eclipse" sai da tela antes
+  do primeiro ataque inimigo, para não cobrir o efeito dele.
 - **Bandeja do esquadrão:** rosto de cada herói com vida, estrelas da ultimate, ponto dourado se
   ainda pode agir e ✓ se já agiu. O botão Encerrar diz quantos ainda estão prontos e pulsa em ouro
   quando ninguém falta.
@@ -400,6 +401,22 @@ O conceito é **peças de um tabuleiro astral**.
   do herói.
 - **Tabuleiro:** uma carta celeste flutuante num céu de nebulosa. Bloom só nas estrelas e nas
   habilidades.
+- **Efeitos dos ataques:** cada herói tem uma assinatura em `src/game/render/vfx/profiles.ts`:
+  - a cor da energia e uma segunda cor (as paletas dos modelos são escuras demais para brilhar);
+  - um desenho que voa junto: penas no Corvo, notas na Lira, gotas no Aquário, brasas na Fênix,
+    engrenagens nos instrumentos, pétalas na Virgem;
+  - o jeito do golpe: corte em arco (lâmina), três riscos (garra), estocada (ferrão, bico, lança),
+    pancada com onda no chão e lascas (clava, casco, escudo), flecha que risca o ar ou esfera com
+    rastro. A cura chega em arcos de luz até o aliado.
+
+  Os inimigos usam a energia escura do Eclipse, com o tom de cada um: o Meteoro cai do alto, a
+  Labareda sopra um leque de fogo, o Buraco Negro puxa num redemoinho, o Magnetar solta ondas.
+  - **Ultimate:** a tela escurece, a constelação do herói se desenha no céu sobre o tabuleiro, a
+    luz da estrela mais brilhante desce até ele e só então o golpe sai, maior.
+  - **Motor:** partículas instanciadas (um desenho só para todas, com um atlas gerado em canvas) e
+    formas com shader próprio: corte, onda no chão, raio, coluna de luz, círculo mágico e escudo. O
+    brilho vem no próprio desenho, então funciona sem bloom; na qualidade Alta o bloom soma. A
+    qualidade Baixa usa metade das partículas, e "reduzir movimento" tira o tremor e o escurecer.
 - **Modelo final:** cada herói ganha um modelo próprio, feito fora do jogo (hoje no Meshy, com
   milhões de triângulos), que entra **parado, sem esqueleto nem animação**, na pose do modelo.
   `scripts/reduce-hero.mjs` tira duas versões do mesmo original sem mudar a aparência:

@@ -47,6 +47,8 @@ import { EnemyFigure } from "./EnemyFigure";
 import { Figurine } from "./Figurine";
 import { useReducedMotion } from "./quality";
 import { GEO, glow, toon } from "./toon";
+import { BattleVfx } from "./vfx/BattleVfx";
+import { vfxBridge } from "./vfx/bridge";
 
 const W = BOARD_W;
 const H = BOARD_H;
@@ -142,9 +144,11 @@ function BattleCamera() {
       .reduce((acc, f) => acc + (f.event.t === "damage" ? f.event.amount : 0), 0);
     const t = clock.elapsedTime;
     const sway = reduced ? 0 : 0.05;
+    // Tremor: o dano do momento e os impulsos dos efeitos (golpes pesados, ultimates).
+    const jolt = reduced ? 0 : Math.min(shake, 6) * 0.012 + vfxBridge.shake * 0.07;
     camera.position.set(
-      base.current.x + Math.sin(t * 0.3) * sway + (reduced ? 0 : (Math.random() - 0.5) * Math.min(shake, 6) * 0.012),
-      base.current.y + (reduced ? 0 : (Math.random() - 0.5) * Math.min(shake, 6) * 0.012),
+      base.current.x + Math.sin(t * 0.3) * sway + (Math.random() - 0.5) * jolt,
+      base.current.y + (Math.random() - 0.5) * jolt,
       base.current.z,
     );
     camera.lookAt(LOOK);
@@ -642,7 +646,6 @@ function FloorRing({ unit }: { unit: Unit }) {
 function UnitPiece({ unit }: { unit: Unit }) {
   const group = useRef<THREE.Group>(null);
   const turn = useRef<THREE.Group>(null);
-  const flash = useRef<THREE.Group>(null);
   const reduced = useReducedMotion();
   const visual = useRef<THREE.Vector3 | null>(null);
   const yaw = useRef<number | null>(null);
@@ -650,6 +653,16 @@ function UnitPiece({ unit }: { unit: Unit }) {
   const isHero = unit.side === "hero";
   // A coroa do Eclipse fica sempre de frente para a câmera.
   const turns = unit.kind !== "eclipse";
+
+  // Os efeitos acertam a peça onde ela está desenhada (no meio do pulo, da investida, do empurrão).
+  useEffect(() => {
+    const g = group.current;
+    if (!g) return;
+    vfxBridge.units.set(unit.id, g.position);
+    return () => {
+      if (vfxBridge.units.get(unit.id) === g.position) vfxBridge.units.delete(unit.id);
+    };
+  }, [unit.id]);
 
   useFrame((_, delta) => {
     const g = group.current;
@@ -725,7 +738,6 @@ function UnitPiece({ unit }: { unit: Unit }) {
     const scale = (1 - dying) * born;
     g.scale.set(scale * (hit ? 1.08 : 1), scale * (hit ? 0.9 : 1), scale * (hit ? 1.08 : 1));
     g.visible = scale > 0.01;
-    if (flash.current) flash.current.visible = !!hit;
   });
 
   return (
@@ -744,9 +756,6 @@ function UnitPiece({ unit }: { unit: Unit }) {
         ) : (
           <EnemyFigure kind={unit.kind as EnemyKind} phase={unit.phase} />
         )}
-      </group>
-      <group ref={flash} visible={false}>
-        <mesh geometry={GEO.ring} material={glow("#ffffff", 2)} position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={unit.size * 1.2} />
       </group>
       <UnitLabel unit={unit} />
     </group>
@@ -887,99 +896,6 @@ function UnitLabel({ unit }: { unit: Unit }) {
 }
 
 // ------------------------------------------------------------------ efeitos
-
-function Beams() {
-  const group = useRef<THREE.Group>(null);
-  const pool = useMemo(
-    () =>
-      Array.from({ length: 6 }, () => {
-        const mesh = new THREE.Mesh(GEO.line, glow("#fff3c4", 2.4));
-        mesh.visible = false;
-        return mesh;
-      }),
-    [],
-  );
-  useEffect(() => {
-    const g = group.current;
-    pool.forEach((m) => g?.add(m));
-    return () => pool.forEach((m) => g?.remove(m));
-  }, [pool]);
-
-  useFrame(() => {
-    const now = performance.now();
-    const beams = useBattle.getState().fx.filter((f) => f.event.t === "beam" && now >= f.at && now < f.at + 320);
-    pool.forEach((mesh, i) => {
-      const item = beams[i];
-      if (!item || item.event.t !== "beam") {
-        mesh.visible = false;
-        return;
-      }
-      const from = toWorld(item.event.from.x, item.event.from.y).setY(0.55);
-      const to = toWorld(item.event.to.x, item.event.to.y).setY(0.55);
-      const life = 1 - (now - item.at) / 320;
-      mesh.visible = true;
-      mesh.material = glow(item.event.style === "dark" ? "#ff4fd8" : item.event.style === "shot" ? "#a5f3fc" : "#fff3c4", 2.6);
-      mesh.position.copy(from).lerp(to, 0.5);
-      mesh.scale.set(0.05 * life + 0.01, from.distanceTo(to) + 0.4, 0.05 * life + 0.01);
-      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
-    });
-  });
-  return <group ref={group} />;
-}
-
-/** Anéis que se abrem: Supernova (grande, laranja), poder de Despertar (dourado) e atordoado (lilás). */
-const BURST: Partial<Record<BattleEvent["t"], { color: string; size: number; life: number }>> = {
-  supernova: { color: "#ffb36b", size: 2.4, life: 700 },
-  awaken: { color: "#ffe7a3", size: 0.9, life: 520 },
-  stun: { color: "#c4b5fd", size: 0.7, life: 480 },
-  ult: { color: "#ffe7a3", size: 1.3, life: 600 },
-};
-
-function Bursts() {
-  const group = useRef<THREE.Group>(null);
-  const pool = useMemo(
-    () =>
-      Array.from({ length: 6 }, () => {
-        const mesh = new THREE.Mesh(GEO.torus, glow("#ffe7a3", 2));
-        mesh.rotation.x = -Math.PI / 2;
-        mesh.visible = false;
-        return mesh;
-      }),
-    [],
-  );
-  useEffect(() => {
-    const g = group.current;
-    pool.forEach((m) => g?.add(m));
-    return () => pool.forEach((m) => g?.remove(m));
-  }, [pool]);
-
-  useFrame(() => {
-    const now = performance.now();
-    const { fx, state } = useBattle.getState();
-    const live = fx.filter((f) => {
-      const spec = BURST[f.event.t];
-      return spec && now >= f.at && now < f.at + spec.life;
-    });
-    pool.forEach((mesh, i) => {
-      const item = live[i];
-      const spec = item && BURST[item.event.t];
-      const unit = item && "id" in item.event ? state?.units.find((u) => u.id === (item.event as { id: string }).id) : undefined;
-      if (!item || !spec || !unit) {
-        mesh.visible = false;
-        return;
-      }
-      const t = (now - item.at) / spec.life;
-      const p = toWorld(unit.x, unit.y, unit.size);
-      const r = 0.25 + spec.size * (1 - (1 - t) ** 3);
-      mesh.visible = true;
-      // Intensidade em degraus: `glow` guarda um material por valor, então nada de valor contínuo.
-      mesh.material = glow(spec.color, Math.round((2.4 * (1 - t) + 0.4) * 4) / 4);
-      mesh.position.set(p.x, 0.12 + t * 0.2, p.z);
-      mesh.scale.set(r, r, 1 - t * 0.7);
-    });
-  });
-  return <group ref={group} />;
-}
 
 /** Números de dano e cura que sobem e somem. */
 function FloatingNumbers() {
@@ -1230,8 +1146,7 @@ export function BoardScene() {
       <Highlights />
       {pieces}
       <SerpentBodies />
-      <Beams />
-      <Bursts />
+      <BattleVfx />
       <FloatingNumbers />
       <InputPlane />
       <TestBridge />
