@@ -44,6 +44,7 @@ import { haptic } from "../../ui/feedback";
 import { BOARD_H, BOARD_MARGIN, BOARD_W, boardTexture, dangerTileTexture, dashedRingTexture, dotTexture, softRingTexture, tileTexture } from "./boardArt";
 import { boardBridge, isOverHud } from "./boardBridge";
 import { EnemyFigure } from "./EnemyFigure";
+import { AxisPin, FieldMarkers } from "./FieldMarkers";
 import { Figurine } from "./Figurine";
 import { SerpentBody } from "./SerpentBody";
 import { useReducedMotion } from "./quality";
@@ -652,6 +653,8 @@ function UnitPiece({ unit }: { unit: Unit }) {
   const yaw = useRef<number | null>(null);
   const dragCache = useRef<{ key: string; dir: Dir | null }>({ key: "", dir: null });
   const isHero = unit.side === "hero";
+  // Eixo do Céu (Ursa Menor): ninguém sai do lugar nesta rodada.
+  const pinned = useBattle((s) => (s.state?.fields ?? []).some((f) => f.kind === "eixo"));
   // A coroa do Eclipse fica sempre de frente para a câmera.
   const turns = unit.kind !== "eclipse";
 
@@ -744,6 +747,7 @@ function UnitPiece({ unit }: { unit: Unit }) {
   return (
     <group ref={group}>
       <FloorRing unit={unit} />
+      {pinned && <AxisPin size={unit.size} />}
       <group ref={turn}>
         {isHero ? (
           <Figurine
@@ -768,6 +772,12 @@ function StoneBlock() {
   return (
     <mesh geometry={GEO.box} material={toon("#8d8a9e")} position={[0, 0.32, 0]} scale={[0.72, 0.64, 0.72]} />
   );
+}
+
+/** Efeitos presos a casas (Tela, Fonte, Breu, Névoa), enquanto durarem. */
+function Fields() {
+  const fields = useBattle((s) => s.state?.fields);
+  return <FieldMarkers fields={fields} world={toWorld} />;
 }
 
 /**
@@ -1206,6 +1216,7 @@ export function BoardScene() {
       <BoardSurface />
       <Highlights />
       {pieces}
+      <Fields />
       <SerpentBodies />
       <BattleVfx />
       <FloatingNumbers />
