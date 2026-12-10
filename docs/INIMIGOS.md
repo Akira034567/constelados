@@ -194,11 +194,13 @@ Eta Carinae está para explodir, ganhou as Gigantes Vermelhas.
 
 ## Arte
 
-Os dez novos têm modelo 3D gerado no Meshy a partir da arte de cada um (o documento "Os 10 novos
-Eclipsados"), reduzido a uns 800 triângulos com a textura original encolhida para 1024. Ficam em
-`public/models/enemies/` e são registrados em `src/game/render/enemyModels.ts`. A figura de código em
-`EnemyFigure.tsx` continua como reserva enquanto o arquivo carrega; os 4 da fatia vertical só têm ela.
-Todos ficam sobre o aro vermelho de inimigo, e os retratos saem de `npm run portraits`.
+Todos os catorze têm modelo 3D gerado no Meshy, reduzido a uns 800 triângulos (1600 no Eclipse) com a
+textura original encolhida para 1024. Os dez novos saíram da arte de cada um (o documento "Os 10 novos
+Eclipsados"). Os quatro da fatia vertical não tinham arte: o Meshy Agent pintou uma para cada, no
+estilo das dez, e fez o modelo a partir dela. Ficam em `public/models/enemies/` e são registrados em
+`src/game/render/enemyModels.ts`. A figura de código em `EnemyFigure.tsx` continua como reserva enquanto
+o arquivo carrega. Todos ficam sobre o aro vermelho de inimigo, menos o Eclipse, e os retratos saem de
+`npm run portraits`.
 
 Para trocar ou acrescentar um modelo:
 
@@ -208,12 +210,21 @@ Para trocar ou acrescentar um modelo:
 3. registrar o tipo em `ENEMY_MODELS`, com o tamanho e a altura do centro;
 4. `npm run portraits -- <tipo>`.
 
+O Buraco Negro tem um passo a mais: o Meshy fez a esfera prateada e o anel roxo, e
+`node scripts/fix-buraco.mjs` (depois do passo 2) separa a peça em esfera preta sem luz, anel laranja
+aceso e cristais.
+
 Os modelos vieram de arte 2D e são quase chatos: no tabuleiro ficam sempre de frente para a câmera e
 inclinados para trás, em vez de girar com a mira. A exceção é o Pulsar, que é redondo e tem os feixes
-no eixo da mira. O Cometa espelha quando mira para a direita, para a cabeça ir na frente.
+no eixo da mira. O Cometa espelha quando mira para a direita, para a cabeça ir na frente. A Lente
+inclina quase o ângulo todo da câmera: o disco aceso fica fundo no anel, e de cima a borda o esconderia.
 
 | Inimigo | Modelo | Triângulos | Movimento |
 |---|---|---|---|
+| Fragmento | estilhaço de cristal violeta com um olho aceso e duas lascas soltas | 800 | flutua |
+| Lente | anel de cristal com o disco magenta aceso e um espinho embaixo | 796 | flutua |
+| Buraco Negro | esfera preta com anel laranja aceso e lascas violeta em volta | 784 | flutua |
+| Eclipse | disco negro com a coroa dourada em espinhos e lascas violeta; vermelha na fase 2 | 1600 | flutua, a coroa gira |
 | Cometa | cristal violeta com a cauda ciano, uma placa sem espessura | 691 | flutua |
 | Meteoro | rocha vermelha com veios de lava e lascas soltas | 800 | flutua |
 | Labareda | chama magenta em espiral | 798 | flutua e tremula |

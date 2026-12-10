@@ -5,9 +5,9 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import type { EnemyKind } from "../data/enemies";
 
 /**
- * Eclipsados com modelo pronto: gerados no Meshy a partir da arte de cada um e reduzidos por
- * `scripts/reduce-enemy.mjs` (uns 800 triângulos, `public/models/enemies/<tipo>.glb`). Os outros
- * continuam montados em código em `EnemyFigure`, que também serve de reserva enquanto o arquivo chega.
+ * Eclipsados com modelo pronto: todos. Gerados no Meshy a partir da arte de cada um e reduzidos por
+ * `scripts/reduce-enemy.mjs` (uns 800 triângulos, 1600 no Eclipse; `public/models/enemies/<tipo>.glb`).
+ * A figura montada em código em `EnemyFigure` serve de reserva enquanto o arquivo chega.
  */
 export interface EnemyModel {
   /** Maior medida da peça (m) depois da escala. */
@@ -21,9 +21,20 @@ export interface EnemyModel {
   turns?: boolean;
   /** Espelha quando mira para a direita (o Cometa tem a cabeça à esquerda e a cauda à direita). */
   mirrors?: boolean;
+  /**
+   * Quanto do ângulo da câmera a peça inclina para trás (padrão 0,55). A Lente vai quase toda: o
+   * disco aceso fica fundo dentro do anel, e de cima a borda o esconderia.
+   */
+  lean?: number;
 }
 
 export const ENEMY_MODELS: Partial<Record<EnemyKind, EnemyModel>> = {
+  fragmento: { size: 0.92, y: 0.56 },
+  lente: { size: 0.95, y: 0.58, lean: 0.95 },
+  // O anel é largo: maior que os outros para a esfera não ficar miúda.
+  buraco: { size: 1.08, y: 0.56 },
+  // Chefe 2×2: ocupa as quatro casas e fica no alto, sem o aro de inimigo (ver `EnemyFigure`).
+  eclipse: { size: 2.1, y: 1.08 },
   cometa: { size: 1.0, y: 0.58, mirrors: true },
   // Vem de cima: mais alto que os outros.
   meteoro: { size: 0.78, y: 0.66 },

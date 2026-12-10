@@ -1,6 +1,6 @@
 import { Outlines } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { EnemyKind } from "../data/enemies";
 import { ENEMY_MODELS, useEnemyModel, type EnemyModel } from "./enemyModels";
@@ -10,6 +10,8 @@ import { useQuality } from "./quality";
 const SHARD = "#6b2fa0";
 const SHARD_LIGHT = "#9a4fd0";
 const OUTLINE = "#ff7aa8";
+/** Tinta da fase 2 do Eclipse: o ouro da coroa vira vermelho. */
+const ENRAGED = new THREE.Color(1, 0.32, 0.26);
 
 /** Aro vermelho no chão: o "pedestal" dos Eclipsados, para ler de longe quem é inimigo. */
 function Base({ size = 1 }: { size?: number }) {
@@ -22,13 +24,39 @@ function Base({ size = 1 }: { size?: number }) {
  * inclina para trás em parte do ângulo da câmera: do alto do tabuleiro ele ficaria achatado. O Cometa
  * espelha quando mira para a direita, para a cabeça ir na frente.
  */
-function ModelFigure({ kind, spec, object }: { kind: EnemyKind; spec: EnemyModel; object: THREE.Object3D }) {
+function ModelFigure({ kind, spec, object, phase }: { kind: EnemyKind; spec: EnemyModel; object: THREE.Object3D; phase: number }) {
   const face = useRef<THREE.Group>(null);
   const float = useRef<THREE.Group>(null);
   const tilt = useRef<THREE.Group>(null);
   const spin = useRef<THREE.Group>(null);
   const seed = useMemo(() => Math.random() * 10, []);
   const turn = useMemo(() => ({ q: new THREE.Quaternion(), e: new THREE.Euler(), at: new THREE.Vector3() }), []);
+  const enraged = kind === "eclipse" && phase >= 2;
+
+  // Fase 2 do Eclipse: a coroa fica vermelha, como na figura de código. Os materiais vêm divididos
+  // com o arquivo; esta peça troca pelos seus, tingidos, e devolve os originais ao sair da fase.
+  useEffect(() => {
+    if (!enraged) return;
+    const swapped: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
+    object.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      swapped.push([mesh, mesh.material]);
+      const tint = (m: THREE.Material) => {
+        const copy = m.clone() as THREE.MeshStandardMaterial;
+        copy.color?.multiply(ENRAGED);
+        copy.emissive?.multiply(ENRAGED);
+        return copy;
+      };
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(tint) : tint(mesh.material);
+    });
+    return () => {
+      for (const [mesh, original] of swapped) {
+        for (const m of [mesh.material].flat()) m.dispose();
+        mesh.material = original;
+      }
+    };
+  }, [object, enraged]);
 
   useFrame(({ clock, camera }, delta) => {
     const t = clock.elapsedTime + seed;
@@ -43,7 +71,7 @@ function ModelFigure({ kind, spec, object }: { kind: EnemyKind; spec: EnemyModel
         // Inclina em torno do próprio centro, para não recuar para a casa de trás.
         tilt.current.getWorldPosition(turn.at);
         const elevation = Math.atan2(camera.position.y - turn.at.y, Math.hypot(camera.position.x - turn.at.x, camera.position.z - turn.at.z));
-        tilt.current.rotation.x = -Math.max(0, elevation) * 0.55;
+        tilt.current.rotation.x = -Math.max(0, elevation) * (spec.lean ?? 0.55);
       }
     }
     const f = float.current;
@@ -61,11 +89,14 @@ function ModelFigure({ kind, spec, object }: { kind: EnemyKind; spec: EnemyModel
     // O anel de escudos da Anã Branca gira no próprio plano; o disco do Quasar, em torno dos jatos.
     if (spin.current && kind === "ana_branca") spin.current.rotation.z += delta * 0.35;
     if (spin.current && kind === "quasar") spin.current.rotation.y += delta * 0.5;
+    // A coroa do Eclipse gira no próprio plano, de frente para a câmera.
+    if (spin.current && kind === "eclipse") spin.current.rotation.z += delta * 0.3;
   });
 
   return (
     <group>
-      <Base size={kind === "gigante" ? 1.1 : 1} />
+      {/* O Eclipse não tem aro: é o chefe, ocupa as quatro casas. */}
+      {kind !== "eclipse" && <Base size={kind === "gigante" ? 1.1 : 1} />}
       <group ref={face}>
         <group ref={float} position={[0, spec.y, 0]}>
           <group ref={tilt}>
@@ -107,7 +138,7 @@ export function EnemyFigure({ kind, phase = 1, facing = 0 }: { kind: EnemyKind; 
 
   const line = outlines ? <Outlines thickness={0.02} color={OUTLINE} /> : null;
 
-  if (model && spec) return <ModelFigure kind={kind} spec={spec} object={model} />;
+  if (model && spec) return <ModelFigure kind={kind} spec={spec} object={model} phase={phase} />;
 
   if (kind === "fragmento") {
     return (
