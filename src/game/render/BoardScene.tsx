@@ -45,6 +45,7 @@ import { BOARD_H, BOARD_MARGIN, BOARD_W, boardTexture, dangerTileTexture, dashed
 import { boardBridge, isOverHud } from "./boardBridge";
 import { EnemyFigure } from "./EnemyFigure";
 import { Figurine } from "./Figurine";
+import { SerpentBody } from "./SerpentBody";
 import { useReducedMotion } from "./quality";
 import { GEO, glow, toon } from "./toon";
 import { BattleVfx } from "./vfx/BattleVfx";
@@ -775,14 +776,12 @@ function StoneBlock() {
  */
 function SerpentBodies() {
   const units = useBattle((s) => s.state?.units);
-  const parts = (units ?? []).filter((u) => u.hp > 0 && u.body?.length).flatMap((u) => u.body!.map((b, i) => ({ id: `${u.id}:${i}`, b, i })));
+  const dragons = (units ?? []).filter((u) => u.hp > 0 && u.body?.length);
   return (
     <>
-      {parts.map(({ id, b, i }) => {
-        const p = toWorld(b.x, b.y);
-        const s = i === 0 ? 0.3 : 0.24;
-        return <mesh key={id} geometry={GEO.ball} material={toon("#5fb39a")} position={[p.x, s, p.z]} scale={s} />;
-      })}
+      {dragons.map((u) => (
+        <SerpentBody key={u.id} head={{ x: u.x, y: u.y }} body={u.body!} world={toWorld} />
+      ))}
     </>
   );
 }
