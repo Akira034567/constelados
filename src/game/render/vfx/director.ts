@@ -537,7 +537,7 @@ export class VfxDirector {
       case "buff":
         return this.onBuff(e);
       case "ult":
-        return this.onUlt(e);
+        return this.onUlt(e, items, k);
       case "awaken":
         return this.onAwaken(e);
       case "stun":
@@ -591,6 +591,20 @@ export class VfxDirector {
       if (hitAt === null && (ev.t === "damage" || ev.t === "heal" || ev.t === "immune" || ev.t === "buff" || ev.t === "status" || ev.t === "poison" || ev.t === "push")) hitAt = it.at;
     }
     return { beams, hitAt };
+  }
+
+  /** Casa onde a unidade vai parar logo depois da ultimate (salto, avanço ou empurrão), se ela se mexer. */
+  private landing(u: Unit, items: FxItem[], k: number): V3 | null {
+    const start = items[k]!.at;
+    for (let j = k + 1; j < items.length; j++) {
+      const it = items[j]!;
+      const ev = it.event;
+      if (it.at - start > 1200 || ev.t === "ult" || ev.t === "phase") break;
+      if (!("id" in ev) || ev.id !== u.id) continue;
+      const to = ev.t === "teleport" || ev.t === "push" ? ev.to : ev.t === "move" ? ev.path[ev.path.length - 1] : undefined;
+      if (to) return toWorld(to.x, to.y, u.size);
+    }
+    return null;
   }
 
   private onAttack(e: Ev<"attack">, items: FxItem[], k: number): void {
@@ -907,14 +921,17 @@ export class VfxDirector {
    * Ultimate: a tela escurece, a constelação do herói se desenha no céu sobre o tabuleiro, a luz da
    * estrela mais brilhante desce até ele e só então o golpe sai.
    */
-  private onUlt(e: Ev<"ult">): void {
+  private onUlt(e: Ev<"ult">, items: FxItem[], k: number): void {
     const u = this.unit(e.id);
     if (!u) return;
     const profile = profileOf(u.kind, u.side);
     this.ultUntil.set(u.id, this.now + 2600);
     this.dimUntil = this.now + 1500;
     const feet = this.feet(u);
-    const body = this.body(u);
+    // Ultimate que salta (Leão) ou avança: a luz desce e a coluna sobe onde o herói vai cair.
+    const land = this.landing(u, items, k);
+    const landFeet = land ?? feet;
+    const body = landFeet.clone().setY(this.bodyY(u));
     const center = V(0, 2.1, -1.1);
     const stars = this.meshes.sigil({ at: this.now, heroId: u.kind, center, size: 2.7, color: col(profile.color, 1.4), duration: 1900, reveal: 560 });
     stars.forEach((s, i) => {
@@ -927,10 +944,10 @@ export class VfxDirector {
     this.meshes.rune({ at: this.now, center: feet, color: col(profile.color, 1.4), size: 1.8, duration: 1500, spin: 2.6 });
     this.swirl(feet, col(profile.accent, 1.5), 18, { radius: 0.6, rise: 1.6, life: 1 });
     this.meshes.beam({ at: this.now + 500, from: top, to: body, color: col(profile.accent, 1.5), width: 0.24, duration: 520 });
-    this.meshes.pillar({ at: this.now + 540, center: feet, color: col(profile.color, 1.3), radius: 0.52, height: 3, duration: 900 });
+    this.meshes.pillar({ at: this.now + 540, center: landFeet, color: col(profile.color, 1.3), radius: 0.52, height: 3, duration: 900 });
     this.later(540, () => {
       this.flash(body, col(profile.accent, 1.5), 1.7, 0.3);
-      this.meshes.ring({ at: this.now, center: feet, color: col(profile.color, 1.3), radius: 1.4, width: 0.16, duration: 600 });
+      this.meshes.ring({ at: this.now, center: landFeet, color: col(profile.color, 1.3), radius: 1.4, width: 0.16, duration: 600 });
       this.motif(body, profile, 12, { speed: [1.5, 3], up: 0.8 });
       this.shake(0.4);
     });
