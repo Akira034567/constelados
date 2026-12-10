@@ -12,6 +12,8 @@ import type { SaveData } from "./save";
 export interface StageBattle {
   stageIndex: number;
   battle: BattleState;
+  /** O jogador já fez alguma coisa nesta luta (ver `dropUnplayedBattle`). */
+  played: boolean;
 }
 
 /** O estágio já pode ser jogado: os vencidos (para repetir) e o próximo. */
@@ -48,7 +50,7 @@ export function startStage(save: SaveData, index: number): BattleState {
     enemyLevel: stage.level,
     enemyBoost: stage.boost,
   });
-  save.stage = { stageIndex: index, battle: state };
+  save.stage = { stageIndex: index, battle: state, played: false };
   save.stageCount++;
   return state;
 }

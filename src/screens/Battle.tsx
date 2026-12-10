@@ -60,6 +60,7 @@ import {
 import {
   battleMode,
   completeTutorial,
+  dropUnplayed,
   startNebula,
   startStage,
   useMeta,
@@ -122,11 +123,15 @@ function BlockThumb({ className = "" }: { className?: string }) {
   );
 }
 
-/** Sai da luta para a aba de onde ela veio (a luta fica salva para voltar depois). */
+/**
+ * Sai da luta para a aba de onde ela veio. A luta fica salva para voltar depois, menos se o jogador
+ * ainda não fez nada nela: aí é como se não tivesse entrado.
+ */
 function useLeave() {
   const go = useNav((s) => s.go);
   return (nebula: boolean) => {
     leaveBattle();
+    dropUnplayed();
     setExpeditionView(nebula ? "nebulae" : "campaign");
     go("expedition");
   };

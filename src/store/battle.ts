@@ -455,6 +455,8 @@ export function endTurn(): void {
   const { state, busy } = get();
   if (!state || state.phase !== "player" || busy) return;
   set({ selectedId: null, mode: "idle", picks: [], preview: null, undo: [] });
+  // Encerrar o turno já é jogar: a luta fica salva mesmo que o app feche na vez dos inimigos.
+  persistBattle(state);
   commit(applyCommand(state, { type: "endTurn" }));
   void runEnemyPhase(session);
 }

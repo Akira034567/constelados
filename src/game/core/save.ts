@@ -45,6 +45,28 @@ export type Squad = (HeroId | null)[];
 export interface NebulaBattle {
   nebulaId: string;
   battle: BattleState;
+  /** O jogador já fez alguma coisa nesta luta (ver `dropUnplayedBattle`). */
+  played: boolean;
+}
+
+/**
+ * Luta em que o jogador ainda não fez nada não conta como salva: some como se ele nunca tivesse
+ * entrado, e ele fica livre para trocar o esquadrão ou escolher outra luta. O contador volta junto,
+ * então entrar de novo no mesmo lugar dá a mesma luta (sair e entrar não sorteia outra). Muta o save
+ * e devolve se havia uma luta assim.
+ */
+export function dropUnplayedBattle(save: SaveData): boolean {
+  if (save.nebula && !save.nebula.played) {
+    save.nebula = null;
+    save.nebulaCount = Math.max(0, save.nebulaCount - 1);
+    return true;
+  }
+  if (save.stage && !save.stage.played) {
+    save.stage = null;
+    save.stageCount = Math.max(0, save.stageCount - 1);
+    return true;
+  }
+  return false;
 }
 
 export const newHero = (now: Date): OwnedHero => ({ awakening: 0, copies: 1, obtainedAt: now.toISOString(), level: 1, xp: 0, ascension: 0 });
@@ -253,7 +275,7 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
   const nebulaDoc = isRecord(doc.nebula) ? doc.nebula : null;
   const nebula =
     nebulaDoc && typeof nebulaDoc.nebulaId === "string" && nebulaById(nebulaDoc.nebulaId) && isRecord(nebulaDoc.battle) && Array.isArray(nebulaDoc.battle.units)
-      ? { nebulaId: nebulaDoc.nebulaId, battle: nebulaDoc.battle as unknown as BattleState }
+      ? { nebulaId: nebulaDoc.nebulaId, battle: nebulaDoc.battle as unknown as BattleState, played: bool(nebulaDoc.played, true) }
       : null;
   const campaignDoc = isRecord(doc.campaign) ? doc.campaign : {};
   const cleared = Math.min(STAGES.length, num(campaignDoc.cleared, 0));
@@ -263,12 +285,12 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
   // Uma luta por vez: se houver as duas (save mexido à mão), fica a da Nebulosa.
   const stage =
     !nebula && stageDoc && stageIndex >= 0 && stageIndex <= cleared && STAGES[stageIndex] && isRecord(stageDoc.battle) && Array.isArray(stageDoc.battle.units)
-      ? { stageIndex, battle: stageDoc.battle as unknown as BattleState }
+      ? { stageIndex, battle: stageDoc.battle as unknown as BattleState, played: bool(stageDoc.played, true) }
       : null;
   const progressDoc = isRecord(doc.progress) ? doc.progress : {};
   const bossCleared = bool(statsDoc.bossCleared, false);
 
-  return {
+  const save: SaveData = {
     saveVersion: SAVE_VERSION,
     seed,
     createdAt: typeof doc.createdAt === "string" ? doc.createdAt : base.createdAt,
@@ -306,6 +328,10 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
       tips: Array.isArray(flagsDoc.tips) ? flagsDoc.tips.filter((t): t is string => typeof t === "string").slice(0, 50) : [],
     },
   };
+  // Fechou o app logo depois de entrar, sem jogar: a luta não ficou salva. Lutas guardadas antes
+  // desta regra (sem a marca) contam como jogadas.
+  dropUnplayedBattle(save);
+  return save;
 }
 
 // ------------------------------------------------------------------ persistência

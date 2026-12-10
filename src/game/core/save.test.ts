@@ -3,7 +3,8 @@ import { CURRENT_BANNER } from "../data/banners";
 import { claimSparkHero, grantHero, performPulls, setSquad } from "./collection";
 import { SPARK_COST } from "./gacha";
 import { startStage } from "./campaign";
-import { createDefaultSave, exportCode, importCode, loadSave, sanitizeSave, SAVE_KEY, STARTER_FRAGMENTS, writeSave, type SaveStorage } from "./save";
+import { startNebula } from "./nebula";
+import { createDefaultSave, dropUnplayedBattle, exportCode, importCode, loadSave, sanitizeSave, SAVE_KEY, STARTER_FRAGMENTS, writeSave, type SaveStorage } from "./save";
 
 function memoryStorage(initial: Record<string, string> = {}): SaveStorage & { data: Record<string, string> } {
   const data = { ...initial };
@@ -106,9 +107,42 @@ describe("save", () => {
   it("a luta de estágio em andamento sobrevive ao recarregar; estágio inexistente ou fechado some", () => {
     const save = createDefaultSave("luta");
     startStage(save, 0);
+    save.stage!.played = true;
     const back = sanitizeSave(JSON.parse(JSON.stringify(save)));
     expect(back.stage?.stageIndex).toBe(0);
-    expect(sanitizeSave({ ...JSON.parse(JSON.stringify(save)), stage: { stageIndex: 7, battle: save.stage!.battle } }).stage).toBeNull();
+    expect(back.stage?.played).toBe(true);
+    expect(sanitizeSave({ ...JSON.parse(JSON.stringify(save)), stage: { stageIndex: 7, battle: save.stage!.battle, played: true } }).stage).toBeNull();
+  });
+
+  it("luta em que o jogador não fez nada não fica salva, e entrar de novo dá a mesma luta", () => {
+    const save = createDefaultSave("intocada");
+    const first = startStage(save, 0);
+    expect(save.stage?.played).toBe(false);
+    expect(save.stageCount).toBe(1);
+    expect(dropUnplayedBattle(save)).toBe(true);
+    expect(save.stage).toBeNull();
+    expect(save.stageCount).toBe(0);
+    expect(startStage(save, 0)).toEqual(first);
+
+    // Fechou o app logo depois de entrar: ao abrir de novo, a luta some.
+    const back = sanitizeSave(JSON.parse(JSON.stringify(save)));
+    expect(back.stage).toBeNull();
+    expect(back.stageCount).toBe(0);
+
+    // Nebulosa, a mesma coisa.
+    const neb = createDefaultSave("intocada-neb");
+    startNebula(neb, "lagoa");
+    expect(dropUnplayedBattle(neb)).toBe(true);
+    expect(neb.nebula).toBeNull();
+    expect(neb.nebulaCount).toBe(0);
+
+    // Jogada (ou guardada antes desta regra, sem a marca): fica.
+    startNebula(neb, "lagoa");
+    neb.nebula!.played = true;
+    expect(dropUnplayedBattle(neb)).toBe(false);
+    const legacy = JSON.parse(JSON.stringify(neb));
+    delete legacy.nebula.played;
+    expect(sanitizeSave(legacy).nebula?.nebulaId).toBe("lagoa");
   });
 
   it("o código de exportação devolve a mesma conta (com acentos)", () => {

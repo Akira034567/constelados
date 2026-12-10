@@ -37,7 +37,7 @@ export function startNebula(save: SaveData, nebulaId: string): BattleState {
     seed: seedState(seed),
     enemyLevel: nebula.level,
   });
-  save.nebula = { nebulaId, battle: state };
+  save.nebula = { nebulaId, battle: state, played: false };
   save.nebulaCount++;
   return state;
 }

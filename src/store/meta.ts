@@ -17,6 +17,7 @@ import {
 } from "../game/core/progression";
 import {
   createDefaultSave,
+  dropUnplayedBattle,
   importCode,
   loadSave,
   SAVE_KEY,
@@ -175,12 +176,23 @@ export function startStage(index: number): BattleState {
   return battle!;
 }
 
-/** Guarda a luta em andamento: fechar o app no meio do combate não perde nada. */
+/**
+ * Guarda a luta em andamento: fechar o app no meio do combate não perde nada. Só é chamada depois
+ * de uma jogada, então também marca a luta como jogada.
+ */
 export function persistBattle(battle: BattleState): void {
   update((save) => {
-    if (save.nebula) save.nebula.battle = battle;
-    else if (save.stage) save.stage.battle = battle;
+    const current = save.nebula ?? save.stage;
+    if (!current) return;
+    current.battle = battle;
+    current.played = true;
   });
+}
+
+/** Saiu da luta sem ter feito nada: ela não fica salva (ver `dropUnplayedBattle`). */
+export function dropUnplayed(): void {
+  const { nebula, stage } = useMeta.getState().save;
+  if ((nebula && !nebula.played) || (stage && !stage.played)) update(dropUnplayedBattle);
 }
 
 /** O que a tela de resultado mostra, venha a luta da Carta Celeste ou de uma Nebulosa. */
