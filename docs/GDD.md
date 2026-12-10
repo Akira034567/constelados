@@ -245,6 +245,12 @@ seguinte. Derrota não custa nada.
 A luta em andamento fica salva, como a da Carta Celeste. Só uma luta por vez: não se entra numa
 Nebulosa durante uma luta da Carta Celeste, nem o contrário.
 
+Cada Nebulosa tem uma arte própria, com a forma da nebulosa de verdade: a lagoa rosa com a faixa
+escura, os filamentos do Caranguejo, os Pilares da Criação, a cabeça de cavalo recortada contra o
+vermelho e o V escuro de Carina. É pintada por shader (`npm run nebulae`), sem foto. O cartão
+mostra os inimigos possíveis, o nível deles contra o do esquadrão (Equilibrado, Desafiador, Muito
+difícil) e o prêmio da vitória e da vitória na meta. Na luta, o catálogo (M8, B33…) fica no topo.
+
 ## Elenco (fatia vertical)
 
 | | Herói | Classe | Família | Kit |

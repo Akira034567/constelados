@@ -28,8 +28,8 @@ export function TopBar({ title, kicker, back = false, right, currencies = true }
       )}
       {title ? (
         <div className="min-w-0 flex-1">
-          {kicker && <div className="label !text-[9.5px] !text-gold/80">{kicker}</div>}
-          <h1 className="display truncate text-[26px] leading-tight text-star">{title}</h1>
+          {kicker && <div className="label truncate !text-[9.5px] !text-gold/80">{kicker}</div>}
+          <h1 className="display truncate text-[26px] leading-tight text-star max-[390px]:text-[22px]">{title}</h1>
         </div>
       ) : (
         <div className="flex-1" />

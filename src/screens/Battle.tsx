@@ -35,6 +35,7 @@ import {
   type Unit,
 } from "../game/core/battle";
 import { STAGES } from "../game/data/campaign";
+import { nebulaById } from "../game/data/nebulae";
 import { ENEMIES, type EnemyKind } from "../game/data/enemies";
 import { classLabel, HEROES, type HeroId } from "../game/data/heroes";
 import { MAX_LEVEL } from "../game/data/progression";
@@ -348,7 +349,11 @@ function BattleTopBar({
 }) {
   const nebula = useMeta((s) => battleMode(s.save) === "nebula");
   const label = useMeta((s) =>
-    s.save.stage ? STAGES[s.save.stage.stageIndex]?.code : null,
+    s.save.stage
+      ? STAGES[s.save.stage.stageIndex]?.code
+      : s.save.nebula
+        ? nebulaById(s.save.nebula.nebulaId)?.catalog
+        : null,
   );
   const leave = useLeave();
   const withinGoal = state.turn <= state.turnGoal;
