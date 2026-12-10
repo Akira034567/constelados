@@ -112,6 +112,8 @@ export class VfxDirector {
   }
 
   dispose(): void {
+    vfxBridge.hot.length = 0;
+    vfxBridge.dim = 0;
     this.over.dispose();
     this.world.dispose();
     this.meshes.dispose();
@@ -153,7 +155,21 @@ export class VfxDirector {
     this.meshes.update(now);
     const goal = !this.calm && now < this.dimUntil ? 0.45 : 0;
     this.dim += (goal - this.dim) * (1 - Math.exp(-dt * (goal > this.dim ? 12 : 4)));
+    vfxBridge.dim = this.dim;
     vfxBridge.shake *= Math.exp(-dt * 7);
+    const hot = vfxBridge.hot;
+    for (let i = hot.length - 1; i >= 0; i--) if (hot[i]!.until <= now) hot.splice(i, 1);
+  }
+
+  /** Marca onde há efeito tocando por `ms`: a plaquinha de vida que cobrir o ponto esmaece. */
+  private heat(p: V3, r: number, ms: number, owner?: string): void {
+    vfxBridge.hot.push({ x: p.x, y: p.y, z: p.z, r, until: this.now + ms, owner });
+  }
+
+  /** Marca o caminho entre dois pontos (sem as pontas), onde voam projéteis e raios. */
+  private heatPath(a: V3, b: V3, r: number, ms: number): void {
+    const n = Math.max(1, Math.ceil(a.distanceTo(b) / 0.45));
+    for (let i = 1; i < n; i++) this.heat(a.clone().lerp(b, i / n), r, ms);
   }
 
   // ---------------------------------------------------------------- consultas
@@ -622,6 +638,16 @@ export class VfxDirector {
     const to = target && !self ? this.body(target) : this.cell(e.to);
     const plan = this.lookahead(items, k);
     const arrive = plan.hitAt ?? this.now + 210;
+    // Quem bate, o caminho do golpe e onde ele cai: as plaquinhas de vida por cima saem da frente.
+    const span = Math.max(0, arrive - this.now) + 450;
+    this.heat(from, self ? 0.7 : 0.45, span, u.id);
+    const stops = plan.beams.length > 0 ? plan.beams.map((b) => this.cell(b.to)) : self ? [] : [to];
+    let prev = from;
+    for (const stop of stops) {
+      this.heatPath(prev, stop, 0.35, span);
+      this.heat(stop, 0.6, span);
+      prev = stop;
+    }
     if (dark) return this.enemyAttack(u, profile, plan, from, to, self, arrive);
 
     const dir = to.clone().sub(from).setY(0);
@@ -757,6 +783,8 @@ export class VfxDirector {
     const end = to.clone().addScaledVector(dir, 0.45);
     const start = from.clone().addScaledVector(dir, 0.3);
     const length = start.distanceTo(end);
+    this.heatPath(start, end, 0.4, 600);
+    this.heat(end, 0.55, 600);
     if (e.style === "dark") {
       this.meshes.beam({ at: this.now, from: start, to: end, color: col(profile.color, 1.6), width: 0.46, duration: 430, dark: col(DARK_CORE) });
       this.flash(start, col(profile.color, 1.4), 0.9, 0.2);
@@ -791,6 +819,7 @@ export class VfxDirector {
     const caster = this.recentCaster();
     const usable = caster && caster.id !== u.id ? caster : null;
     const profile = usable?.profile ?? (u.poison > 0 ? POISON : PLAIN);
+    this.heat(body, 0.55, 450);
     if (e.amount > 0) this.impact(body, profile, e.amount, usable?.ult ? 1.35 : 1, usable?.dark ?? false);
     if (e.blocked > 0) this.clink(body, u);
   }
@@ -809,6 +838,7 @@ export class VfxDirector {
     const profile = caster && !caster.dark ? caster.profile : { ...PLAIN, color: HEAL, motif: "plus" as Cell };
     const feet = this.feet(u);
     const body = this.body(u);
+    this.heat(body, 0.5, 700);
     this.meshes.pillar({ at: this.now, center: feet, color: col(profile.color, 1.1), radius: 0.32, height: 1.5, duration: 680, alpha: 0.42 });
     this.meshes.ring({ at: this.now, center: feet, color: col(HEAL, 1.1), radius: 0.62, width: 0.1, duration: 520, fill: 0.25 });
     this.swirl(feet, col(profile.color, 1.4), 10, { radius: 0.42, rise: 1.5 });
@@ -828,6 +858,8 @@ export class VfxDirector {
     dir.normalize();
     this.smoke(from, col("#9a90c0", 0.6), 3, { size: 0.4, life: 0.6, rise: 0.25, alpha: 0.35, dir: dir.clone().negate() });
     const body = from.clone().setY(this.bodyY(u));
+    this.heat(body, 0.5, 400);
+    this.heat(this.cell(e.to, this.bodyY(u)), 0.5, 400);
     const side = V(-dir.z, 0, dir.x);
     for (let i = 0; i < this.n(4); i++) {
       const at = body.clone().addScaledVector(side, rand(-0.3, 0.3)).setY(body.y + rand(-0.25, 0.25));
@@ -854,6 +886,7 @@ export class VfxDirector {
     const from = this.cell(e.from, 0.1);
     const to = this.cell(e.to, 0.1);
     const c = col(profile.color, 1.4);
+    this.heat(to.clone().setY(0.6), 0.5, 500);
     for (let i = 0; i < this.n(12); i++) {
       this.over.spawn({ x: from.x + rand(-0.25, 0.25), y: rand(0.1, 0.8), z: from.z + rand(-0.25, 0.25), vy: rand(3, 6), life: rand(0.25, 0.4), size: 0.045, length: 0.45, color: c, cell: "glow", hot: 1, fadeIn: 0, fadeOut: 0.3 });
     }
@@ -870,6 +903,7 @@ export class VfxDirector {
     const feet = this.feet(u);
     const body = this.body(u);
     const big = u.size === 2 ? 1.8 : 1;
+    this.heat(body, 0.6 * big, 750);
     this.later(230, () => {
       if (u.side === "enemy") {
         this.flash(body, col(profile.color, 1.4), 1.4 * big, 0.25);
@@ -932,6 +966,7 @@ export class VfxDirector {
     const land = this.landing(u, items, k);
     const landFeet = land ?? feet;
     const body = landFeet.clone().setY(this.bodyY(u));
+    this.heat(body, 0.9, 1700);
     const center = V(0, 2.1, -1.1);
     const stars = this.meshes.sigil({ at: this.now, heroId: u.kind, center, size: 2.7, color: col(profile.color, 1.4), duration: 1900, reveal: 560 });
     stars.forEach((s, i) => {
@@ -1018,6 +1053,7 @@ export class VfxDirector {
     if (!u) return;
     const profile = profileOf(u.kind, u.side);
     const feet = this.feet(u);
+    this.heat(feet.clone().setY(0.6), 0.6, 650);
     this.meshes.ring({ at: this.now, center: feet, color: col(profile.color, 1.3), radius: 0.8, width: 0.12, duration: 450, fill: 0.3 });
     this.smoke(feet.clone().setY(0.2), col(DARK_CORE), 4, { size: 0.5, life: 0.7, rise: 0.8, alpha: 0.55 });
     this.swirl(feet, col(profile.color, 1.4), 10, { radius: 0.4, rise: 1.4 });
@@ -1029,6 +1065,7 @@ export class VfxDirector {
     const profile = profileOf(u.kind, u.side);
     const body = this.body(u);
     this.dimUntil = this.now + 700;
+    this.heat(body, 2, 900);
     this.flash(body, col(profile.color, 1.5), 2.4, 0.35);
     this.meshes.ring({ at: this.now, center: this.feet(u), color: col(profile.color, 1.4), radius: 2, width: 0.2, duration: 650 });
     this.smoke(body, col(DARK_CORE), 10, { size: 0.8, life: 1, rise: 0.9, alpha: 0.6, spread: 2 });
@@ -1042,6 +1079,7 @@ export class VfxDirector {
     const body = this.body(u);
     const feet = this.feet(u);
     this.dimUntil = this.now + 900;
+    this.heat(body, 2.4, 1000);
     this.flash(body, col("#ffb36b", 1.7), 3.6, 0.4);
     this.flare(body, col("#fff0d0", 1.8), 3, 0.45);
     this.meshes.ring({ at: this.now, center: feet, color: col("#ffb36b", 1.5), radius: 2.4, width: 0.25, duration: 700 });
@@ -1056,6 +1094,7 @@ export class VfxDirector {
     if (!u) return;
     const body = this.body(u);
     const feet = this.feet(u);
+    this.heat(body, 1.6, 900);
     for (let i = 0; i < this.n(22); i++) {
       const d = randomDir(0.3).multiplyScalar(rand(1.1, 1.7));
       this.over.spawn({ x: body.x + d.x, y: body.y + d.y * 0.5, z: body.z + d.z, life: 0.34, size: 0.05, stretch: 0.06, color: col("#ff6b4a", 1.5), cell: "glow", hot: 1, pull: { x: body.x, y: body.y, z: body.z, k: 60 }, drag: 4, fadeIn: 0.2, fadeOut: 0.8 });
@@ -1072,6 +1111,7 @@ export class VfxDirector {
     const u = this.unit(e.id);
     const profile = u ? profileOf(u.kind, u.side) : PLAIN;
     const feet = this.cell(e.at, 0);
+    this.heat(feet.clone().setY(0.7), 0.7, 900);
     this.meshes.pillar({ at: this.now, center: feet, color: col(GOLD, 1.4), radius: 0.5, height: 3.2, duration: 900 });
     this.meshes.ring({ at: this.now, center: feet, color: col(GOLD, 1.3), radius: 1.1, width: 0.14, duration: 650, fill: 0.2 });
     this.swirl(feet, col(profile.accent, 1.5), 18, { radius: 0.5, rise: 1.6, life: 1.1 });
@@ -1081,6 +1121,7 @@ export class VfxDirector {
 
   private onSummon(e: Ev<"summon">): void {
     const at = this.cell(e.at, 0);
+    this.heat(at.clone().setY(0.4), 0.5, 500);
     this.rocks(at, col("#8d8a9e"), 8);
     this.smoke(at.clone().setY(0.15), col("#9a90c0", 0.6), 5, { size: 0.5, life: 0.7, alpha: 0.4 });
     this.meshes.ring({ at: this.now, center: at, color: col("#d8d0ff", 1.1), radius: 0.8, width: 0.12, duration: 420 });

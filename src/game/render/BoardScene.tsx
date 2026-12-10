@@ -850,16 +850,18 @@ function UnitLabel({ unit }: { unit: Unit }) {
   const threat = state && playerTurn ? threatOn(state, unit.id) : 0;
   const info = state && unit.side === "enemy" ? intentQueue(state).find((i) => i.unit.id === unit.id && !i.done) : undefined;
   const forecast = state && playerTurn ? owlForecast(state, live) : null;
+  const isHero = live.side === "hero";
+  const acted = isHero && playerTurn && live.acted;
+  const height = live.size === 2 ? 2.05 : isHero ? 1.62 : 1.32;
+  // Quem já agiu fica mais apagado; por cima de um efeito tocando, some quase de todo.
+  const fade = useLabelFade(unit.id, height, acted ? 0.6 : 1);
   if (live.hp <= 0) return null;
   const statuses = unitStatuses(live).filter((st) => st.key !== "poison");
   const predicted = preview?.state.units.find((u) => u.id === unit.id);
   const predictedHp = predicted ? predicted.hp : live.hp;
-  const isHero = live.side === "hero";
-  const acted = isHero && playerTurn && live.acted;
-  const height = live.size === 2 ? 2.05 : isHero ? 1.62 : 1.32;
   return (
     <Html position={[0, height, 0]} center zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
-      <div className={`flex flex-col items-center gap-[3px] transition-opacity ${acted ? "opacity-60" : ""}`} style={{ width: 92 }}>
+      <div ref={fade} className="flex flex-col items-center gap-[3px]" style={{ width: 92 }}>
         {info && <IntentBadge info={info} focus={focus} />}
         {forecast && <ForecastBadge kind={forecast.kind} dir={forecast.dir} />}
         {predictedHp !== live.hp ? (
@@ -893,6 +895,66 @@ function UnitLabel({ unit }: { unit: Unit }) {
       </div>
     </Html>
   );
+}
+
+const labelAt = new THREE.Vector2();
+const zoneAt = new THREE.Vector2();
+const zoneEdge = new THREE.Vector2();
+const camRight = new THREE.Vector3();
+const projected = new THREE.Vector3();
+
+/** Ponto do mundo em pixels da tela (o mesmo cálculo que o `Html` usa para pôr a plaquinha). */
+function toScreen(out: THREE.Vector2, x: number, y: number, z: number, camera: THREE.Camera, size: { width: number; height: number }) {
+  projected.set(x, y, z).project(camera);
+  return out.set(((projected.x + 1) / 2) * size.width, ((1 - projected.y) / 2) * size.height);
+}
+
+/**
+ * As plaquinhas de vida são HTML por cima da cena: sem isto, a de uma peça tapa o golpe que cai na peça
+ * de trás. Enquanto um efeito toca embaixo dela (`vfxBridge.hot`), ela esmaece e volta logo depois; na
+ * ultimate, que escurece a tela, todas esmaecem. `base`: a opacidade de sempre.
+ */
+function useLabelFade(id: string, height: number, base: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const memo = useRef({ opacity: base, written: "", w: 92, h: 30, measured: -Infinity });
+  useFrame(({ camera, size }, delta) => {
+    const el = ref.current;
+    if (!el) return;
+    const m = memo.current;
+    const now = performance.now();
+    let goal = base * Math.max(0.15, 1 - vfxBridge.dim * 1.9);
+    const anchor = vfxBridge.units.get(id);
+    if (anchor && vfxBridge.hot.length > 0) {
+      if (now - m.measured > 500) {
+        m.w = el.offsetWidth;
+        m.h = el.offsetHeight;
+        m.measured = now;
+      }
+      toScreen(labelAt, anchor.x, anchor.y + height, anchor.z, camera, size);
+      camRight.setFromMatrixColumn(camera.matrixWorld, 0);
+      for (const zone of vfxBridge.hot) {
+        if (zone.owner === id) continue;
+        toScreen(zoneAt, zone.x, zone.y, zone.z, camera, size);
+        toScreen(zoneEdge, zone.x + camRight.x * zone.r, zone.y + camRight.y * zone.r, zone.z + camRight.z * zone.r, camera, size);
+        const r = zoneAt.distanceTo(zoneEdge);
+        const dx = Math.max(0, Math.abs(zoneAt.x - labelAt.x) - m.w / 2);
+        const dy = Math.max(0, Math.abs(zoneAt.y - labelAt.y) - m.h / 2);
+        if (dx * dx + dy * dy < r * r) {
+          goal = Math.min(goal, 0.12);
+          break;
+        }
+      }
+    }
+    // Some rápido quando o golpe vem; volta com calma.
+    m.opacity += (goal - m.opacity) * (1 - Math.exp(-delta * (goal < m.opacity ? 22 : 6)));
+    if (Math.abs(goal - m.opacity) < 0.01) m.opacity = goal;
+    const text = m.opacity >= 0.995 ? "" : m.opacity.toFixed(2);
+    if (text !== m.written) {
+      el.style.opacity = text;
+      m.written = text;
+    }
+  });
+  return ref;
 }
 
 // ------------------------------------------------------------------ efeitos
