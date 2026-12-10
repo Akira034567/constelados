@@ -109,13 +109,16 @@ export const HEROES: Record<HeroId, HeroDef> = {
     id: "escorpiao",
     name: "Escorpião",
     title: "O Coração de Antares",
-    rarity: 5,
+    rarity: 6,
     cls: "lamina",
-    family: "austral",
+    family: "zodiaco",
     stats: { hp: 11, atk: 3, move: 4 },
     ultCost: 4,
     skill: { name: "Ferrão", desc: "Golpe adjacente que envenena (2 de dano por rodada, 2 rodadas) e atravessa o alvo." },
-    passive: { name: "Peçonha", desc: "Inimigos envenenados causam −1 de dano." },
+    passive: {
+      name: "Peçonha",
+      desc: "Inimigos envenenados causam −1 de dano. Fora do turno, o Escorpião revida: inimigo colado que o atacar é envenenado na hora.",
+    },
     ult: {
       name: "Bote Final",
       desc: "Salta para perto de qualquer inimigo envenenado e causa 4 de dano. Se ele ficar com 30% do HP ou menos, é executado.",
@@ -177,7 +180,7 @@ export const FAMILY_LABEL: Record<Family, string> = {
 export const FAMILY_BONUS: Record<Family, string> = {
   boreal: "Aurora: Boreais começam com 2 de escudo",
   austral: "Cruzeiro: Austrais ganham +1 de ataque",
-  zodiaco: "Em breve",
+  zodiaco: "Eclíptica: Zodiacais começam com 1 de carga",
 };
 
 export const RARITY_LABEL: Record<Rarity, string> = {

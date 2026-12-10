@@ -99,11 +99,30 @@ describe("banner real", () => {
     }
   });
 
-  it("sem ★6 fora do destaque, todo ★6 é o Órion e a garantia não fica pendurada", () => {
+  it("perder o 50/50 do Órion traz o Escorpião, e o ★6 seguinte é o Órion garantido", () => {
     let pity = emptyPity();
     const rng = Rng.fromSeed("orion");
+    const seen = new Set<string>();
+    let lastSix: string | null = null;
     for (let i = 0; i < 20_000; i++) {
       const { result, pity: next } = pullOnce(CURRENT_BANNER, pity, rng);
+      pity = next;
+      if (result.rarity !== 6) continue;
+      expect(["orion", "escorpiao"]).toContain(result.heroId);
+      if (lastSix === "escorpiao") expect(result.heroId).toBe("orion");
+      expect(pity.guaranteed6).toBe(result.heroId === "escorpiao");
+      seen.add(result.heroId);
+      lastSix = result.heroId;
+    }
+    expect(seen).toEqual(new Set(["orion", "escorpiao"]));
+  });
+
+  it("sem ★6 fora do destaque, a garantia não fica pendurada", () => {
+    const solo = { ...CURRENT_BANNER, pool: { ...CURRENT_BANNER.pool, 6: ["orion" as const] } };
+    let pity = emptyPity();
+    const rng = Rng.fromSeed("solo");
+    for (let i = 0; i < 20_000; i++) {
+      const { result, pity: next } = pullOnce(solo, pity, rng);
       pity = next;
       if (result.rarity === 6) expect(result.heroId).toBe("orion");
       expect(pity.guaranteed6).toBe(false);

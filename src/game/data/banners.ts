@@ -18,9 +18,9 @@ export const BANNERS: Record<string, BannerDef> = {
   cacador: {
     id: "cacador",
     name: "O Cinturão do Caçador",
-    subtitle: "Órion em destaque · Escorpião e Cassiopeia com taxa aumentada",
+    subtitle: "Órion em destaque · Cassiopeia com taxa aumentada",
     featured6: ["orion"],
-    featured5: ["escorpiao", "cassiopeia"],
+    featured5: ["cassiopeia"],
     pool: { 3: poolByRarity(3), 4: poolByRarity(4), 5: poolByRarity(5), 6: poolByRarity(6) },
   },
 };

@@ -34,9 +34,16 @@ describe("createBattle", () => {
   });
 
   it("Cruzeiro: dois Austrais ganham +1 de ataque", () => {
-    const s = setup(["corvo", "escorpiao"]);
+    const s = setup(["corvo", "orion", "escorpiao"]);
     expect(byId(s, "h:corvo")!.atk).toBe(HEROES.corvo.stats.atk + 1);
-    expect(byId(s, "h:escorpiao")!.atk).toBe(HEROES.escorpiao.stats.atk + 1);
+    expect(byId(s, "h:orion")!.atk).toBe(HEROES.orion.stats.atk + 1);
+    // O Escorpião agora é do Zodíaco: não entra no Cruzeiro.
+    expect(byId(s, "h:escorpiao")!.atk).toBe(HEROES.escorpiao.stats.atk);
+  });
+
+  it("Eclíptica: um Zodiacal sozinho não carrega a ultimate", () => {
+    expect(HEROES.escorpiao.family).toBe("zodiaco");
+    expect(byId(setup(["escorpiao", "corvo"]), "h:escorpiao")!.ult).toBe(0);
   });
 
   it("Guardião tem armadura", () => {
@@ -231,6 +238,24 @@ describe("Escorpião", () => {
     expect(hp(s, "h:corvo")).toBe(HEROES.corvo.stats.hp - 1);
     expect(hp(s, f.id)).toBe(ENEMIES.fragmento.hp - 2);
     expect(byId(s, f.id)!.poison).toBe(1);
+  });
+
+  it("Peçonha revida fora do turno: quem o golpeia colado sai envenenado", () => {
+    const f = foe("fragmento", 2, 3);
+    const s = enemyPhase(board([hero("escorpiao", 2, 4), f], [{ unitId: f.id, kind: "strike", dir: DOWN }]));
+    expect(hp(s, "h:escorpiao")).toBe(HEROES.escorpiao.stats.hp - ENEMIES.fragmento.atk);
+    // Envenenado por 2 rodadas; o fim da fase inimiga já corrói 2 e gasta uma.
+    expect(hp(s, f.id)).toBe(ENEMIES.fragmento.hp - 2);
+    expect(byId(s, f.id)!.poison).toBe(1);
+  });
+
+  it("Peçonha não revida raio de longe nem quando o Escorpião cai", () => {
+    const lens = foe("lente", 2, 0);
+    const far = enemyPhase(board([hero("escorpiao", 2, 4), lens], [{ unitId: lens.id, kind: "beam", dir: DOWN }]));
+    expect(byId(far, lens.id)!.poison).toBe(0);
+    const f = foe("fragmento", 2, 3);
+    const dead = enemyPhase(board([hero("escorpiao", 2, 4, { hp: 1 }), hero("corvo", 0, 5), f], [{ unitId: f.id, kind: "strike", dir: DOWN }]));
+    expect(byId(dead, f.id)!.poison).toBe(0);
   });
 
   it("Bote Final salta em envenenado distante e executa abaixo de 30%", () => {

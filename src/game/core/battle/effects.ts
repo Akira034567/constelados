@@ -38,6 +38,7 @@ export function damage(ctx: Ctx, target: Unit, amount: number, opts: DamageOptio
   target.hp = Math.max(0, target.hp - dealt);
   ctx.events.push({ t: "damage", id: target.id, amount: dealt, hp: target.hp, blocked });
   if (dealt > 0 && target.ultCost > 0) target.ult = Math.min(target.ultCost, target.ult + 1);
+  stingBack(ctx, target, opts.source);
 
   if (target.hp === 0) {
     if (supernova(ctx, target)) return dealt;
@@ -48,6 +49,24 @@ export function damage(ctx: Ctx, target: Unit, amount: number, opts: DamageOptio
     enterBossPhase2(ctx, target);
   }
   return dealt;
+}
+
+/**
+ * Peçonha (a regra que o Escorpião ★6 quebra: só se age no próprio turno). Inimigo colado que o
+ * atinge é envenenado na hora, se o Escorpião continuar de pé. Raios de longe não contam.
+ */
+function stingBack(ctx: Ctx, target: Unit, source: Unit | undefined): void {
+  if (target.side !== "hero" || target.kind !== "escorpiao" || !alive(target)) return;
+  if (!source || source.side !== "enemy" || !alive(source) || !isAdjacent(source, target)) return;
+  const to = nearestCell(source, target);
+  face(target, target, to);
+  ctx.events.push({ t: "attack", id: target.id, to, style: "melee" });
+  applyPoison(ctx, source, venomTurns(target));
+}
+
+/** A casa do inimigo (que pode ter 2×2) mais perto de quem o ataca. */
+function nearestCell(of: Unit, from: Pos): Pos {
+  return cells(of).sort((a, b) => Math.abs(a.x - from.x) + Math.abs(a.y - from.y) - (Math.abs(b.x - from.x) + Math.abs(b.y - from.y)))[0]!;
 }
 
 /** Abate feito por um herói: Caçada do Órion e Coração Rubro do Escorpião. */

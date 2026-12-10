@@ -65,6 +65,7 @@ export function createBattle(setup: BattleSetup): StepResult {
   for (const h of setup.heroes) families.set(HEROES[h.heroId].family, (families.get(HEROES[h.heroId].family) ?? 0) + 1);
   const aurora = (families.get("boreal") ?? 0) >= 2;
   const cruzeiro = (families.get("austral") ?? 0) >= 2;
+  const ecliptica = (families.get("zodiaco") ?? 0) >= 2;
 
   // A ordem das unidades segue a das vagas: os cartões do HUD ficam na ordem da formação.
   const placed = setup.heroes.map((h, i) => ({ h, slot: h.slot ?? i })).sort((a, b) => a.slot - b.slot);
@@ -90,7 +91,7 @@ export function createBattle(setup: BattleSetup): StepResult {
       shield: (aurora && def.family === "boreal" ? 2 : 0) + (h.shield ?? 0),
       mp: h.move,
       acted: false,
-      ult: 0,
+      ult: ecliptica && def.family === "zodiaco" ? Math.min(1, ultCostFor(h.heroId, h.awakening ?? 0)) : 0,
       ultCost: ultCostFor(h.heroId, h.awakening ?? 0),
       poison: 0,
       immovable: false,
