@@ -26,7 +26,10 @@ export interface Subject {
   id: string;
 }
 
-const framing = (new URLSearchParams(location.search).get("framing") ?? "bust") as Framing;
+const params = new URLSearchParams(location.search);
+const framing = (params.get("framing") ?? "bust") as Framing;
+/** `?debug=head`: marca com uma bolinha o centro da cabeça encontrado (para conferir o enquadramento). */
+const debugHead = params.get("debug") === "head";
 const SIZE: Record<Framing, [number, number]> = { bust: [384, 384], full: [512, 768], enemy: [384, 384] };
 /** Renderiza no dobro e reduz: borda lisa mesmo sem MSAA. */
 const SUPER = 2;
@@ -48,19 +51,125 @@ function frameFor(subject: Subject): { y: number; fit: number; yaw: number } {
   return { y: 0.9 + (eyeY - 1.656) * 0.5, fit: 2.12, yaw: 0.22 };
 }
 
-function Rig({ subject }: { subject: Subject }) {
+/**
+ * Centro da cabeça, no espaço do herói (antes do giro do retrato). Os modelos não têm a cabeça no
+ * meio: o Órion estica o arco, o Escorpião se inclina, o Cisne abre uma asa. Na faixa da altura dos
+ * olhos, procura a janela do tamanho de uma cabeça com mais malha (rosto e cabelo são a parte mais
+ * detalhada do modelo; asa, arco e capa, as mais lisas) e tira a média do que cai nela.
+ */
+function findHead(root: THREE.Object3D, eyeY: number): THREE.Vector3 {
+  root.updateMatrixWorld(true);
+  const toRoot = root.matrixWorld.clone().invert();
+  const local = new THREE.Matrix4();
+  const v = new THREE.Vector3();
+  const xs: number[] = [];
+  const zs: number[] = [];
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    local.multiplyMatrices(toRoot, mesh.matrixWorld);
+    const pos = mesh.geometry.getAttribute("position");
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(local);
+      // Dos olhos até a boca: acima disso entram chifres, orelhas e coroas.
+      if (v.y > eyeY - 0.09 && v.y < eyeY + 0.04) {
+        xs.push(v.x);
+        zs.push(v.z);
+      }
+    }
+  });
+  if (xs.length === 0) return new THREE.Vector3(0, eyeY, 0);
+  const CELL = 0.02;
+  const HALF = 4; // janela de 18 cm: uma cabeça
+  const minX = Math.min(...xs);
+  const minZ = Math.min(...zs);
+  const nx = Math.ceil((Math.max(...xs) - minX) / CELL) + 1;
+  const nz = Math.ceil((Math.max(...zs) - minZ) / CELL) + 1;
+  // Tabela de somas: a contagem de qualquer janela sai em tempo constante.
+  const sum = new Float64Array((nx + 1) * (nz + 1));
+  for (let i = 0; i < xs.length; i++) {
+    const cx = Math.floor((xs[i]! - minX) / CELL);
+    const cz = Math.floor((zs[i]! - minZ) / CELL);
+    sum[(cz + 1) * (nx + 1) + cx + 1]! += 1;
+  }
+  for (let z = 1; z <= nz; z++)
+    for (let x = 1; x <= nx; x++) {
+      const k = z * (nx + 1) + x;
+      sum[k] = sum[k]! + sum[k - 1]! + sum[k - nx - 1]! - sum[k - nx - 2]!;
+    }
+  const count = (x0: number, z0: number, x1: number, z1: number) => {
+    const a = Math.max(0, x0);
+    const b = Math.max(0, z0);
+    const c = Math.min(nx, x1);
+    const d = Math.min(nz, z1);
+    return sum[d * (nx + 1) + c]! - sum[b * (nx + 1) + c]! - sum[d * (nx + 1) + a]! + sum[b * (nx + 1) + a]!;
+  };
+  let best = -1;
+  let bx = 0;
+  let bz = 0;
+  for (let z = 0; z < nz; z++)
+    for (let x = 0; x < nx; x++) {
+      const n = count(x - HALF, z - HALF, x + HALF + 1, z + HALF + 1);
+      if (n > best) [best, bx, bz] = [n, x, z];
+    }
+  const cx = minX + (bx + 0.5) * CELL;
+  const cz = minZ + (bz + 0.5) * CELL;
+  // Média do que está perto do pico: o centro da cabeça, não da célula.
+  let sx = 0;
+  let sz = 0;
+  let n = 0;
+  for (let i = 0; i < xs.length; i++) {
+    if (Math.hypot(xs[i]! - cx, zs[i]! - cz) > 0.11) continue;
+    sx += xs[i]!;
+    sz += zs[i]!;
+    n++;
+  }
+  return new THREE.Vector3(sx / n, eyeY, sz / n);
+}
+
+/**
+ * Onde a busca da cabeça erra, porque cabelo, cocar, cajado ou o bicho ao lado pesam mais que o
+ * rosto: quanto o rosto está fora do meio no busto, em frações da largura do quadro (+ = à direita).
+ * Medido nos bustos, numa grade de 10%.
+ */
+const FACE_NUDGE: Partial<Record<HeroId, number>> = {
+  homem_velho: -0.5, // o cajado ao lado do rosto
+  pegaso: -0.3, // o cavalo alado
+  unicornio: -0.12, // o unicórnio
+  lebre: 0.41, // as orelhas e o cabelo ao vento
+  cerbero: 0.41, // o cabelo comprido
+  indio: 0.44, // o cocar e a aljava
+  telescopio: 0.33, // o coque com as fitas
+  caes_de_caca: 0.29, // a aljava
+  microscopio: 0.24, // o coque
+  esquadro: 0.21, // o coque
+  escorpiao: 0.12,
+  mesa: 0.16, // a nuvem
+  vela: 0.19, // a vela do barco
+  argo_navis: 0.08, // o navio
+  veado: 0.16, // a galhada
+};
+
+/** O ponto `p` do herói depois do giro `yaw` em torno do eixo vertical. */
+const turned = (p: THREE.Vector3, yaw: number) => p.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+
+function Rig({ subject, head }: { subject: Subject; head: THREE.Vector3 | null }) {
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
-  const { y, fit } = frameFor(subject);
+  const { y, fit, yaw } = frameFor(subject);
+  // No busto a câmera segue a cabeça; corpo inteiro e inimigos ficam no meio.
+  const at = framing === "bust" && head ? turned(head, yaw) : new THREE.Vector3();
+  const nudge = framing === "bust" && subject.kind === "hero" ? (FACE_NUDGE[subject.id as HeroId] ?? 0) * fit : 0;
+  const [ax, az] = [at.x + nudge, at.z];
   useEffect(() => {
     camera.fov = 26;
     const distance = fit / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     // Um pouco de cima, como uma foto de estúdio.
-    camera.position.set(0, y + distance * 0.08, distance);
-    camera.lookAt(0, y, 0);
+    camera.position.set(ax, y + distance * 0.08, az + distance);
+    camera.lookAt(ax, y, az);
     camera.near = 0.05;
     camera.far = 50;
     camera.updateProjectionMatrix();
-  }, [camera, y, fit]);
+  }, [camera, y, fit, ax, az]);
   return null;
 }
 
@@ -91,26 +200,41 @@ function Studio() {
   );
 }
 
-function HeroSubject({ id, onReady }: { id: HeroId; onReady(): void }) {
+function HeroSubject({ id, head, onHead, onReady }: { id: HeroId; head: THREE.Vector3 | null; onHead(p: THREE.Vector3): void; onReady(): void }) {
   const [instance, setInstance] = useState<HeroInstance | null>(null);
   const { yaw } = frameFor({ kind: "hero", id });
   useEffect(() => {
     let alive = true;
-    void acquireHero(id).then((got) => alive && setInstance(got));
+    void acquireHero(id).then((got) => {
+      if (!alive) return;
+      got.hero.root.rotation.set(0, 0, 0);
+      onHead(findHead(got.hero.root, heroEyeY(id)));
+      setInstance(got);
+    });
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   const frames = useRef(0);
   useFrame(() => {
-    if (!instance) return;
+    if (!instance || !head) return;
     // Um instante fixo da respiração: o retrato sai igual em toda rodada.
     instance.mixer.setTime(0.8);
     instance.hero.update(0.8, "pose");
     if (++frames.current === 4) onReady();
   });
   if (!instance) return null;
-  return <primitive object={instance.hero.root} rotation={[0, yaw, 0]} />;
+  return (
+    <>
+      <primitive object={instance.hero.root} rotation={[0, yaw, 0]} />
+      {debugHead && head && (
+        <mesh position={turned(head, yaw)}>
+          <sphereGeometry args={[0.012, 12, 8]} />
+          <meshBasicMaterial color="#ff2a55" depthTest={false} />
+        </mesh>
+      )}
+    </>
+  );
 }
 
 function EnemySubject({ kind, onReady }: { kind: EnemyKind; onReady(): void }) {
@@ -158,10 +282,15 @@ function Shooter({ job, done }: { job: Job; done(): void }) {
     done();
   };
   const { subject } = job;
+  const [head, setHead] = useState<THREE.Vector3 | null>(null);
   return (
     <>
-      <Rig subject={subject} />
-      {subject.kind === "hero" ? <HeroSubject id={subject.id as HeroId} onReady={ready} /> : <EnemySubject kind={subject.id as EnemyKind} onReady={ready} />}
+      <Rig subject={subject} head={head} />
+      {subject.kind === "hero" ? (
+        <HeroSubject id={subject.id as HeroId} head={head} onHead={setHead} onReady={ready} />
+      ) : (
+        <EnemySubject kind={subject.id as EnemyKind} onReady={ready} />
+      )}
     </>
   );
 }

@@ -17,7 +17,17 @@ export const CLASS_ICON: Record<HeroClass, LucideIcon> = {
 };
 
 /** Raridade por cor E por contagem: legível também para quem não distingue as cores. */
-export function Stars({ rarity, size = 12, className = "" }: { rarity: Rarity; size?: number; className?: string }) {
+export function Stars({ rarity, size = 12, compact = false, className = "" }: { rarity: Rarity; size?: number; compact?: boolean; className?: string }) {
+  // Compacta: uma estrela só com o número ao lado, para linhas apertadas (o nome vem primeiro).
+  if (compact)
+    return (
+      <span className={`inline-flex items-center gap-0.5 font-bold leading-none ${rarity === 6 ? "holo-text" : ""} ${className}`} style={{ fontSize: size + 4, color: rarity === 6 ? undefined : RARITY_COLOR[rarity] }} aria-label={`${rarity} estrelas`}>
+        {rarity}
+        <svg width={size + 2} height={size + 2} viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7-6.2-3.8-6.2 3.8 1.6-7L2 9.2l7.1-.6z" fill={rarity === 6 ? "url(#holo-star)" : RARITY_COLOR[rarity]} />
+        </svg>
+      </span>
+    );
   return (
     <span className={`inline-flex items-center gap-px ${rarity === 6 ? "holo-text" : ""} ${className}`} aria-label={`${rarity} estrelas`}>
       {Array.from({ length: rarity }, (_, i) => (

@@ -1,10 +1,11 @@
 import { ChevronUp, Plus } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DEPLOY } from "../game/core/battle";
 import { squadIds, type Squad as Formation } from "../game/core/save";
 import { classLabel, FAMILY_BONUS, FAMILY_LABEL, familyCounts, HEROES, HERO_IDS, MAGNITUDE, type HeroId } from "../game/data/heroes";
+import { squadBridge } from "../game/render/squadBridge";
 import { setSquad, useMeta } from "../store/meta";
 import { CLASS_ICON, LevelPill, Stars } from "../ui/bits";
 import { haptic, sfx } from "../ui/feedback";
@@ -49,6 +50,37 @@ const isFront = (slot: number) => DEPLOY[slot]!.y === FRONT_Y;
 /** A ordem da bandeja fica como o jogador deixou ao sair e voltar (a busca não: voltar mostra todos). */
 let benchSort: SortKey = "rarity";
 
+/**
+ * Mede o vão entre a Formação e a bandeja (em px a partir do topo do canvas) para a cena 3D pôr o
+ * time ali. Mede de novo quando qualquer painel muda de tamanho (a dica fecha, a bandeja cresce).
+ */
+function useStageGap(gap: React.RefObject<HTMLDivElement | null>) {
+  useLayoutEffect(() => {
+    const el = gap.current;
+    const frame = el?.closest(".app-frame");
+    if (!el || !frame) return;
+    let mine: typeof squadBridge.gap = null;
+    const measure = () => {
+      const f = frame.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      squadBridge.gap = mine = { top: r.top - f.top, bottom: r.bottom - f.top };
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(frame);
+    // O vão pode só mudar de lugar (a dica fecha e a bandeja sobe): observa os vizinhos também.
+    for (const child of el.parentElement?.children ?? [el]) observer.observe(child);
+    // A tela entra deslizando: mede de novo quando a transição acaba.
+    const timers = [250, 600].map((ms) => setTimeout(measure, ms));
+    return () => {
+      observer.disconnect();
+      timers.forEach(clearTimeout);
+      // Saindo e voltando depressa, o Esquadrão novo já mediu: só apaga a medida que for desta tela.
+      if (squadBridge.gap === mine) squadBridge.gap = null;
+    };
+  }, [gap]);
+}
+
 export function Squad() {
   const squad = useMeta((s) => s.save.squad);
   const roster = useMeta((s) => s.save.roster);
@@ -69,6 +101,8 @@ export function Squad() {
     if (!q) setBenchHeight(undefined);
     setQueryState(q);
   };
+  const stageGap = useRef<HTMLDivElement>(null);
+  useStageGap(stageGap);
   const owned = HERO_IDS.filter((id) => roster[id]);
   const bench = owned.filter(nameFilter(query)).sort(heroOrder(roster, sort));
   const magnitude = members.reduce((sum, id) => sum + MAGNITUDE[HEROES[id].rarity], 0);
@@ -213,7 +247,7 @@ export function Squad() {
   return (
     <>
       <TopBar kicker={`${members.length} de 4 vagas`} title="Esquadrão" />
-      <div className="panel interactive mx-3 rounded-[26px] px-3 pt-3 pb-3">
+      <div className="panel interactive mx-3 shrink-0 rounded-[26px] px-3 pt-3 pb-3">
         <div className="mb-1 flex items-center justify-between px-1">
           <span className="label">Formação</span>
           <span className="inline-flex items-center gap-1 text-[10px] font-bold tracking-[0.16em] text-danger/80 uppercase">
@@ -250,18 +284,19 @@ export function Squad() {
         <p className={`mt-2 px-1 text-[12px] leading-snug ${picked !== null || drag ? "font-semibold text-gold-soft" : "text-dim"}`}>{hint}</p>
       </div>
 
-      <Tip id="squad" className="mx-3 mt-2">
+      <Tip id="squad" className="mx-3 mt-2 shrink-0">
         Toque num herói da bandeja para escalar, ou arraste até a vaga. Arraste uma vaga para outra para trocar, ou de volta à bandeja para tirar.
       </Tip>
 
-      {/* O esquadrão em 3D aparece aqui no meio, na mesma formação. */}
-      <div className="min-h-4 flex-1" />
+      {/* O esquadrão em 3D aparece aqui no meio, na mesma formação: a câmera encaixa o time neste vão.
+          Em tela baixa o vão guarda um mínimo, e quem cede é a bandeja (a lista dela rola). */}
+      <div ref={stageGap} className="min-h-[clamp(5rem,14dvh,8.5rem)] flex-1" />
 
       {/* A linha da busca fica parada; só os heróis rolam (assim o menu da ordem não é cortado). */}
       <div
         ref={benchBox}
         data-drop="bench"
-        className={`panel interactive relative flex max-h-[36%] flex-col rounded-t-[28px] !border-b-0 pt-2.5 transition-shadow ${
+        className={`panel interactive relative flex max-h-[36%] min-h-0 flex-col rounded-t-[28px] !border-b-0 pt-2.5 transition-shadow ${
           fromSlot && drag?.over?.type === "bench" ? "shadow-[inset_0_0_0_2px_rgba(255,95,120,0.6)]" : ""
         }`}
         style={{ minHeight: benchHeight }}

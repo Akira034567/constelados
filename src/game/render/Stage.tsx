@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { useNav } from "../../app/nav";
 import { useMeta } from "../../store/meta";
+import { ErrorBoundary } from "../../ui/ErrorBoundary";
 import { BoardScene } from "./BoardScene";
 import { useQuality, useReducedMotion } from "./quality";
 import { HeroScene, HomeScene, SkyScene } from "./scenes";
@@ -52,24 +53,76 @@ function HeroEnvironment() {
 }
 
 /**
+ * O navegador pode tirar o WebGL da página (a placa de vídeo reiniciou, faltou memória). Normalmente
+ * ele devolve sozinho e o three.js sobe tudo de novo; se não devolver logo, monta um canvas novo.
+ */
+function watchContext(canvas: HTMLCanvasElement, remount: () => void) {
+  let timer = 0;
+  canvas.addEventListener("webglcontextlost", () => {
+    // Desmontar o canvas também perde o contexto: só conta se ele ainda está na página.
+    if (!canvas.isConnected) return;
+    timer = window.setTimeout(() => canvas.isConnected && remount(), 2500);
+  });
+  canvas.addEventListener("webglcontextrestored", () => window.clearTimeout(timer));
+}
+
+/**
+ * Quadros num ritmo fixo de 60 por segundo, em qualquer monitor. Num monitor de 144/240 Hz com
+ * G-Sync ou FreeSync, o canvas mandava quadros no ritmo que conseguia (240 por segundo, com engasgos
+ * ao carregar uma cena), o monitor mudava de frequência junto e a tela inteira piscava. No ritmo fixo a
+ * frequência fica parada; no celular (60 Hz) nada muda.
+ */
+function FrameCap({ fps }: { fps: number }) {
+  const advance = useThree((s) => s.advance);
+  const clock = useThree((s) => s.clock);
+  useEffect(() => {
+    const step = 1000 / fps;
+    let last = performance.now();
+    let prev = last;
+    let time = clock.elapsedTime;
+    let raf = 0;
+    const loop = (t: number) => {
+      raf = requestAnimationFrame(loop);
+      // 2 ms de folga: o requestAnimationFrame oscila um pouco em volta do vsync.
+      if (t - last < step - 2) return;
+      last = t - last > step * 2 ? t : last + step;
+      // Depois de um engasgo, a animação anda no máximo 0,1 s (nada pula de lugar).
+      time += Math.min(t - prev, 100) / 1000;
+      prev = t;
+      advance(time, true);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [advance, clock, fps]);
+  return null;
+}
+
+/**
  * Um único canvas WebGL para o app inteiro: o céu é o mesmo entre as telas e só a cena troca.
  * No celular, um contexto só pesa bem menos que um por tela.
  */
 export default function Stage() {
+  const sceneKey = useNav((s) => `${s.screen}:${s.heroId ?? ""}`);
+  const [generation, setGeneration] = useState(0);
   const quality = useQuality();
   const level = useMeta((s) => s.save.settings.quality);
   const reduced = useReducedMotion();
   const [dprCap, setDprCap] = useState(quality.dpr[1]);
   return (
     <Canvas
+      key={generation}
+      onCreated={({ gl }) => watchContext(gl.domElement, () => setGeneration((g) => g + 1))}
       className="stage"
+      frameloop="never"
       flat
       dpr={[quality.dpr[0], Math.min(dprCap, quality.dpr[1])]}
       gl={{ antialias: quality.antialias, powerPreference: "high-performance" }}
       camera={{ fov: 40, position: [0, 2, 9], near: 0.1, far: 200 }}
     >
-      {/* Celular sofrendo: baixa a resolução antes de perder quadros. */}
-      <PerformanceMonitor onDecline={() => setDprCap(1)} onIncline={() => setDprCap(quality.dpr[1])} />
+      <FrameCap fps={60} />
+      {/* Celular sofrendo: baixa a resolução antes de perder quadros. Depois de 3 idas e vindas fica
+          na resolução baixa: cada troca redimensiona o canvas, e trocar sem parar pisca a tela. */}
+      <PerformanceMonitor flipflops={3} onDecline={() => setDprCap(1)} onIncline={() => setDprCap(quality.dpr[1])} onFallback={() => setDprCap(1)} />
       <color attach="background" args={["#070b1f"]} />
       <HeroEnvironment />
       <ambientLight intensity={0.9} color="#c8d0ff" />
@@ -78,9 +131,12 @@ export default function Stage() {
       <Nebula quality={level} />
       <Starfield key={`${quality.stars}:${reduced}`} count={quality.stars} reduced={reduced} />
       {!reduced && <ShootingStars />}
-      <Suspense fallback={null}>
-        <SceneSwitch />
-      </Suspense>
+      {/* Uma cena que falha some sozinha: o céu e a interface continuam. */}
+      <ErrorBoundary resetKey={sceneKey}>
+        <Suspense fallback={null}>
+          <SceneSwitch />
+        </Suspense>
+      </ErrorBoundary>
       {quality.bloom && (
         <EffectComposer>
           <Bloom mipmapBlur luminanceThreshold={1} luminanceSmoothing={0.2} intensity={0.85} />

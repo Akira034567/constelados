@@ -9,9 +9,12 @@ import { Intro } from "../screens/Intro";
 import { Nebulae } from "../screens/Nebulae";
 import { Observatory } from "../screens/Observatory";
 import { Squad } from "../screens/Squad";
+import { leaveBattle } from "../store/battle";
 import { useMeta } from "../store/meta";
 import { useSummon } from "../store/summon";
 import { SvgDefs } from "../ui/bits";
+import { Button } from "../ui/Button";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { unlockAudio } from "../ui/feedback";
 import { BottomNav } from "./BottomNav";
 import { useNav, type Screen } from "./nav";
@@ -29,6 +32,26 @@ const SCREENS: Record<Screen, () => React.ReactNode> = {
   nebulae: Nebulae,
   battle: Battle,
 };
+
+/** Uma tela quebrou: o resto do app (céu, barra de baixo, save) continua de pé. */
+function ScreenError({ onRetry }: { onRetry(): void }) {
+  return (
+    <div className="interactive m-auto flex max-w-72 flex-col items-center gap-4 px-6 text-center">
+      <p className="font-display text-2xl text-star">Uma estrela tropeçou</p>
+      <p className="text-sm text-dim">Esta tela não abriu direito. Seu progresso está salvo.</p>
+      <Button
+        variant="gold"
+        onClick={() => {
+          leaveBattle();
+          useNav.getState().go("home");
+          onRetry();
+        }}
+      >
+        Voltar ao início
+      </Button>
+    </div>
+  );
+}
 
 export function Shell() {
   const screen = useNav((s) => s.screen);
@@ -64,9 +87,12 @@ export function Shell() {
   return (
     <div className="app-frame">
       <SvgDefs />
-      <Suspense fallback={null}>
-        <Stage />
-      </Suspense>
+      {/* Sem WebGL (bloqueado ou perdido de vez), o jogo segue sem o 3D em vez de apagar tudo. */}
+      <ErrorBoundary>
+        <Suspense fallback={null}>
+          <Stage />
+        </Suspense>
+      </ErrorBoundary>
       <div className="vignette" />
       <div className="ui-layer flex flex-col">
         <AnimatePresence mode="popLayout" initial={false}>
@@ -78,7 +104,9 @@ export function Shell() {
             exit={{ opacity: 0, y: reduced ? 0 : -6 }}
             transition={{ duration: 0.22, ease: "easeOut" }}
           >
-            <Current />
+            <ErrorBoundary resetKey={`${screen}:${heroId ?? ""}`} fallback={(reset) => <ScreenError onRetry={reset} />}>
+              <Current />
+            </ErrorBoundary>
           </motion.div>
         </AnimatePresence>
         <AnimatePresence initial={false}>
