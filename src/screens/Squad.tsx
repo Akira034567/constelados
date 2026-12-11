@@ -242,7 +242,8 @@ export function Squad() {
       : "Solte numa vaga para escalar."
     : picked !== null
       ? "Toque noutra vaga para trocar as posições."
-      : "Arraste para posicionar. As pontas lutam na frente.";
+      : // Parado, sem frase: FRENTE/TRÁS e a dica de primeira visita já dizem o que fazer.
+        "";
 
   return (
     <>
@@ -281,7 +282,10 @@ export function Squad() {
             </span>
           ))}
         </div>
-        <p className={`mt-2 px-1 text-[12px] leading-snug ${picked !== null || drag ? "font-semibold text-gold-soft" : "text-dim"}`}>{hint}</p>
+        {/* A linha guarda a altura mesmo vazia: o painel não pula no meio do arrasto. */}
+        <p className="mt-2 h-[17px] truncate px-1 text-[12px] leading-snug font-semibold text-gold-soft" aria-live="polite">
+          {hint}
+        </p>
       </div>
 
       <Tip id="squad" className="mx-3 mt-2 shrink-0">

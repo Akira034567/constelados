@@ -214,6 +214,25 @@ html:not(.is-touch) .app-frame {
   -webkit-backdrop-filter: blur(20px) saturate(1.3);
 }
 
+/**
+ * Painel de ação da batalha: vidro mais fundo, com filete de ouro em cima e um brilho frio no pé,
+ * como a moldura de um cartão. Fica sempre na mesma altura, onde o polegar trabalha.
+ */
+.dock {
+  background:
+    linear-gradient(90deg, transparent, rgba(237, 197, 107, 0.55), transparent) top / 80% 1px no-repeat,
+    linear-gradient(90deg, transparent, rgba(127, 227, 240, 0.18), transparent) bottom / 60% 1px no-repeat,
+    radial-gradient(140% 90% at 50% 0%, rgba(120, 130, 255, 0.1), transparent 55%),
+    linear-gradient(180deg, rgba(20, 25, 54, 0.9), rgba(6, 8, 20, 0.96));
+  border: 1px solid rgba(190, 205, 255, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    inset 0 0 0 1px rgba(5, 7, 15, 0.6),
+    0 22px 50px -18px rgba(0, 0, 0, 0.85);
+  backdrop-filter: blur(20px) saturate(1.3);
+  -webkit-backdrop-filter: blur(20px) saturate(1.3);
+}
+
 /** Dica de primeira visita: vidro com um toque de ouro. */
 .tip {
   background: linear-gradient(180deg, rgba(60, 46, 18, 0.72), rgba(24, 18, 8, 0.82));
@@ -252,21 +271,33 @@ html:not(.is-touch) .app-frame {
 
 /* ------------------------------------------------------------------ botões */
 
+/*
+ * Botões de destaque com moldura de jogo: filete escuro por fora, aro claro por dentro, brilho na
+ * metade de cima e o chanfro embaixo, como uma placa de metal. Lê como botão em cima de qualquer céu.
+ */
 .btn-gold {
-  background: linear-gradient(180deg, #fbe5a8 0%, #edc56b 46%, #c9963d 100%);
+  background:
+    linear-gradient(180deg, rgba(255, 252, 238, 0.42), rgba(255, 252, 238, 0) 52%),
+    linear-gradient(180deg, #fbe5a8 0%, #edc56b 46%, #c9963d 100%);
   color: #241703;
+  text-shadow: 0 1px 0 rgba(255, 246, 216, 0.45);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.65),
-    inset 0 -2px 0 rgba(120, 70, 10, 0.3),
+    inset 0 0 0 1px rgba(255, 248, 225, 0.6),
+    inset 0 -3px 0 rgba(120, 70, 10, 0.32),
+    0 0 0 1.5px rgba(122, 82, 22, 0.9),
     0 10px 26px -8px rgba(237, 197, 107, 0.55);
 }
 
 .btn-violet {
-  background: linear-gradient(180deg, #cfc3ff 0%, #9a7dff 50%, #6d4fe0 100%);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 52%),
+    linear-gradient(180deg, #cfc3ff 0%, #9a7dff 50%, #6d4fe0 100%);
   color: #fff;
+  text-shadow: 0 1px 1px rgba(40, 20, 110, 0.5);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    inset 0 -2px 0 rgba(40, 20, 110, 0.35),
+    inset 0 0 0 1px rgba(240, 235, 255, 0.45),
+    inset 0 -3px 0 rgba(40, 20, 110, 0.35),
+    0 0 0 1.5px rgba(62, 40, 150, 0.9),
     0 10px 26px -8px rgba(154, 125, 255, 0.55);
 }
 

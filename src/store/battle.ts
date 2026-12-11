@@ -19,6 +19,7 @@ import {
   type StepResult,
 } from "../game/core/battle";
 import type { Dir, Pos } from "../game/core/types";
+import { threatOn } from "../ui/battleInfo";
 import { battleSfx, haptic, sfx, stopBattleSfx } from "../ui/feedback";
 import { finishBattle, persistBattle, type BattleReport } from "./meta";
 
@@ -171,6 +172,7 @@ function nextReady(
 
 export function loadBattle(state: BattleState): void {
   session++;
+  queued = null;
   set({
     state,
     selectedId: null,
@@ -226,6 +228,7 @@ export function select(id: string | null): void {
   const { state } = get();
   if (id && state && !byId(state, id)) return;
   aimBase = null;
+  queued = null;
   set({
     selectedId: id,
     mode: "idle",
@@ -264,17 +267,88 @@ export function transformSelected(): void {
   haptic("select");
 }
 
+/** Escolhe o herói pronto seguinte (ou nenhum): o "voltar" de quem estava olhando um inimigo. */
+export function focusReady(): void {
+  const { state } = get();
+  select(state ? nextReady(state) : null);
+}
+
+/**
+ * Habilidade tocada durante a animação da anterior: arma assim que a animação acaba, em vez de
+ * ignorar o toque (o jogador já escolheu o próximo herói e não precisa esperar para mirar).
+ */
+let queued: SkillSlot | null = null;
+
+/** Quando a prévia apareceu: um segundo toque colado no primeiro não dispara sem ela ser vista. */
+let previewAt = 0;
+const PREVIEW_GUARD_MS = 260;
+
+/** A prévia já está na tela tempo bastante para o toque seguinte ser uma decisão. */
+export const previewSeen = (): boolean => performance.now() - previewAt >= PREVIEW_GUARD_MS;
+
+/**
+ * Pontua o resultado de uma ação para o alvo padrão: dano e abates no Eclipse, cura e escudo nos
+ * heróis, e quanto do ataque inimigo deixa de cair neles (empurrar ou girar para errar conta).
+ */
+function score(before: BattleState, after: BattleState): number {
+  let total = 0;
+  for (const b of before.units) {
+    if (b.hp <= 0) continue;
+    const a = after.units.find((u) => u.id === b.id);
+    const hp = a ? Math.max(0, a.hp) : 0;
+    if (b.side === "enemy") {
+      total += Math.max(0, b.hp - hp) + Math.max(0, b.shield - (a?.shield ?? 0)) * 0.5;
+      if (hp <= 0) total += 4;
+    } else if (b.side === "hero") {
+      total += Math.max(0, hp - b.hp) * 0.9 - Math.max(0, b.hp - hp) * 1.5;
+      total += Math.max(0, (a?.shield ?? 0) - b.shield) * 0.6;
+      total += threatOn(before, b.id) - (a && hp > 0 ? threatOn(after, b.id) : 0);
+      if (hp <= 0) total -= 6;
+    }
+  }
+  return total;
+}
+
+/** O alvo que a mira escolhe sozinha: o de melhor resultado (empate: o mais perto do herói). */
+function bestTarget(state: BattleState, unitId: string, slot: SkillSlot, targets: Pos[]): Pos {
+  const unit = byId(state, unitId)!;
+  let best = targets[0]!;
+  let bestScore = -Infinity;
+  let bestDistance = Infinity;
+  for (const t of targets) {
+    let value: number;
+    try {
+      value = score(state, applyCommand(state, { type: "skill", unitId, slot, picks: [t] }).state);
+    } catch {
+      continue;
+    }
+    const distance = Math.abs(t.x - unit.x) + Math.abs(t.y - unit.y);
+    if (value > bestScore + 1e-6 || (Math.abs(value - bestScore) <= 1e-6 && distance < bestDistance)) {
+      best = t;
+      bestScore = value;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
 export function beginSkill(slot: SkillSlot): void {
-  const { state, selectedId, busy } = get();
-  if (!state || !selectedId || busy) return;
+  const { state, selectedId, busy, finished } = get();
+  if (!state || !selectedId || finished) return;
+  if (busy) {
+    // Ainda animando a ação anterior: guarda o toque e arma quando terminar.
+    if (state.phase === "player") queued = slot;
+    return;
+  }
+  queued = null;
   const targets = skillTargets(state, selectedId, slot);
   if (targets.length === 0) return;
   set({ mode: "target", slot, picks: [], preview: null });
   sfx("select");
-  // Um único alvo possível numa habilidade de um passo (as Asas do Cisne): já mostra a prévia.
+  // Habilidade de um passo: a mira já abre no melhor alvo, com a prévia. Um toque a mais usa;
+  // tocar noutra casa dourada troca o alvo.
   const unit = byId(state, selectedId)!;
-  if (targets.length === 1 && skillLogic(unit, slot)?.steps === 1)
-    pick(targets[0]!);
+  if (skillLogic(unit, slot)?.steps === 1) pick(bestTarget(state, selectedId, slot, targets));
 }
 
 function pick(p: Pos): void {
@@ -295,6 +369,7 @@ function pick(p: Pos): void {
     sfx("select");
     return;
   }
+  previewAt = performance.now();
   set({
     picks: next,
     mode: "confirm",
@@ -317,9 +392,16 @@ export function confirmSkill(): void {
     picks,
   });
   set({ mode: "idle", picks: [], preview: null, busy: true });
+  queued = null;
+  const current = session;
   const duration = commit(result);
   void wait(duration).then(() => {
-    if (!get().finished) set({ busy: false });
+    if (current !== session || get().finished) return;
+    set({ busy: false });
+    // A habilidade tocada durante a animação arma agora, no herói que estiver escolhido.
+    const slot = queued;
+    queued = null;
+    if (slot) beginSkill(slot);
   });
   // O Órion pode ter recuperado a ação; senão, a seleção passa para o próximo herói pronto.
   const after = byId(result.state, selectedId);
@@ -329,6 +411,7 @@ export function confirmSkill(): void {
 
 export function cancelSkill(): void {
   aimBase = null;
+  queued = null;
   set({ mode: "idle", picks: [], preview: null, aim: null });
 }
 
@@ -457,6 +540,7 @@ export function undoMove(): void {
 export function endTurn(): void {
   const { state, busy } = get();
   if (!state || state.phase !== "player" || busy) return;
+  queued = null;
   set({ selectedId: null, mode: "idle", picks: [], preview: null, undo: [] });
   // Encerrar o turno já é jogar: a luta fica salva mesmo que o app feche na vez dos inimigos.
   persistBattle(state);
@@ -481,26 +565,60 @@ async function runEnemyPhase(current: number): Promise<void> {
     set({ busy: false, selectedId: state ? nextReady(state) : null });
 }
 
-/** Toque numa casa: seleciona, move, mira ou confirma, conforme o modo. */
+/** A casa é alvo do passo que está sendo mirado agora? */
+function isTarget(p: Pos): boolean {
+  const { state, selectedId, slot, mode, picks } = get();
+  if (!state || !selectedId) return false;
+  return skillTargets(state, selectedId, slot, settledPicks(mode, picks)).some((o) => same(o, p));
+}
+
+/**
+ * Toque numa casa: seleciona, move, mira ou confirma, conforme o modo. A ficha de uma peça só abre
+ * no toque longo (ou no ⓘ do painel): um toque nunca tira o jogador da jogada.
+ */
 export function tapCell(p: Pos): void {
   const { state, mode, selectedId, picks, busy } = get();
   if (!state) return;
   const unit = unitAt(state, p);
   if (busy || state.phase !== "player") {
-    if (unit) set({ inspectId: unit.id });
+    // Ainda animando: tocar num herói já o deixa escolhido para quando a animação acabar.
+    if (state.phase === "player" && !get().finished && unit?.side === "hero" && unit.hp > 0 && unit.id !== selectedId) select(unit.id);
     return;
   }
   if (mode === "target" || mode === "confirm") {
     const last = picks[picks.length - 1];
-    if (mode === "confirm" && last && same(last, p)) return confirmSkill();
-    return pick(p);
+    if (mode === "confirm" && last && same(last, p)) {
+      if (previewSeen()) confirmSkill();
+      return;
+    }
+    if (isTarget(p)) return pick(p);
+    // Fora dos alvos: no meio de uma mira de vários passos, só avisa; senão desiste (ou troca de herói).
+    if (mode === "target" && picks.length > 0) return sfx("error");
+    if (unit?.side === "hero" && unit.id !== selectedId) return select(unit.id);
+    sfx("back");
+    return cancelSkill();
   }
   // O Dragão selecionado também anda para as casas do próprio corpo (o corpo vai para trás dele).
   if (unit && unit.id === selectedId && !same(unit, p) && moveSelected(p)) return;
   if (unit && unit.side === "hero") return select(unit.id);
   if (selectedId && moveSelected(p)) return;
+  // Inimigo ao alcance da habilidade do herói escolhido: toque arma e mostra a prévia nele; o
+  // segundo toque usa. Fora do alcance, o toque mostra o inimigo no painel.
+  if (unit?.side === "enemy" && selectedId && aimAt("skill", p)) return;
   if (unit) return select(unit.id);
   select(null);
+}
+
+/** Arma `slot` do herói escolhido já mirando em `p`, se `p` for alvo de uma habilidade de um passo. */
+function aimAt(slot: SkillSlot, p: Pos): boolean {
+  const { state, selectedId } = get();
+  if (!state || !selectedId) return false;
+  const unit = byId(state, selectedId);
+  if (!unit || unit.side !== "hero" || skillLogic(unit, slot)?.steps !== 1) return false;
+  if (!skillTargets(state, selectedId, slot).some((o) => same(o, p))) return false;
+  set({ mode: "target", slot, picks: [], preview: null });
+  pick(p);
+  return true;
 }
 
 export function inspect(id: string | null): void {
@@ -522,6 +640,7 @@ export function leaveBattle(): void {
   session++;
   stopBattleSfx();
   aimBase = null;
+  queued = null;
   set({
     state: null,
     outcome: null,

@@ -1,18 +1,22 @@
 import {
+  Anchor,
   Box,
   Check,
-  ChevronLeft,
+  ChevronRight,
   CircleHelp,
   Crown,
   Footprints,
   Hourglass,
   Info,
   Map as MapIcon,
+  Pause,
+  Play,
+  Pointer,
+  Repeat,
   RotateCcw,
   Skull,
   Star,
   Swords,
-  Repeat,
   Undo2,
   X,
 } from "lucide-react";
@@ -47,9 +51,11 @@ import {
   confirmSkill,
   endAim,
   endTurn,
+  focusReady,
   inspect,
   leaveBattle,
   loadBattle,
+  previewSeen,
   select,
   startAim,
   transformSelected,
@@ -72,6 +78,7 @@ import {
   INTENT_ICON,
   intentQueue,
   intentSentence,
+  skillTags,
   unitStatuses,
   type IntentInfo,
 } from "../ui/battleInfo";
@@ -84,8 +91,8 @@ import {
   Stars,
   UltStars,
 } from "../ui/bits";
-import { Button, IconButton } from "../ui/Button";
-import { haptic, sfx, sfxStar } from "../ui/feedback";
+import { Button } from "../ui/Button";
+import { haptic, sfx, sfxStar, type Sound } from "../ui/feedback";
 import { EnemyPortrait, Portrait } from "../ui/Portrait";
 import { Sheet } from "../ui/Sheet";
 import { KIND_COLOR, SkillIcon } from "../ui/SkillIcon";
@@ -103,24 +110,6 @@ const heroName = (u: Unit) =>
     : u.side === "neutral"
       ? "Bloco de pedra"
       : ENEMIES[u.kind as EnemyKind].name;
-
-/** Os estados da peça em texto curto, para a linha de números (veneno em verde). */
-function StatusText({ unit }: { unit: Unit }) {
-  return (
-    <>
-      {unitStatuses(unit).map((st) => (
-        <span
-          key={st.key}
-          className={st.key === "poison" ? "text-[#9cf26b]" : "text-gold-soft"}
-        >
-          {" "}
-          · {st.label.toLowerCase()}
-          {st.turns ? ` ${st.turns}` : ""}
-        </span>
-      ))}
-    </>
-  );
-}
 
 /** O bloco de pedra do Escultor não tem retrato: um ícone no lugar. */
 function BlockThumb({ className = "" }: { className?: string }) {
@@ -167,6 +156,7 @@ export function Battle() {
   const outcome = useBattle((s) => s.outcome);
   const go = useNav((s) => s.go);
   const [help, setHelp] = useState(false);
+  const [paused, setPaused] = useState(false);
   const top = useRef<HTMLDivElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const coach = useCoachStep(state);
@@ -206,7 +196,7 @@ export function Battle() {
   return (
     <>
       <div ref={top}>
-        <BattleTopBar state={state} onHelp={() => setHelp(true)} />
+        <BattleTopBar state={state} onPause={() => setPaused(true)} />
         <IntentStrip state={state} />
         {/* A dica da luta guiada entra no topo, e a câmera reenquadra o tabuleiro abaixo dela. */}
         <AnimatePresence initial={false}>
@@ -221,6 +211,14 @@ export function Battle() {
         <BottomHud state={state} coach={coach} />
       </div>
       <InspectSheet state={state} />
+      <PauseSheet
+        open={paused}
+        onClose={() => setPaused(false)}
+        onHelp={() => {
+          setPaused(false);
+          setHelp(true);
+        }}
+      />
       <HelpSheet open={help} onClose={() => setHelp(false)} />
       {/* O resultado vai por prop: na animação de saída (Próximo, Repetir) a loja já está sem ele. */}
       <AnimatePresence>{outcome && <ResultOverlay outcome={outcome} />}</AnimatePresence>
@@ -264,49 +262,15 @@ function useCoachStep(state: BattleState | null): CoachStep | null {
   return acted === 1 ? "stripes" : null;
 }
 
-const COACH: Record<
-  CoachStep,
-  { title: string; text: (hero: string) => string }
-> = {
-  move: {
-    title: "Andar",
-    text: (h) =>
-      `${h} já está escolhido. Arraste-o até uma casa azul (ou toque numa) para andar.`,
-  },
-  skill: {
-    title: "Agir",
-    text: () => "Agora toque no ícone da habilidade, no painel lá embaixo.",
-  },
-  target: {
-    title: "Mirar",
-    text: () =>
-      "As casas douradas são os alvos. Toque numa para ver a prévia do dano.",
-  },
-  confirm: {
-    title: "Usar",
-    text: () =>
-      "A prévia mostra exatamente o que vai acontecer. Toque de novo no ícone (ou no alvo) para usar.",
-  },
-  stripes: {
-    title: "Perigo",
-    text: () =>
-      "Casas listradas: onde os inimigos batem no fim do turno. Tire seus heróis delas. O próximo herói já está escolhido.",
-  },
-  end: {
-    title: "Encerrar",
-    text: () =>
-      "Todos agiram. Toque em Encerrar: os inimigos atacam na ordem dos números.",
-  },
-  enemy: {
-    title: "Vez do Eclipse",
-    text: () =>
-      "Cada inimigo ataca na ordem. Depois eles se mexem e mostram o próximo ataque.",
-  },
-  free: {
-    title: "É com você",
-    text: () =>
-      "Vença dentro da meta de turnos e sem perder ninguém para levar as 3 estrelas.",
-  },
+const COACH: Record<CoachStep, { title: string; text: (hero: string) => string }> = {
+  move: { title: "Andar", text: (h) => `Arraste ${h} até uma casa azul.` },
+  skill: { title: "Agir", text: () => "Toque na habilidade: a prévia já aparece no melhor alvo." },
+  target: { title: "Mirar", text: () => "Toque numa casa dourada para ver a prévia." },
+  confirm: { title: "Usar", text: () => "Confira a prévia e toque de novo para usar. Outra casa dourada troca o alvo." },
+  stripes: { title: "Perigo", text: () => "Casas listradas: onde o Eclipse vai bater. Fique fora delas." },
+  end: { title: "Encerrar", text: () => "Todos agiram. Encerre o turno." },
+  enemy: { title: "Vez do Eclipse", text: () => "Os inimigos atacam na ordem dos números." },
+  free: { title: "É com você", text: () => "Vença na meta de turnos e sem perder ninguém para levar 3 estrelas." },
 };
 
 function Coach({ step, state }: { step: CoachStep; state: BattleState }) {
@@ -362,201 +326,378 @@ function Coach({ step, state }: { step: CoachStep; state: BattleState }) {
   );
 }
 
-// ------------------------------------------------------------------ barra de cima
+// ------------------------------------------------------------------ peças do HUD
 
-function BattleTopBar({
-  state,
-  onHelp,
+/**
+ * Toque longo num botão (ficha, descrição da habilidade). O clique que vem junto com ele não vale
+ * como toque: `consumed()` diz que foi engolido.
+ */
+function useLongPress(onLong: () => void, ms = 420) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fired = useRef(false);
+  const origin = useRef({ x: 0, y: 0 });
+  const clear = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  useEffect(() => clear, []);
+  const handlers = {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      fired.current = false;
+      origin.current = { x: e.clientX, y: e.clientY };
+      clear();
+      timer.current = setTimeout(() => {
+        fired.current = true;
+        haptic("select");
+        onLong();
+      }, ms);
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (Math.hypot(e.clientX - origin.current.x, e.clientY - origin.current.y) > 10) clear();
+    },
+    onPointerUp: clear,
+    onPointerCancel: clear,
+    onPointerLeave: clear,
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+  };
+  const consumed = () => {
+    const was = fired.current;
+    fired.current = false;
+    return was;
+  };
+  return { handlers, consumed };
+}
+
+/** Botão redondo de ícone do HUD (pausa, desfazer, cancelar). O nome vai só para o leitor de tela. */
+function RoundButton({
+  label,
+  onClick,
+  children,
+  disabled = false,
+  small = false,
+  tone = "glass",
+  sound = "tap",
 }: {
-  state: BattleState;
-  onHelp(): void;
+  label: string;
+  onClick(): void;
+  children: ReactNode;
+  disabled?: boolean;
+  small?: boolean;
+  tone?: "glass" | "violet";
+  sound?: Sound | null;
 }) {
-  const mode = useMeta((s) => battleMode(s.save));
-  const label = useMeta((s) => battleCode(s.save));
-  const leave = useLeave();
-  const withinGoal = state.turn <= state.turnGoal;
   return (
-    <header className="safe-top flex items-center gap-2 px-3">
-      <IconButton aria-label={LEAVE_LABEL[mode]} onClick={() => leave(mode)}>
-        <ChevronLeft size={22} />
-      </IconButton>
-      <div className="glass flex h-12 flex-1 items-center justify-center gap-3 rounded-full px-4">
-        {label && (
-          <span className="shrink-0 text-[11px] font-bold whitespace-nowrap text-dim tabular-nums">
-            {label}
-          </span>
-        )}
-        <span className="display shrink-0 text-[20px] leading-none whitespace-nowrap text-star">
-          Turno {state.turn}
-        </span>
-        <span className="h-5 w-px bg-star/15" />
-        <span
-          className={`flex min-w-0 items-center gap-1.5 text-[11px] font-bold ${withinGoal ? "text-gold" : "text-dim opacity-60"}`}
-          aria-label={`Meta: vencer até o turno ${state.turnGoal}${withinGoal ? "" : " (passou)"}`}
-        >
-          <Hourglass size={12} />
-          <span className="flex gap-[3px]">
-            {Array.from({ length: state.turnGoal }, (_, i) => (
-              <span
-                key={i}
-                className={`h-[7px] w-[7px] rotate-45 rounded-[1.5px] ${i < state.turn - 1 ? "bg-gold/45" : i === state.turn - 1 ? "bg-gold shadow-[0_0_6px_#edc56b]" : "bg-star/15"}`}
-              />
-            ))}
-          </span>
-        </span>
-      </div>
-      <IconButton aria-label="Como jogar" onClick={onHelp}>
-        <CircleHelp size={20} />
-      </IconButton>
-    </header>
+    <motion.button
+      type="button"
+      aria-label={label}
+      disabled={disabled}
+      whileTap={disabled ? undefined : { scale: 0.88 }}
+      onClick={() => {
+        if (disabled) return;
+        haptic("tap");
+        if (sound) sfx(sound);
+        onClick();
+      }}
+      className={`grid shrink-0 place-items-center rounded-full text-star/90 transition-opacity disabled:opacity-35 ${small ? "size-9" : "size-11"} ${
+        tone === "violet" ? "bg-violet/15 ring-1 ring-violet/45" : "glass"
+      }`}
+    >
+      {children}
+    </motion.button>
   );
 }
 
-/**
- * A fila dos ataques inimigos, na ordem em que acontecem no fim do turno: quem ataca, como, quanto e
- * em quem. Na vez do Eclipse, acende o ataque acontecendo agora. Tocar seleciona o inimigo.
- */
-function IntentStrip({ state }: { state: BattleState }) {
-  const queue = intentQueue(state);
-  const selectedId = useBattle((s) => s.selectedId);
-  const enemyTurn = state.phase === "enemy";
+/** Numerozinho branco da ordem do ataque inimigo (o mesmo selo do tabuleiro). */
+function OrderBadge({ n, done = false, className = "" }: { n: number; done?: boolean; className?: string }) {
   return (
-    <div className="mt-2 px-3 short:mt-1.5">
-      <div className="mb-1 flex items-center gap-2 px-1">
-        <span className="label !text-[9.5px] !text-danger/85">
-          {enemyTurn ? "O Eclipse ataca" : "Ataques no fim do turno"}
-        </span>
-        <span className="h-px flex-1 bg-gradient-to-r from-danger/30 to-transparent" />
-      </div>
-      <div className="interactive no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
-        {queue.length === 0 && (
-          <span className="py-1.5 pl-1 text-xs text-dim">
-            Nenhum ataque neste turno.
-          </span>
-        )}
-        {queue.map((info) => (
-          <IntentChip
-            key={info.unit.id}
-            info={info}
-            selected={selectedId === info.unit.id}
-          />
+    <span className={`grid size-[17px] shrink-0 place-items-center rounded-full bg-white text-[10px] leading-none font-extrabold text-[#3a0f1f] shadow ${className}`}>
+      {done ? <Check size={10} strokeWidth={3.5} /> : n}
+    </span>
+  );
+}
+
+/** Rostos de quem o ataque acerta, sobrepostos; sem ninguém, uma palavra curta do que ele faz. */
+function HitFaces({ info, size = "size-6", light = false }: { info: IntentInfo; size?: string; light?: boolean }) {
+  const hit = [...info.heroesHit, ...info.enemiesHit];
+  if (hit.length === 0)
+    return (
+      <span className={`text-[10.5px] font-semibold ${light ? "text-white/80" : "text-faint"}`}>
+        {info.intent.kind === "pull"
+          ? "puxa"
+          : info.intent.kind === "repel"
+            ? "empurra"
+            : info.intent.kind === "shield"
+              ? "sem aliado"
+              : info.scattered.length > 0
+                ? "espalha"
+                : "sem alvo"}
+      </span>
+    );
+  return (
+    <span className="flex items-center">
+      {hit.slice(0, 3).map((u, i) =>
+        u.side === "hero" ? (
+          <Portrait key={u.id} heroId={u.kind as HeroId} twin={twinOf(u)} className={`${size} rounded-full ring-[1.5px] ring-danger ${i > 0 ? "-ml-1.5" : ""}`} />
+        ) : u.side === "neutral" ? (
+          <BlockThumb key={u.id} className={`${size} rounded-full ${i > 0 ? "-ml-1.5" : ""}`} />
+        ) : (
+          <EnemyPortrait key={u.id} kind={u.kind as EnemyKind} className={`${size} rounded-full ring-[1.5px] ring-violet ${i > 0 ? "-ml-1.5" : ""}`} />
+        ),
+      )}
+    </span>
+  );
+}
+
+/** Barra de vida do painel: número, barra com um traço a cada 5 de HP (como no tabuleiro) e escudo. */
+function HpBar({ unit, enemy = false, className = "" }: { unit: Unit; enemy?: boolean; className?: string }) {
+  const hp = Math.max(0, unit.hp);
+  const pct = unit.maxHp > 0 ? Math.min(1, hp / unit.maxHp) : 0;
+  const fill = enemy
+    ? "linear-gradient(90deg,#e8445f,#ff9db0)"
+    : pct <= 0.34
+      ? "linear-gradient(90deg,#ff6b6b,#ffb48a)"
+      : "linear-gradient(90deg,#3fcfa6,#8ff5d6)";
+  const ticks = Math.max(0, Math.floor((unit.maxHp - 1) / 5));
+  return (
+    <div
+      className={`flex items-center gap-1.5 ${className}`}
+      role="img"
+      aria-label={`${hp} de ${unit.maxHp} de vida${unit.shield > 0 ? `, ${unit.shield} de escudo` : ""}`}
+    >
+      <span className="min-w-[18px] text-[14px] leading-none font-extrabold tabular-nums">{hp}</span>
+      <div className="relative h-[7px] min-w-0 flex-1 overflow-hidden rounded-full bg-black/60 ring-1 ring-white/10">
+        <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${pct * 100}%`, background: fill }} />
+        {Array.from({ length: ticks }, (_, i) => (
+          <span key={i} className="absolute inset-y-0 w-[1.5px] bg-ink-950/70" style={{ left: `${(((i + 1) * 5) / unit.maxHp) * 100}%` }} />
         ))}
       </div>
+      {unit.shield > 0 && <span className="text-[12px] leading-none font-extrabold text-cyan tabular-nums">◆{unit.shield}</span>}
     </div>
   );
 }
 
-function IntentChip({
-  info,
-  selected,
-}: {
-  info: IntentInfo;
-  selected: boolean;
-}) {
-  const Icon = INTENT_ICON[info.intent.kind];
-  const hit = [...info.heroesHit, ...info.enemiesHit];
+/** Um número com ícone (ataque, movimento, estados): o lugar das frases do painel antigo. */
+function StatChip({ label, children, className = "" }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      className={`inline-flex h-[21px] shrink-0 items-center gap-1 rounded-[7px] bg-white/[0.06] px-1.5 text-[11.5px] leading-none font-bold text-star/90 tabular-nums ring-1 ring-white/[0.07] ${className}`}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** Ataque, passos que restam e os estados da peça, em ícones. */
+function UnitChips({ unit }: { unit: Unit }) {
+  const total = Math.max(unit.move, unit.mp);
+  return (
+    <div className="flex min-w-0 items-center gap-1 overflow-hidden">
+      <StatChip label={`Ataque ${unit.atk}`}>
+        <Swords size={11} className="text-gold" strokeWidth={2.4} />
+        {unit.atk}
+      </StatChip>
+      {unit.side === "hero" && total > 0 && (
+        <StatChip label={`${unit.mp} de ${total} de movimento`}>
+          <Footprints size={11} className="text-cyan" strokeWidth={2.4} />
+          <span className="flex gap-[2px]">
+            {Array.from({ length: total }, (_, i) => (
+              <span key={i} className={`h-[6px] w-[5px] rounded-full ${i < unit.mp ? "bg-move shadow-[0_0_5px_rgba(106,213,255,0.7)]" : "bg-white/15"}`} />
+            ))}
+          </span>
+        </StatChip>
+      )}
+      {unit.immovable && (
+        <StatChip label="Não se move">
+          <Anchor size={11} className="text-dim" />
+        </StatChip>
+      )}
+      {unitStatuses(unit).map((st) => (
+        <StatChip key={st.key} label={`${st.label}${st.turns ? `, ${st.turns} rodadas` : ""}`} className={st.key === "poison" ? "!text-[#9cf26b]" : "!text-gold-soft"}>
+          {st.icon}
+          {st.turns ? <span className="text-[10px]">{st.turns}</span> : null}
+        </StatChip>
+      ))}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ barra de cima
+
+function TurnGoal({ turn, goal }: { turn: number; goal: number }) {
+  const withinGoal = turn <= goal;
+  return (
+    <span
+      className={`flex items-center gap-1.5 ${withinGoal ? "text-gold" : "text-dim opacity-60"}`}
+      role="img"
+      aria-label={`Meta: vencer até o turno ${goal}${withinGoal ? "" : " (passou)"}`}
+    >
+      <Hourglass size={12} />
+      <span className="flex gap-[3px]">
+        {Array.from({ length: goal }, (_, i) => (
+          <span
+            key={i}
+            className={`h-[7px] w-[7px] rotate-45 rounded-[1.5px] ${i < turn - 1 ? "bg-gold/45" : i === turn - 1 ? "bg-gold shadow-[0_0_6px_#edc56b]" : "bg-star/15"}`}
+          />
+        ))}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Pausa à esquerda, o turno no meio e o Encerrar no canto oposto, longe das habilidades: o botão
+ * que entrega a vez ao Eclipse não fica onde o polegar descansa.
+ */
+function BattleTopBar({ state, onPause }: { state: BattleState; onPause(): void }) {
+  const label = useMeta((s) => battleCode(s.save));
+  return (
+    <header className="safe-top flex items-center gap-2 px-3">
+      <RoundButton label="Pausa" onClick={onPause}>
+        <Pause size={17} fill="currentColor" strokeWidth={0} />
+      </RoundButton>
+      <div className="glass flex h-11 min-w-0 items-center gap-2.5 rounded-full px-3.5">
+        {label && <span className="shrink-0 text-[10.5px] font-bold whitespace-nowrap text-faint tabular-nums">{label}</span>}
+        <span className="display shrink-0 text-[18px] leading-none whitespace-nowrap text-star">Turno {state.turn}</span>
+        <TurnGoal turn={state.turn} goal={state.turnGoal} />
+      </div>
+      <div className="flex-1" />
+      <EndTurnButton state={state} />
+    </header>
+  );
+}
+
+const CONFIRM_MS = 2800;
+
+/**
+ * Encerrar o turno. Com herói ainda pronto, o primeiro toque só pede confirmação (o botão fica
+ * vermelho e uma barrinha corre); o segundo encerra. Com todos tendo agido, um toque basta.
+ */
+function EndTurnButton({ state }: { state: BattleState }) {
+  const busy = useBattle((s) => s.busy);
+  const playerTurn = state.phase === "player";
+  const ready = heroes(state).filter((h) => !h.acted).length;
+  const allDone = playerTurn && ready === 0;
+  const [arming, setArming] = useState(false);
+  useEffect(() => {
+    if (!arming) return;
+    const id = setTimeout(() => setArming(false), CONFIRM_MS);
+    return () => clearTimeout(id);
+  }, [arming]);
+  useEffect(() => setArming(false), [state.turn, state.phase, ready]);
+  const off = !playerTurn || busy;
   return (
     <motion.button
       type="button"
-      whileTap={{ scale: 0.94 }}
-      onClick={() => select(selected ? null : info.unit.id)}
-      animate={{ scale: info.current ? 1.06 : 1, opacity: info.done ? 0.4 : 1 }}
-      className={`flex h-9 shrink-0 items-center gap-1.5 rounded-full py-1 pr-1.5 pl-1 text-[11px] font-bold ${
-        info.current
-          ? "bg-danger text-white"
-          : selected
-            ? "bg-danger/25 ring-1 ring-danger"
-            : "glass"
+      layout
+      transition={{ type: "spring", stiffness: 600, damping: 38 }}
+      whileTap={off ? undefined : { scale: 0.93 }}
+      disabled={off}
+      onClick={() => {
+        if (off) return;
+        if (allDone || arming) {
+          setArming(false);
+          haptic("select");
+          sfx("confirm");
+          endTurn();
+          return;
+        }
+        haptic("tap");
+        sfx("select");
+        setArming(true);
+      }}
+      aria-label={arming ? "Confirmar encerrar turno" : "Encerrar turno"}
+      className={`relative flex h-11 shrink-0 items-center gap-1.5 overflow-hidden rounded-full pr-3 pl-3 text-[13px] font-extrabold whitespace-nowrap disabled:opacity-40 ${
+        arming
+          ? "bg-danger text-white shadow-[0_8px_22px_-6px_rgba(255,95,120,0.6)]"
+          : allDone
+            ? "btn-gold"
+            : "glass text-star"
       }`}
-      aria-label={`Ataque ${info.order}: ${heroName(info.unit)}, ${intentSentence(info, heroName)}`}
     >
-      <span className="relative">
-        <EnemyPortrait
-          kind={info.unit.kind as EnemyKind}
-          className="size-7 rounded-full"
-        />
-        <span className="absolute -top-1 -left-1 grid size-[15px] place-items-center rounded-full bg-white text-[9px] font-extrabold text-[#3a0f1f] shadow">
-          {info.done ? <Check size={9} strokeWidth={3.5} /> : info.order}
-        </span>
-      </span>
-      <Icon
-        size={12}
-        strokeWidth={2.4}
-        className={info.current ? "text-white" : "text-danger"}
-      />
-      {threatens(info.intent.kind) && (
-        <span className="tabular-nums">{info.damage}</span>
-      )}
-      {hit.length > 0 ? (
-        <span className="flex items-center">
-          <span
-            className={`mr-1 ${info.current ? "text-white/80" : "text-faint"}`}
-          >
-            →
-          </span>
-          {hit
-            .slice(0, 3)
-            .map((u, i) =>
-              u.side === "hero" ? (
-                <Portrait
-                  key={u.id}
-                  heroId={u.kind as HeroId}
-                  twin={twinOf(u)}
-                  className={`size-6 rounded-full ring-[1.5px] ring-danger ${i > 0 ? "-ml-1.5" : ""}`}
-                />
-              ) : u.side === "neutral" ? (
-                <BlockThumb
-                  key={u.id}
-                  className={`size-6 rounded-full ${i > 0 ? "-ml-1.5" : ""}`}
-                />
-              ) : (
-                <EnemyPortrait
-                  key={u.id}
-                  kind={u.kind as EnemyKind}
-                  className={`size-6 rounded-full ring-[1.5px] ring-violet ${i > 0 ? "-ml-1.5" : ""}`}
-                />
-              ),
-            )}
-        </span>
+      {arming ? (
+        <>
+          <Check size={16} strokeWidth={3} />
+          Confirmar
+          <motion.span
+            className="absolute inset-x-0 bottom-0 h-[3px] origin-left bg-white/75"
+            initial={{ scaleX: 1 }}
+            animate={{ scaleX: 0 }}
+            transition={{ duration: CONFIRM_MS / 1000, ease: "linear" }}
+          />
+        </>
       ) : (
-        <span
-          className={`pr-1 font-semibold ${info.current ? "text-white/80" : "text-faint"}`}
-        >
-          {info.intent.kind === "pull"
-            ? "puxa"
-            : info.intent.kind === "repel"
-              ? "empurra"
-              : info.intent.kind === "shield"
-                ? "sem aliado"
-                : info.scattered.length > 0
-                  ? "espalha"
-                  : "sem alvo"}
-        </span>
+        <>
+          <Hourglass size={15} className={allDone ? "" : "text-gold"} />
+          Encerrar
+          {playerTurn && ready > 0 && (
+            <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-white/12 px-1 text-[10.5px] text-gold tabular-nums" aria-hidden="true">
+              {ready}
+            </span>
+          )}
+        </>
       )}
     </motion.button>
   );
 }
 
-/** Aviso rápido de quem joga agora: só o título, sem instrução (o jogador já sabe o que fazer). */
-function PhaseBanner({
-  phase,
-  turn,
-}: {
-  phase: BattleState["phase"];
-  turn: number;
-}) {
-  const [shown, setShown] = useState<{ title: string; enemy: boolean } | null>(
-    null,
+/**
+ * A fila dos ataques inimigos, na ordem em que acontecem no fim do turno: quem ataca, como, quanto e
+ * em quem. Na vez do Eclipse, acende o ataque acontecendo agora. Tocar mostra o inimigo no painel.
+ */
+function IntentStrip({ state }: { state: BattleState }) {
+  const queue = intentQueue(state);
+  const selectedId = useBattle((s) => s.selectedId);
+  return (
+    <div
+      className="interactive no-scrollbar mt-2 flex h-9 gap-1.5 overflow-x-auto px-3 short:mt-1.5"
+      role="list"
+      aria-label="Ataques do Eclipse no fim do turno"
+    >
+      {queue.map((info) => (
+        <IntentChip key={info.unit.id} info={info} selected={selectedId === info.unit.id} />
+      ))}
+    </div>
   );
+}
+
+function IntentChip({ info, selected }: { info: IntentInfo; selected: boolean }) {
+  const Icon = INTENT_ICON[info.intent.kind];
+  return (
+    <motion.button
+      type="button"
+      role="listitem"
+      whileTap={{ scale: 0.94 }}
+      onClick={() => (selected ? focusReady() : select(info.unit.id))}
+      animate={{ scale: info.current ? 1.06 : 1, opacity: info.done ? 0.4 : 1 }}
+      className={`flex h-9 shrink-0 items-center gap-1.5 rounded-full py-1 pr-2 pl-1 text-[12px] font-extrabold ${
+        info.current ? "bg-danger text-white" : selected ? "bg-danger/25 ring-1 ring-danger" : "glass"
+      }`}
+      aria-label={`Ataque ${info.order}: ${heroName(info.unit)}, ${intentSentence(info, heroName)}`}
+    >
+      <span className="relative">
+        <EnemyPortrait kind={info.unit.kind as EnemyKind} className="size-7 rounded-full" />
+        <OrderBadge n={info.order} done={info.done} className="absolute -top-1 -left-1 !size-[15px] !text-[9px]" />
+      </span>
+      <Icon size={12} strokeWidth={2.4} className={info.current ? "text-white" : "text-danger"} />
+      {threatens(info.intent.kind) && <span className="tabular-nums">{info.damage}</span>}
+      <ChevronRight size={12} className={info.current ? "text-white/70" : "text-faint"} />
+      <HitFaces info={info} light={info.current} />
+    </motion.button>
+  );
+}
+
+/** Aviso rápido de quem joga agora: só o título, sem instrução (o jogador já sabe o que fazer). */
+function PhaseBanner({ phase, turn }: { phase: BattleState["phase"]; turn: number }) {
+  const [shown, setShown] = useState<{ title: string; enemy: boolean } | null>(null);
   useEffect(() => {
     if (phase !== "player" && phase !== "enemy") return setShown(null);
     setShown(
       phase === "enemy"
         ? { title: "Vez do Eclipse", enemy: true }
-        : {
-            title: turn === 1 ? "Que comece a luta" : `Turno ${turn}`,
-            enemy: false,
-          },
+        : { title: turn === 1 ? "Que comece a luta" : `Turno ${turn}`, enemy: false },
     );
     // O aviso do inimigo sai antes: o primeiro ataque dele começa logo depois (`runEnemyPhase`).
     const id = setTimeout(() => setShown(null), phase === "enemy" ? 560 : 950);
@@ -567,26 +708,18 @@ function PhaseBanner({
       {shown && (
         <motion.div
           key={shown.title + turn}
-          initial={{ opacity: 0, scale: 0.96 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 1.03 }}
+          initial={{ opacity: 0, scaleX: 0.6 }}
+          animate={{ opacity: 1, scaleX: 1 }}
+          exit={{ opacity: 0, scaleX: 1.05 }}
           transition={{ duration: 0.24 }}
           className="pointer-events-none absolute inset-x-0 top-[38%] z-20 flex flex-col items-center"
         >
-          <div className="w-full bg-gradient-to-r from-transparent via-ink-950/90 to-transparent py-4 text-center">
-            <div className="flex items-center justify-center gap-3">
-              <span
-                className={`h-px w-14 bg-gradient-to-r from-transparent ${shown.enemy ? "to-danger/70" : "to-gold/70"}`}
-              />
-              <span
-                className={`display text-[30px] leading-none ${shown.enemy ? "text-[#ff9db0]" : "gold-text"}`}
-              >
-                {shown.title}
-              </span>
-              <span
-                className={`h-px w-14 bg-gradient-to-l from-transparent ${shown.enemy ? "to-danger/70" : "to-gold/70"}`}
-              />
-            </div>
+          <div
+            className={`relative w-full py-4 text-center ${shown.enemy ? "bg-gradient-to-r from-transparent via-[#3a0f1f]/90 to-transparent" : "bg-gradient-to-r from-transparent via-ink-950/90 to-transparent"}`}
+          >
+            <span className={`absolute inset-x-[12%] top-0 h-px bg-gradient-to-r from-transparent ${shown.enemy ? "via-danger/80" : "via-gold/80"} to-transparent`} />
+            <span className={`absolute inset-x-[12%] bottom-0 h-px bg-gradient-to-r from-transparent ${shown.enemy ? "via-danger/80" : "via-gold/80"} to-transparent`} />
+            <span className={`display text-[32px] leading-none tracking-[0.06em] uppercase ${shown.enemy ? "text-[#ff9db0]" : "gold-text"}`}>{shown.title}</span>
           </div>
         </motion.div>
       )}
@@ -596,34 +729,19 @@ function PhaseBanner({
 
 // ------------------------------------------------------------------ HUD inferior
 
-function BottomHud({
-  state,
-  coach,
-}: {
-  state: BattleState;
-  coach: CoachStep | null;
-}) {
+function BottomHud({ state, coach }: { state: BattleState; coach: CoachStep | null }) {
   const selectedId = useBattle((s) => s.selectedId);
   // Os Gêmeos são duas peças e um cartão só: o de Pólux fica de fora.
-  const team = state.units.filter(
-    (u) => u.side === "hero" && !u.id.endsWith(":polux"),
-  );
+  const team = state.units.filter((u) => u.side === "hero" && !u.id.endsWith(":polux"));
   const playerTurn = state.phase === "player";
-  const selected = selectedId
-    ? state.units.find((u) => u.id === selectedId && u.hp > 0)
-    : undefined;
+  const selected = selectedId ? state.units.find((u) => u.id === selectedId && u.hp > 0) : undefined;
 
   return (
     <div className="interactive safe-bottom space-y-2 px-3 short:space-y-1.5">
       <ActionDock state={state} selected={selected} coach={coach} />
       <div className="grid grid-cols-4 gap-1.5">
         {team.map((u) => (
-          <HeroChip
-            key={u.id}
-            unit={u}
-            selected={u.id === selectedId || (!!u.twin && u.twin === selectedId)}
-            playerTurn={playerTurn}
-          />
+          <HeroChip key={u.id} unit={u} selected={u.id === selectedId || (!!u.twin && u.twin === selectedId)} playerTurn={playerTurn} />
         ))}
       </div>
     </div>
@@ -631,217 +749,206 @@ function BottomHud({
 }
 
 /**
- * O painel de ação, de altura fixa (o tabuleiro não pula). Em cima, quem está escolhido; embaixo, as
- * habilidades como ícones grandes (toque arma, toque de novo usa) e o botão de encerrar o turno.
+ * O painel de ação, de altura fixa (o tabuleiro não pula). Herói: quem é, a vida em barra, os
+ * números em ícones e as habilidades grandes à direita, onde o polegar alcança. Inimigo: o ataque
+ * dele. Vez do Eclipse: o ataque em curso. Todos agiram: o Encerrar grande.
  */
-function ActionDock({
-  state,
-  selected,
-  coach,
-}: {
-  state: BattleState;
-  selected: Unit | undefined;
-  coach: CoachStep | null;
-}) {
-  const busy = useBattle((s) => s.busy);
-  const undoCount = useBattle((s) => s.undo.length);
+function ActionDock({ state, selected, coach }: { state: BattleState; selected: Unit | undefined; coach: CoachStep | null }) {
   const playerTurn = state.phase === "player";
   const ready = heroes(state).filter((h) => !h.acted).length;
-  let head: ReactNode;
-  let body: ReactNode;
+  const [peek, setPeek] = useState<SkillSlot | null>(null);
+
+  // A descrição do toque longo some quando o dedo sai da tela, onde quer que ele esteja.
+  useEffect(() => {
+    if (!peek) return;
+    const close = () => setPeek(null);
+    window.addEventListener("pointerup", close);
+    window.addEventListener("pointercancel", close);
+    return () => {
+      window.removeEventListener("pointerup", close);
+      window.removeEventListener("pointercancel", close);
+    };
+  }, [peek]);
+
   let key: string;
+  let body: ReactNode;
   if (state.phase === "enemy") {
-    key = "enemy";
-    head = <EnemyTurnHead state={state} />;
-    body = <EnemyTurnBody state={state} />;
+    key = "enemy-turn";
+    body = <EnemyTurnDock state={state} />;
   } else if (selected?.side === "enemy") {
     key = `e:${selected.id}`;
-    head = <EnemyHead unit={selected} />;
-    body = <EnemyBody state={state} unit={selected} />;
+    body = <EnemyDock state={state} unit={selected} />;
   } else if (selected?.side === "neutral") {
     key = `n:${selected.id}`;
-    head = <BlockHead unit={selected} />;
-    body = (
-      <p className="self-center text-[12px] leading-snug text-dim">
-        Barra a passagem e os raios. Não luta por ninguém.
-      </p>
-    );
+    body = <BlockDock unit={selected} />;
   } else if (selected) {
     key = `h:${selected.id}`;
-    head = <HeroHead unit={selected} />;
-    body = <HeroSkills state={state} unit={selected} coach={coach} />;
+    body = <HeroDock state={state} unit={selected} coach={coach} onPeek={setPeek} />;
   } else {
-    key = "none";
-    head = (
-      <span className="display text-[17px] leading-none text-star/90">
-        {ready === 0 && playerTurn ? "Todos agiram" : "Escolha um herói"}
-      </span>
-    );
-    body = (
-      <p className="self-center text-[12px] leading-snug text-dim">
-        {ready === 0 && playerTurn
-          ? "Encerre o turno para os inimigos atacarem."
-          : "Toque num herói no tabuleiro ou aqui embaixo."}
-      </p>
-    );
+    const allDone = playerTurn && ready === 0;
+    key = allDone ? "done" : "none";
+    body = <IdleDock allDone={allDone} />;
   }
+  const peekUnit = peek && selected?.side === "hero" ? selected : null;
 
   return (
-    <div className="panel relative h-[148px] overflow-hidden rounded-[24px] short:h-[132px]">
-      <AnimatePresence mode="popLayout" initial={false}>
-        <motion.div
-          key={key}
-          className="absolute inset-0 flex flex-col py-2.5 pr-[104px] pl-3 short:py-2"
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -4 }}
-          transition={{ duration: 0.15 }}
-        >
-          <div className="flex h-8 shrink-0 items-center gap-2">{head}</div>
-          <div className="flex min-h-0 flex-1 items-stretch gap-2 pt-1.5">
-            {body}
-          </div>
-        </motion.div>
-      </AnimatePresence>
-      {/* Encerrar turno: sempre no mesmo lugar, à direita. */}
-      <div className="absolute inset-y-2.5 right-2.5 flex w-[88px] flex-col gap-1.5 short:inset-y-2">
-        {undoCount > 0 && playerTurn && (
-          <Button
-            variant="glass"
-            aria-label="Desfazer movimento"
-            className="!min-h-8 !rounded-xl !px-0 text-[11px]"
-            disabled={busy}
-            onClick={undoMove}
+    <div className="relative">
+      <AnimatePresence>{peekUnit && peek && <SkillPeek key={peek} unit={peekUnit} slot={peek} />}</AnimatePresence>
+      {selected?.side === "hero" && !peek && <StepHint unit={selected} />}
+      <div className="dock relative h-[94px] overflow-hidden rounded-[22px] short:h-[84px]">
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.div
+            key={key}
+            className="absolute inset-0"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.15 }}
           >
-            <Undo2 size={14} /> Desfazer
-          </Button>
-        )}
-        <EndTurnButton state={state} ready={ready} pulse={coach === "end"} />
+            {body}
+          </motion.div>
+        </AnimatePresence>
       </div>
     </div>
   );
 }
 
-function EndTurnButton({
-  state,
-  ready,
-  pulse,
-}: {
-  state: BattleState;
-  ready: number;
-  pulse: boolean;
-}) {
+/** Sem ninguém na mão: com todos tendo agido, o Encerrar grande; senão, o convite curto. */
+function IdleDock({ allDone }: { allDone: boolean }) {
   const busy = useBattle((s) => s.busy);
-  const playerTurn = state.phase === "player";
-  const allDone = playerTurn && ready === 0;
+  const undoCount = useBattle((s) => s.undo.length);
+  if (allDone)
+    return (
+      <div className="flex h-full items-center gap-2.5 px-2.5">
+        {undoCount > 0 && (
+          <RoundButton label="Desfazer movimento" onClick={undoMove} disabled={busy}>
+            <Undo2 size={18} />
+          </RoundButton>
+        )}
+        <Button
+          variant="gold"
+          sound="confirm"
+          disabled={busy}
+          onClick={endTurn}
+          className="sheen h-[64px] flex-1 !rounded-[18px] text-[18px] short:h-[58px]"
+          aria-label="Todos agiram: encerrar turno"
+        >
+          <Hourglass size={19} /> Encerrar turno
+        </Button>
+      </div>
+    );
   return (
-    <Button
-      variant={allDone ? "gold" : "glass"}
-      className={`min-h-0 flex-1 flex-col !gap-0.5 !rounded-[18px] !px-1 leading-tight ${allDone || pulse ? "pulse-ring" : ""}`}
-      disabled={!playerTurn || busy}
-      sound="confirm"
-      onClick={endTurn}
-      aria-label="Encerrar turno"
-    >
-      <Hourglass size={17} className={allDone ? "" : "text-gold"} />
-      <span className="text-[13px] font-extrabold">Encerrar</span>
-      <span
-        className={`text-[10px] font-semibold ${allDone ? "opacity-75" : "text-dim"}`}
-      >
-        {!playerTurn
-          ? "aguarde"
-          : ready > 0
-            ? `${ready} ${ready === 1 ? "pronto" : "prontos"}`
-            : "turno"}
-      </span>
-    </Button>
+    <div className="flex h-full items-center justify-center gap-2 text-[13px] font-semibold text-dim">
+      <Pointer size={15} className="text-gold" /> Escolha um herói
+    </div>
   );
 }
 
-function HeroHead({ unit }: { unit: Unit }) {
+function HeroDock({
+  state,
+  unit,
+  coach,
+  onPeek,
+}: {
+  state: BattleState;
+  unit: Unit;
+  coach: CoachStep | null;
+  onPeek(slot: SkillSlot): void;
+}) {
+  const busy = useBattle((s) => s.busy);
+  const mode = useBattle((s) => s.mode);
+  const slot = useBattle((s) => s.slot);
+  const picks = useBattle((s) => s.picks);
+  const undoCount = useBattle((s) => s.undo.length);
+  const def = HEROES[unit.kind as HeroId];
+  const playerTurn = state.phase === "player";
+  const armed = mode !== "idle" ? slot : null;
+  const steps = armed ? (skillLogic(unit, armed)?.steps ?? 1) : 1;
+  const goat = (unit.form ?? "cabra") === "cabra";
+
+  return (
+    <div className="flex h-full items-center gap-2.5 pr-3 pl-3.5">
+      <HeroInfo unit={unit} />
+      {/* Ações de apoio, pequenas e à parte: desfazer o passo, trocar de forma ou desistir da mira. */}
+      <div className="flex flex-col gap-1.5">
+        {armed ? (
+          <RoundButton label="Cancelar" onClick={cancelSkill} small sound="back">
+            <X size={16} />
+          </RoundButton>
+        ) : (
+          <>
+            {undoCount > 0 && playerTurn && (
+              <RoundButton label="Desfazer movimento" onClick={undoMove} disabled={busy} small>
+                <Undo2 size={16} />
+              </RoundButton>
+            )}
+            {unit.kind === "capricornio" && (
+              <RoundButton
+                label={goat ? "Virar Peixe (Místico)" : "Virar Cabra (Guardião)"}
+                onClick={transformSelected}
+                disabled={!playerTurn || busy || !canTransform(state, unit.id)}
+                small
+                tone="violet"
+                sound={null}
+              >
+                <Repeat size={15} />
+              </RoundButton>
+            )}
+          </>
+        )}
+      </div>
+      <SkillSlotButton
+        unit={unit}
+        slot="skill"
+        enabled={playerTurn && canUse(state, unit.id, "skill")}
+        armed={armed === "skill"}
+        confirming={mode === "confirm"}
+        step={armed === "skill" && steps > 1 ? `${picks.length + 1}/${steps}` : null}
+        pulse={coach === "skill" || (coach === "confirm" && armed === "skill")}
+        onPeek={onPeek}
+      />
+      {def.ult && (
+        <SkillSlotButton
+          unit={unit}
+          slot="ult"
+          enabled={playerTurn && canUse(state, unit.id, "ult")}
+          armed={armed === "ult"}
+          confirming={mode === "confirm"}
+          step={armed === "ult" && steps > 1 ? `${picks.length + 1}/${steps}` : null}
+          pulse={coach === "confirm" && armed === "ult"}
+          onPeek={onPeek}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Nome (que abre a ficha), vida e os números do herói. */
+function HeroInfo({ unit }: { unit: Unit }) {
   const def = HEROES[unit.kind as HeroId];
   const name = unitHeroName(unit);
   // O nome vem antes de tudo: nomes compridos descem um pouco a letra em vez de virar "Capricór…".
-  const nameSize = name.length <= 12 ? "text-[17px]" : name.length <= 15 ? "text-[15px]" : "text-[13px]";
+  const nameSize = name.length <= 11 ? "text-[17px]" : name.length <= 15 ? "text-[15px]" : "text-[13px]";
   return (
-    <>
-      {/* O retrato abre a ficha (o mesmo que a passiva ao lado): sem um botão (i) a mais na linha. */}
-      <button
-        type="button"
-        aria-label={`Detalhes de ${name}`}
-        onClick={() => inspect(unit.id)}
-        className="shrink-0 rounded-full"
-      >
-        <Portrait
-          heroId={unit.kind as HeroId}
-          twin={twinOf(unit)}
-          className="size-8 rounded-full ring-1 ring-white/15"
-        />
+    <div className="min-w-0 flex-1">
+      <button type="button" onClick={() => inspect(unit.id)} aria-label={`Detalhes de ${name}`} className="flex max-w-full items-center gap-1.5 py-0.5 text-left">
+        <span className={`display truncate leading-none ${nameSize}`}>{name}</span>
+        <Stars rarity={def.rarity} size={7} compact className="shrink-0" />
+        <Info size={13} className="shrink-0 text-faint" />
       </button>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1">
-          <span className={`display truncate leading-none ${nameSize}`}>
-            {name}
-          </span>
-          <Stars rarity={def.rarity} size={7} compact className="shrink-0" />
-        </div>
-        <div className="mt-0.5 truncate text-[10.5px] text-dim">
-          {classLabel(def)} · Nv {unit.level ?? 1} ·{" "}
-          <span className="text-heal">{unit.hp}</span>/{unit.maxHp} · ATQ{" "}
-          {unit.atk}
-          {unit.shield > 0 && (
-            <span className="text-cyan"> · ◆{unit.shield}</span>
-          )}
-          <StatusText unit={unit} />
-        </div>
+      <HpBar unit={unit} className="mt-1.5" />
+      <div className="mt-2 short:mt-1.5">
+        <UnitChips unit={unit} />
       </div>
-      <MoveMeter unit={unit} />
-      {def.passive && (
-        <button
-          type="button"
-          aria-label={`Passiva: ${def.passive.name}`}
-          onClick={() => inspect(unit.id)}
-          className="relative size-8 shrink-0 overflow-hidden rounded-[10px] ring-1 ring-violet/40"
-        >
-          <SkillIcon
-            heroId={unit.kind as HeroId}
-            kind="passive"
-            className="size-full"
-          />
-        </button>
-      )}
-    </>
+    </div>
   );
 }
 
-/** "Coice / Redemoinho" do Capricórnio: embaixo do ícone só cabe o nome da forma de agora. */
+/** "Coice / Redemoinho" do Capricórnio: só o nome da forma de agora. */
 function formName(name: string, unit: Unit): string {
   const [goat, fish] = name.split(" / ");
   if (!fish) return name;
   return unit.form === "peixe" ? fish : goat!;
-}
-
-/** Passos de movimento que restam, em pegadas acesas. */
-function MoveMeter({ unit }: { unit: Unit }) {
-  const total = Math.max(unit.move, unit.mp);
-  return (
-    <div
-      className="flex flex-col items-end gap-0.5"
-      aria-label={`${unit.mp} de ${total} de movimento`}
-    >
-      <span className="flex items-center gap-1 text-[10px] font-bold text-cyan">
-        <Footprints size={11} /> {unit.mp}
-      </span>
-      <span className="flex gap-[3px]">
-        {Array.from({ length: total }, (_, i) => (
-          <span
-            key={i}
-            className={`h-[5px] w-[8px] rounded-full ${i < unit.mp ? "bg-move shadow-[0_0_5px_rgba(106,213,255,0.7)]" : "bg-white/12"}`}
-          />
-        ))}
-      </span>
-    </div>
-  );
 }
 
 /**
@@ -871,8 +978,7 @@ function dragFromButton(e: React.PointerEvent, slot: SkillSlot): void {
   const up = (ev: PointerEvent) => {
     stop();
     if (!aiming) return;
-    if (ev.type === "pointercancel" || isOverHud(ev.clientX, ev.clientY))
-      cancelAim();
+    if (ev.type === "pointercancel" || isOverHud(ev.clientX, ev.clientY)) cancelAim();
     else endAim();
   };
   window.addEventListener("pointermove", move);
@@ -880,275 +986,221 @@ function dragFromButton(e: React.PointerEvent, slot: SkillSlot): void {
   window.addEventListener("pointercancel", up);
 }
 
-/** As habilidades do herói escolhido, como ícones, e uma linha do que fazer agora. */
-function HeroSkills({
-  state,
-  unit,
-  coach,
-}: {
-  state: BattleState;
-  unit: Unit;
-  coach: CoachStep | null;
-}) {
-  const busy = useBattle((s) => s.busy);
-  const mode = useBattle((s) => s.mode);
-  const slot = useBattle((s) => s.slot);
-  const picks = useBattle((s) => s.picks);
-  const def = HEROES[unit.kind as HeroId];
-  const playerTurn = state.phase === "player" && !busy;
-  const armed = mode !== "idle" ? slot : null;
-  const logic = armed ? skillLogic(unit, armed) : null;
-  const steps = logic?.steps ?? 1;
-
-  let hint: ReactNode;
-  if (mode === "confirm")
-    hint = (
-      <span className="font-semibold text-gold-soft">
-        Toque de novo no ícone (ou no alvo) para usar.
-      </span>
-    );
-  else if (mode === "target")
-    hint = (
-      <>
-        {steps > 1 && (
-          <span className="block font-semibold text-gold-soft">
-            Alvo {picks.length + 1} de {steps}
-          </span>
-        )}
-        {unit.kind === "cassiopeia" &&
-        armed === "ult" &&
-        steps === 2 &&
-        picks.length === 1
-          ? "Toque para onde vai a casa de cima do giro."
-          : (unit.kind === "gemeos" || unit.kind === "cancer") &&
-              steps === 2 &&
-              picks.length === 1
-            ? unit.kind === "gemeos"
-              ? "Agora o alvo do outro irmão. Sem alvo? Toque no irmão para pular."
-              : "Agora a segunda pinça. Sem alvo? Toque no Câncer para pular."
-            : logic?.aim === "dir"
-            ? "Toque numa casa dourada na direção do tiro, ou arraste do ícone."
-            : "Toque numa casa dourada para ver a prévia."}
-      </>
-    );
-  else if (unit.acted) hint = "Já agiu neste turno.";
-  else if (!playerTurn) hint = "Aguarde…";
-  else
-    hint =
-      unit.mp > 0
-        ? "Toque na habilidade. Para andar, arraste o herói no tabuleiro."
-        : "Toque na habilidade para agir.";
-
-  return (
-    <>
-      <SkillSlotButton
-        unit={unit}
-        slot="skill"
-        enabled={playerTurn && canUse(state, unit.id, "skill")}
-        armed={armed === "skill"}
-        confirming={mode === "confirm"}
-        pulse={coach === "skill" || (coach === "confirm" && armed === "skill")}
-      />
-      {def.ult && (
-        <SkillSlotButton
-          unit={unit}
-          slot="ult"
-          enabled={playerTurn && canUse(state, unit.id, "ult")}
-          armed={armed === "ult"}
-          confirming={mode === "confirm"}
-          pulse={coach === "confirm" && armed === "ult"}
-        />
-      )}
-      <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 text-[11px] leading-snug text-dim">
-        <p className="line-clamp-3">{hint}</p>
-        {!armed && unit.kind === "capricornio" && (
-          <button
-            type="button"
-            onClick={transformSelected}
-            disabled={!playerTurn || !canTransform(state, unit.id)}
-            className="inline-flex items-center gap-1 self-start rounded-full bg-violet/15 px-2 py-1 text-[10.5px] font-semibold text-star/90 ring-1 ring-violet/40 disabled:opacity-40"
-          >
-            <Repeat size={11} />
-            {(unit.form ?? "cabra") === "cabra"
-              ? "Virar Peixe (Místico)"
-              : "Virar Cabra (Guardião)"}
-          </button>
-        )}
-        {armed && (
-          <button
-            type="button"
-            onClick={cancelSkill}
-            className="inline-flex items-center gap-1 self-start rounded-full bg-star/[0.07] px-2 py-1 text-[10.5px] font-semibold text-star/85 ring-1 ring-star/10"
-          >
-            <X size={11} /> Cancelar
-          </button>
-        )}
-      </div>
-    </>
-  );
-}
-
-/** Um ícone de habilidade: toque arma; armado, toque de novo usa (ou desiste, se ainda não mirou). */
+/**
+ * Um ícone de habilidade. Tocar arma e a prévia já aparece no melhor alvo; com a prévia na tela, o
+ * ícone ganha a faixa "USAR" e o toque seguinte usa. Toque longo: o que a habilidade faz.
+ */
 function SkillSlotButton({
   unit,
   slot,
   enabled,
   armed,
   confirming,
+  step,
   pulse,
+  onPeek,
 }: {
   unit: Unit;
   slot: SkillSlot;
   enabled: boolean;
   armed: boolean;
   confirming: boolean;
+  step: string | null;
   pulse: boolean;
+  onPeek(slot: SkillSlot): void;
 }) {
+  const busy = useBattle((s) => s.busy);
   const def = HEROES[unit.kind as HeroId];
   const ult = slot === "ult";
   const ability = ult ? def.ult! : def.skill;
   const charged = !ult || unit.ult >= unit.ultCost;
-  const reason = unit.acted
-    ? "já agiu"
-    : !charged
-      ? `${unit.ult}/${unit.ultCost}`
-      : "sem alvo";
   const color = KIND_COLOR[slot];
-  const charge =
-    ult && unit.ultCost > 0 ? Math.min(1, unit.ult / unit.ultCost) : 1;
-  const R = 33;
+  const charge = ult && unit.ultCost > 0 ? Math.min(1, unit.ult / unit.ultCost) : 1;
+  const live = enabled || armed;
+  const press = useLongPress(() => onPeek(slot));
+  const R = 34;
   const C = 2 * Math.PI * R;
+  const ready = armed && confirming;
+  const status = unit.acted ? "já agiu" : !charged ? `carga ${unit.ult} de ${unit.ultCost}` : !enabled ? "sem alvo" : "";
   return (
-    <div className="flex w-[70px] shrink-0 flex-col items-center short:w-[62px]">
-      <motion.button
-        type="button"
-        whileTap={enabled ? { scale: 0.93 } : undefined}
-        animate={{ scale: armed ? 1.06 : 1 }}
-        disabled={!enabled && !armed}
-        onClick={() => {
-          if (armed) {
-            if (confirming) return confirmSkill();
+    <motion.button
+      type="button"
+      whileTap={live ? { scale: 0.92 } : undefined}
+      animate={{ scale: armed ? 1.08 : 1, y: armed ? -3 : 0 }}
+      transition={{ type: "spring", stiffness: 600, damping: 28 }}
+      aria-disabled={!live}
+      {...press.handlers}
+      onPointerDown={(e) => {
+        press.handlers.onPointerDown(e);
+        if (enabled && !busy) dragFromButton(e, slot);
+      }}
+      onClick={() => {
+        if (press.consumed()) return;
+        if (armed) {
+          if (!confirming) {
+            // Mira de vários passos ainda no meio: tocar de novo desiste.
             haptic("tap");
             sfx("back");
             return cancelSkill();
           }
-          if (!enabled) return;
+          if (previewSeen()) confirmSkill();
+          return;
+        }
+        if (!enabled) {
           haptic("tap");
-          beginSkill(slot);
-        }}
-        onPointerDown={(e) => enabled && dragFromButton(e, slot)}
-        className={`relative size-[64px] touch-none rounded-[18px] short:size-[56px] ${pulse ? "pulse-ring" : ""}`}
-        aria-label={`${ult ? "Ultimate" : "Habilidade"}: ${ability.name}${armed ? (confirming ? " (toque para usar)" : " (armada)") : enabled ? "" : ` (${reason})`}`}
-      >
-        <SkillIcon
-          heroId={unit.kind as HeroId}
-          kind={slot}
-          dim={!enabled && !armed}
-          className="size-full rounded-[18px]"
-        />
-        <span
-          className="pointer-events-none absolute inset-0 rounded-[18px] transition-shadow"
-          style={{
-            boxShadow: armed
-              ? `inset 0 0 0 2.5px #fbe5a8, 0 0 22px ${color}`
-              : enabled
-                ? `inset 0 0 0 1.5px ${color}88, 0 6px 16px -6px rgba(0,0,0,0.8)`
-                : "inset 0 0 0 1px rgba(255,255,255,0.08)",
-          }}
-        />
-        {/* Carga da ultimate: um anel que enche. */}
-        {ult && charge < 1 && (
-          <svg
-            className="pointer-events-none absolute -inset-[5px] size-[calc(100%+10px)] -rotate-90"
-            viewBox="0 0 74 74"
-            aria-hidden="true"
-          >
-            <circle
-              cx="37"
-              cy="37"
-              r={R}
-              fill="none"
-              stroke="rgba(255,255,255,0.08)"
-              strokeWidth="3"
-            />
-            <circle
-              cx="37"
-              cy="37"
-              r={R}
-              fill="none"
-              stroke="#edc56b"
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeDasharray={`${C * charge} ${C}`}
-            />
-          </svg>
-        )}
-        {ult && charge >= 1 && enabled && !armed && (
-          <span className="sheen pointer-events-none absolute inset-0 overflow-hidden rounded-[18px]" />
-        )}
-        {armed && (
-          <span
-            className={`absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full shadow ${confirming ? "bg-gold text-ink-950" : "bg-ink-950 text-star ring-1 ring-star/30"}`}
-          >
-            {confirming ? (
-              <Check size={12} strokeWidth={3.2} />
-            ) : (
-              <X size={11} strokeWidth={3} />
-            )}
-          </span>
-        )}
-        {!enabled && !armed && (
-          <span className="absolute inset-x-1 bottom-1 rounded-full bg-ink-950/85 py-px text-[9px] font-bold text-dim">
-            {reason}
-          </span>
-        )}
-      </motion.button>
+          return;
+        }
+        haptic("tap");
+        beginSkill(slot);
+      }}
+      className={`relative size-[62px] shrink-0 touch-none rounded-[18px] short:size-[56px] ${pulse ? "pulse-ring" : ""}`}
+      aria-label={`${ult ? "Ultimate" : "Habilidade"}: ${formName(ability.name, unit)}${ready ? " (toque para usar)" : armed ? " (mirando)" : status ? ` (${status})` : ""}`}
+    >
+      {/* Moldura: ciano na habilidade, ouro na ultimate; armada, ouro aceso. */}
       <span
-        className={`mt-1 w-full truncate text-center text-[10.5px] leading-tight font-bold ${armed ? "text-gold-soft" : enabled ? "text-star/90" : "text-faint"}`}
-      >
-        {armed ? (confirming ? "Usar" : "Mirando…") : formName(ability.name, unit)}
-      </span>
-      {ult && (
-        <UltStars
-          charge={unit.ult}
-          cost={unit.ultCost}
-          size={7}
-          className="mt-0.5 justify-center short:hidden"
-        />
+        className="pointer-events-none absolute -inset-[2px] rounded-[20px] transition-[background,box-shadow] duration-200"
+        style={{
+          background: armed
+            ? "linear-gradient(160deg,#fff6d8,#edc56b 45%,#b98a35)"
+            : live
+              ? `linear-gradient(160deg, ${color}, ${color}55 60%, ${color}aa)`
+              : "rgba(255,255,255,0.09)",
+          boxShadow: armed ? "0 0 24px rgba(237,197,107,0.75)" : live ? `0 8px 18px -8px ${color}99` : "none",
+        }}
+      />
+      <SkillIcon heroId={unit.kind as HeroId} kind={slot} dim={!live} className="absolute inset-0 size-full rounded-[16px]" />
+      <span className="pointer-events-none absolute inset-0 rounded-[16px] shadow-[inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-12px_16px_-10px_rgba(0,0,0,0.75)]" />
+      {/* Carga da ultimate: um anel que enche. */}
+      {ult && charge < 1 && (
+        <svg className="pointer-events-none absolute -inset-[7px] size-[calc(100%+14px)] -rotate-90" viewBox="0 0 76 76" aria-hidden="true">
+          <circle cx="38" cy="38" r={R} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="3" />
+          <circle cx="38" cy="38" r={R} fill="none" stroke="#edc56b" strokeWidth="3" strokeLinecap="round" strokeDasharray={`${C * charge} ${C}`} />
+        </svg>
       )}
-    </div>
+      {ult && charged && enabled && !armed && <span className="sheen pointer-events-none absolute inset-0 overflow-hidden rounded-[16px]" />}
+      <AnimatePresence>
+        {ready && (
+          <motion.span
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            className="pointer-events-none absolute inset-x-0 bottom-0 rounded-b-[16px] bg-gradient-to-b from-[#fbe5a8] to-[#d9a94c] pt-[3px] pb-[2px] text-center text-[10.5px] leading-none font-extrabold tracking-[0.16em] text-[#2a1a04]"
+          >
+            USAR
+          </motion.span>
+        )}
+      </AnimatePresence>
+      {step && (
+        <span className="pointer-events-none absolute -top-2 -right-2 rounded-full bg-ink-950 px-1.5 py-0.5 text-[10px] font-extrabold text-gold ring-1 ring-gold/50">{step}</span>
+      )}
+      {unit.acted && !armed && (
+        <span className="pointer-events-none absolute inset-0 grid place-items-center rounded-[16px] bg-ink-950/55">
+          <Check size={22} strokeWidth={3} className="text-dim" />
+        </span>
+      )}
+      {!unit.acted && charged && !enabled && !armed && (
+        <span className="pointer-events-none absolute inset-x-1 bottom-1 rounded-full bg-ink-950/85 py-px text-center text-[9px] font-bold text-dim">sem alvo</span>
+      )}
+    </motion.button>
   );
 }
 
-/** Rosto do herói com vida, carga da ultimate e se ainda pode agir. */
-function HeroChip({
-  unit,
-  selected,
-  playerTurn,
-}: {
-  unit: Unit;
-  selected: boolean;
-  playerTurn: boolean;
-}) {
+/** O que a habilidade faz, no toque longo do ícone (some ao soltar). */
+function SkillPeek({ unit, slot }: { unit: Unit; slot: SkillSlot }) {
+  const def = HEROES[unit.kind as HeroId];
+  const ability = slot === "ult" ? def.ult : def.skill;
+  if (!ability) return null;
+  const tags = skillTags(unit.kind as HeroId, slot, unit);
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 6 }}
+      transition={{ duration: 0.14 }}
+      className="panel pointer-events-none absolute inset-x-0 bottom-full z-10 mb-2 rounded-[18px] px-3.5 py-3"
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="display text-[18px] leading-tight">{formName(ability.name, unit)}</span>
+        <span className="label !text-[9px]" style={{ color: KIND_COLOR[slot] }}>
+          {slot === "ult" ? "Ultimate" : "Habilidade"}
+        </span>
+      </div>
+      {tags.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          {tags.map((t) => (
+            <span key={t} className="rounded-full bg-white/[0.07] px-2 py-0.5 text-[11px] font-semibold text-star/90">
+              {t}
+            </span>
+          ))}
+        </div>
+      )}
+      <p className="mt-1.5 text-[12.5px] leading-snug text-dim">{ability.desc}</p>
+    </motion.div>
+  );
+}
+
+/**
+ * Mira de dois passos (Gêmeos, Câncer, o giro da Cassiopeia): o único caso em que uma linha de texto
+ * ajuda, porque o segundo passo não é óbvio. Flutua acima do painel e some ao terminar.
+ */
+function StepHint({ unit }: { unit: Unit }) {
+  const mode = useBattle((s) => s.mode);
+  const slot = useBattle((s) => s.slot);
+  const picks = useBattle((s) => s.picks);
+  const steps = mode === "target" ? (skillLogic(unit, slot)?.steps ?? 1) : 1;
+  const text =
+    steps < 2 || picks.length === 0
+      ? null
+      : unit.kind === "cassiopeia" && slot === "ult"
+        ? "Toque para onde vai a casa de cima do giro"
+        : unit.kind === "gemeos"
+          ? "Alvo do outro irmão · toque nele para pular"
+          : unit.kind === "cancer"
+            ? "Segunda pinça · toque no Câncer para pular"
+            : `Alvo ${picks.length + 1} de ${steps}`;
+  return (
+    <AnimatePresence>
+      {text && (
+        <motion.div
+          key={text}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0 }}
+          className="pointer-events-none absolute inset-x-0 bottom-full z-10 mb-2 flex justify-center"
+        >
+          <span className="tip rounded-full px-3.5 py-1.5 text-[12px] font-semibold text-gold-soft">{text}</span>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/** Rosto do herói com vida, carga da ultimate e se ainda pode agir. Toque escolhe; toque longo, a ficha. */
+function HeroChip({ unit, selected, playerTurn }: { unit: Unit; selected: boolean; playerTurn: boolean }) {
   const down = unit.hp <= 0;
   const def = HEROES[unit.kind as HeroId];
   const acted = playerTurn && unit.acted && !down;
   const ready = playerTurn && !unit.acted && !down;
   const ultReady = unit.ultCost > 0 && unit.ult >= unit.ultCost;
   const pct = Math.max(0, unit.hp / unit.maxHp);
+  const press = useLongPress(() => inspect(unit.id));
   return (
     <motion.button
       type="button"
       whileTap={{ scale: 0.93 }}
-      animate={{ y: selected ? -3 : 0 }}
+      animate={{ y: selected ? -4 : 0 }}
       disabled={down}
-      onClick={() => select(selected ? null : unit.id)}
-      className={`relative h-[62px] overflow-hidden rounded-2xl p-[1.5px] text-left short:h-[52px] ${selected ? "bg-gold shadow-[0_0_18px_rgba(237,197,107,0.45)]" : ultReady ? "holo" : "bg-white/10"}`}
+      {...press.handlers}
+      onClick={() => {
+        if (press.consumed() || selected) return;
+        select(unit.id);
+      }}
+      className={`relative h-[58px] overflow-hidden rounded-2xl p-[1.5px] text-left short:h-[50px] ${
+        selected ? "bg-gradient-to-b from-[#fff3cf] via-gold to-gold-deep shadow-[0_0_18px_rgba(237,197,107,0.5)]" : ultReady ? "holo" : "bg-white/10"
+      }`}
       aria-label={`${def.name}, ${unit.hp} de ${unit.maxHp} de HP${acted ? ", já agiu" : ready ? ", pode agir" : ""}${ultReady ? ", ultimate pronta" : ""}`}
     >
-      <div
-        className={`relative size-full overflow-hidden rounded-[14px] ${down ? "opacity-35 grayscale" : acted ? "grayscale-[0.85] brightness-[0.6]" : ""}`}
-      >
+      <div className={`relative size-full overflow-hidden rounded-[14px] ${down ? "opacity-35 grayscale" : acted ? "grayscale-[0.85] brightness-[0.6]" : ""}`}>
         {unit.kind === "gemeos" ? (
           // Uma carta para as duas peças: Castor de um lado, Pólux do outro.
           <div className="absolute inset-0 flex">
@@ -1159,156 +1211,110 @@ function HeroChip({
           <Portrait heroId={unit.kind as HeroId} className="absolute inset-0" />
         )}
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink-950 via-ink-950/85 to-transparent px-1.5 pt-3 pb-1">
+          {unit.ultCost > 0 && <UltStars charge={unit.ult} cost={unit.ultCost} size={7} className="mb-[3px]" />}
           <div className="flex items-center gap-1">
-            <span className="text-[10px] leading-none font-extrabold text-star tabular-nums">
-              {Math.max(0, unit.hp)}
-            </span>
+            <span className="text-[10.5px] leading-none font-extrabold text-star tabular-nums">{Math.max(0, unit.hp)}</span>
             <div className="h-[4px] flex-1 overflow-hidden rounded-full bg-black/70">
               <div
                 className="h-full rounded-full transition-[width] duration-500"
                 style={{
                   width: `${pct * 100}%`,
-                  background:
-                    pct > 0.34
-                      ? "linear-gradient(90deg,#3fcfa6,#8ff5d6)"
-                      : "linear-gradient(90deg,#ff6b6b,#ffb48a)",
+                  background: pct > 0.34 ? "linear-gradient(90deg,#3fcfa6,#8ff5d6)" : "linear-gradient(90deg,#ff6b6b,#ffb48a)",
                 }}
               />
             </div>
           </div>
         </div>
       </div>
-      {ready && !selected && (
-        <span
-          className="absolute top-1.5 right-1.5 size-2 rounded-full bg-gold shadow-[0_0_8px_#edc56b]"
-          aria-hidden="true"
-        />
-      )}
+      {ready && !selected && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-gold shadow-[0_0_8px_#edc56b]" aria-hidden="true" />}
       {acted && (
-        <span
-          className="absolute top-1 right-1 grid size-[18px] place-items-center rounded-full bg-ink-950/90 ring-1 ring-white/15"
-          aria-hidden="true"
-        >
+        <span className="absolute top-1 right-1 grid size-[18px] place-items-center rounded-full bg-ink-950/90 ring-1 ring-white/15" aria-hidden="true">
           <Check size={11} strokeWidth={3} className="text-dim" />
         </span>
       )}
-      {down && (
-        <Skull
-          size={18}
-          className="absolute top-1/3 left-1/2 -translate-x-1/2 text-dim"
-          aria-hidden="true"
-        />
-      )}
+      {down && <Skull size={18} className="absolute top-1/3 left-1/2 -translate-x-1/2 text-dim" aria-hidden="true" />}
     </motion.button>
   );
 }
 
-function BlockHead({ unit }: { unit: Unit }) {
+function BlockDock({ unit }: { unit: Unit }) {
   return (
-    <>
-      <BlockThumb className="size-8 shrink-0 rounded-full" />
+    <div className="flex h-full items-center gap-3 px-3.5">
+      <BlockThumb className="size-[52px] shrink-0 rounded-2xl" />
       <div className="min-w-0 flex-1">
-        <span className="display truncate text-[17px] leading-none">
-          Bloco de pedra
-        </span>
-        <div className="mt-0.5 truncate text-[10.5px] text-dim tabular-nums">
-          <span className="text-star">{unit.hp}</span>/{unit.maxHp} HP · do
-          Escultor
-        </div>
+        <span className="display text-[17px] leading-none">Bloco de pedra</span>
+        <HpBar unit={unit} className="mt-2" />
       </div>
-    </>
-  );
-}
-
-function EnemyHead({ unit }: { unit: Unit }) {
-  const def = ENEMIES[unit.kind as EnemyKind];
-  return (
-    <>
-      <EnemyPortrait
-        kind={unit.kind as EnemyKind}
-        className="size-8 shrink-0 rounded-full ring-1 ring-danger/40"
-      />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline gap-1.5">
-          <span className="display truncate text-[17px] leading-none text-[#ffb3c1]">
-            {def.name}
-          </span>
-          <span className="text-[10.5px] font-bold text-dim">
-            Nv {unit.level ?? 1}
-          </span>
-        </div>
-        <div className="mt-0.5 truncate text-[10.5px] text-dim tabular-nums">
-          <span className="text-danger">{unit.hp}</span>/{unit.maxHp} HP · ATQ{" "}
-          {unit.atk}
-          <StatusText unit={unit} />
-          {unit.immovable && " · não se move"}
-        </div>
-      </div>
-      <button
-        type="button"
-        aria-label={`Detalhes de ${def.name}`}
-        onClick={() => inspect(unit.id)}
-        className="-mr-1 grid size-8 shrink-0 place-items-center text-dim"
-      >
-        <Info size={16} />
-      </button>
-    </>
-  );
-}
-
-function EnemyBody({ state, unit }: { state: BattleState; unit: Unit }) {
-  const def = ENEMIES[unit.kind as EnemyKind];
-  const info = intentQueue(state).find((i) => i.unit.id === unit.id && !i.done);
-  const Icon = info ? INTENT_ICON[info.intent.kind] : null;
-  return (
-    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-      {info && Icon ? (
-        <div className="flex items-center gap-2 rounded-2xl bg-danger/12 px-2.5 py-1.5 ring-1 ring-danger/35">
-          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-white text-[11px] font-extrabold text-[#3a0f1f]">
-            {info.order}
-          </span>
-          <Icon size={15} className="shrink-0 text-danger" />
-          <span className="text-[12px] leading-snug font-semibold text-star">
-            {intentSentence(info, heroName)}
-          </span>
-        </div>
-      ) : (
-        <div className="well rounded-2xl px-2.5 py-1.5 text-[12px] text-dim">
-          Sem ataque neste turno.
-        </div>
-      )}
-      <p className="line-clamp-2 text-[11px] leading-snug text-dim">
-        {def.desc} Empurre-o ou gire-o para mudar onde o ataque cai.
-      </p>
     </div>
   );
 }
 
-function EnemyTurnHead({ state }: { state: BattleState }) {
-  const queue = intentQueue(state);
-  const done = queue.filter((i) => i.done || i.current).length;
+/** O inimigo escolhido: retrato, vida, números e o ataque que ele vai dar. */
+function EnemyDock({ state, unit }: { state: BattleState; unit: Unit }) {
+  const def = ENEMIES[unit.kind as EnemyKind];
+  const info = intentQueue(state).find((i) => i.unit.id === unit.id && !i.done);
   return (
-    <>
-      <span className="size-2 animate-pulse rounded-full bg-danger" />
-      <span className="display text-[17px] leading-none text-[#ff9db0]">
-        Vez do Eclipse
-      </span>
-      <span className="ml-auto text-[11px] font-bold text-dim tabular-nums">
-        {Math.min(done, queue.length)}/{queue.length}
-      </span>
-    </>
+    <div className="flex h-full items-center gap-3 pr-3 pl-3">
+      <button type="button" aria-label={`Detalhes de ${def.name}`} onClick={() => inspect(unit.id)} className="relative shrink-0">
+        <EnemyPortrait kind={unit.kind as EnemyKind} className="size-[58px] rounded-2xl ring-1 ring-danger/50 short:size-[52px]" />
+        <LevelPill level={unit.level ?? 1} compact className="absolute -bottom-1 left-1/2 -translate-x-1/2" />
+      </button>
+      <div className="min-w-0 flex-1">
+        <button type="button" onClick={() => inspect(unit.id)} aria-label={`Ficha de ${def.name}`} className="flex max-w-full items-center gap-1.5 py-0.5 text-left">
+          <span className="display truncate text-[17px] leading-none text-[#ffb3c1]">{def.name}</span>
+          <Info size={13} className="shrink-0 text-faint" />
+        </button>
+        <HpBar unit={unit} enemy className="mt-1.5" />
+        <div className="mt-2 short:mt-1.5">
+          <UnitChips unit={unit} />
+        </div>
+      </div>
+      {info ? <IntentCard info={info} /> : null}
+    </div>
   );
 }
 
-function EnemyTurnBody({ state }: { state: BattleState }) {
-  const current = intentQueue(state).find((i) => i.current);
+/** O ataque de um inimigo em ícones: ordem, tipo (com a direção), dano e em quem cai. */
+function IntentCard({ info, live = false }: { info: IntentInfo; live?: boolean }) {
+  const Icon = INTENT_ICON[info.intent.kind];
   return (
-    <div className="flex flex-1 flex-col justify-center">
-      <p className="text-[12.5px] leading-snug text-star/85">
-        {current
-          ? `${heroName(current.unit)} ataca: ${intentSentence(current, heroName)}.`
-          : "Os inimigos se reposicionam e mostram os próximos ataques."}
-      </p>
+    <div
+      role="img"
+      aria-label={`Ataque ${info.order}: ${intentSentence(info, heroName)}`}
+      className={`flex h-[66px] w-[86px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-2xl short:h-[60px] ${live ? "bg-danger text-white" : "bg-danger/12 ring-1 ring-danger/40"}`}
+    >
+      <div className="flex items-center gap-1">
+        <OrderBadge n={info.order} />
+        <Icon size={15} strokeWidth={2.4} className={live ? "text-white" : "text-danger"} />
+        {threatens(info.intent.kind) && <span className="text-[17px] leading-none font-extrabold tabular-nums">{info.damage}</span>}
+      </div>
+      <HitFaces info={info} light={live} />
+    </div>
+  );
+}
+
+/** A vez do Eclipse: quem ataca agora, o ataque em ícones e quantos já foram. */
+function EnemyTurnDock({ state }: { state: BattleState }) {
+  const queue = intentQueue(state);
+  const current = queue.find((i) => i.current);
+  return (
+    <div className="flex h-full items-center gap-3 px-3.5">
+      {current ? (
+        <EnemyPortrait kind={current.unit.kind as EnemyKind} className="size-[54px] shrink-0 rounded-2xl ring-2 ring-danger" />
+      ) : (
+        <span className="grid size-[54px] shrink-0 place-items-center rounded-2xl bg-danger/10 ring-1 ring-danger/30">
+          <span className="size-2.5 animate-pulse rounded-full bg-danger" />
+        </span>
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="display text-[18px] leading-none text-[#ff9db0]">Vez do Eclipse</div>
+        <div className="mt-2.5 flex gap-1" aria-hidden="true">
+          {queue.map((i) => (
+            <span key={i.unit.id} className={`h-1.5 flex-1 rounded-full ${i.done ? "bg-danger/45" : i.current ? "bg-danger shadow-[0_0_8px_#ff5f78]" : "bg-white/10"}`} />
+          ))}
+        </div>
+      </div>
+      {current && <IntentCard info={current} live />}
     </div>
   );
 }
@@ -1549,15 +1555,15 @@ function HelpSheet({ open, onClose }: { open: boolean; onClose(): void }) {
             {[
               [
                 "Andar",
-                "O turno já abre com um herói escolhido. Arraste-o (ou toque numa casa azul). Dá para andar em partes e desfazer antes de agir.",
+                "O turno abre com um herói escolhido. Arraste-o (ou toque numa casa azul). Dá para andar em partes e desfazer (↶) antes de agir.",
               ],
               [
                 "Agir",
-                "Toque no ícone da habilidade, depois numa casa dourada: a prévia mostra o dano exato. Toque de novo no ícone para usar. Também dá para arrastar do ícone até o alvo.",
+                "Toque na habilidade: a prévia já aparece no melhor alvo. Toque de novo (no ícone ou no alvo) para usar, ou noutra casa dourada para trocar o alvo. Tocar num inimigo ao alcance também mira nele. Segure o ícone para ler o que a habilidade faz.",
               ],
               [
                 "Encerrar",
-                "Depois de agir, o próximo herói pronto é escolhido sozinho. Quando todos agirem, encerre: os inimigos atacam na ordem dos números.",
+                "Depois de agir, o próximo herói pronto é escolhido sozinho. Quando todos agirem, o Encerrar aparece grande no painel. O do canto de cima pede confirmação se ainda houver herói pronto.",
               ],
             ].map(([title, text], i) => (
               <li key={title} className="well flex gap-2.5 rounded-2xl p-2.5">
@@ -1598,9 +1604,42 @@ function HelpSheet({ open, onClose }: { open: boolean; onClose(): void }) {
               colisão nos dois.
             </li>
             <li>Não há sorte: a prévia é exatamente o que vai acontecer.</li>
-            <li>Segure uma peça para ver a ficha dela.</li>
+            <li>Segure uma peça (ou um rosto do esquadrão) para ver a ficha dela.</li>
           </ul>
         </section>
+      </div>
+    </Sheet>
+  );
+}
+
+/** Pausa: continuar, como jogar e sair (a luta fica salva). Sair não fica mais a um toque do polegar. */
+function PauseSheet({ open, onClose, onHelp }: { open: boolean; onClose(): void; onHelp(): void }) {
+  const mode = useMeta((s) => battleMode(s.save));
+  const label = useMeta((s) => battleCode(s.save));
+  const leave = useLeave();
+  return (
+    <Sheet open={open} onClose={onClose} title={label ? `Pausa · ${label}` : "Pausa"} maxHeight={0.6}>
+      <div className="grid gap-2 pb-1">
+        <Button variant="gold" className="h-14 text-[16px]" sound="confirm" onClick={onClose}>
+          <Play size={17} fill="currentColor" strokeWidth={0} /> Continuar
+        </Button>
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="glass" className="text-[14px]" onClick={onHelp}>
+            <CircleHelp size={17} /> Como jogar
+          </Button>
+          <Button
+            variant="glass"
+            className="text-[14px]"
+            sound="back"
+            onClick={() => {
+              onClose();
+              leave(mode);
+            }}
+          >
+            <MapIcon size={16} /> {LEAVE_LABEL[mode]}
+          </Button>
+        </div>
+        <p className="mt-1 text-center text-[11.5px] text-faint">A luta fica salva para continuar depois.</p>
       </div>
     </Sheet>
   );

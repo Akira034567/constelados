@@ -119,8 +119,10 @@ test("conta nova: invocar, montar esquadrão e lutar com toque", async ({ page }
     .poll(() => page.evaluate((id) => window.__constelados!.battle!.useBattle.getState().state!.units.find((u) => u.id === id)!.acted, aim!.id))
     .toBe(true);
 
-  // Toque: seleciona pelo chip, usa a habilidade se houver alvo e encerra o turno pelo botão.
-  await page.getByRole("button", { name: "Encerrar turno" }).click();
+  // Encerrar com herói ainda pronto pede confirmação: o primeiro toque só arma, o segundo encerra.
+  await page.getByRole("button", { name: "Encerrar turno", exact: true }).click();
+  await expect(page.getByRole("banner").getByText(/Turno 1/)).toBeVisible();
+  await page.getByRole("button", { name: "Confirmar encerrar turno" }).click();
   await expect(page.getByRole("banner").getByText(/Turno 2/)).toBeVisible({ timeout: 30_000 });
 
   // Daqui em diante um piloto automático guloso termina a luta pelas ações da própria interface.

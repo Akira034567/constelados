@@ -123,13 +123,17 @@ estrela nova, +5 Astrolábios; repetir, 20% dos Astrolábios (no mínimo 3) e um
 | tocar no herói | seleciona e mostra o alcance |
 | arrastar o herói | move; a peça flutua acima do dedo e o destino é a casa sob a peça |
 | tocar numa casa azul | move o selecionado (alternativa ao arrasto) |
-| tocar no ícone da habilidade | arma: acende os alvos válidos (tocar de novo desiste) |
+| tocar no ícone da habilidade | arma e já mira no **melhor alvo** (mais dano e abates, cura e escudo, menos ataque caindo nos heróis), com a prévia na tela; o ícone ganha a faixa **USAR** |
+| tocar num inimigo ao alcance da habilidade (herói escolhido, nada armado) | arma a habilidade já mirando nele, com a prévia |
 | **arrastar a mira** (habilidade armada) | de qualquer ponto do tabuleiro, a mira sai do herói em direção ao dedo, com a prévia ao vivo; soltar dispara |
 | arrastar a partir do ícone da habilidade | arma e já sai mirando, num gesto só |
 | soltar perto do herói ou sobre o HUD | desiste do tiro (a habilidade continua armada) |
-| tocar num alvo | mostra a prévia (dano, empurrões, HP final) |
-| tocar de novo no alvo ou no ícone (que mostra ✓ "Usar") | executa |
-| toque longo | ficha de informação (não existe hover no celular) |
+| tocar noutra casa dourada | troca o alvo e a prévia (dano, empurrões, HP final) |
+| tocar de novo no alvo ou no ícone com "USAR" | executa (um toque colado no que abriu a prévia, a menos de 0,26 s, não conta: a prévia tem de ser vista) |
+| tocar fora dos alvos, ou no ✕ ao lado das habilidades | desiste da mira (noutro herói: escolhe ele) |
+| tocar num herói durante a animação de uma ação | escolhe esse herói para a próxima ação (nunca abre a ficha); a habilidade tocada nesse meio-tempo arma quando a animação acaba |
+| toque longo numa peça ou num rosto do esquadrão | ficha de informação (não existe hover no celular) |
+| toque longo no ícone da habilidade | o que ela faz (nome, etiquetas e descrição); some ao soltar |
 
 **Miniatura na ficha do herói.** Arrastar gira a miniatura; pinçar (ou a roda do mouse, ou os botões
 + e −) aproxima até 3×, com a câmera indo do corpo inteiro ao rosto; toque duplo alterna entre corpo
@@ -159,21 +163,28 @@ A tela responde sempre a quatro perguntas: **quem ataca, quando, quanto e onde**
   Prévia de dano aparece como um fantasma piscando na barra.
 - **Movimento:** casas azuis mostram até onde o herói anda; o caminho aparece em pontos com "N passos"
   ou "perigo −N" se o destino estiver na mira de algum inimigo.
-- **Painel de ação (embaixo, altura fixa):** em cima, quem está escolhido (retrato, HP, ataque,
-  pegadas de movimento, ícone da passiva); embaixo, as habilidades como **ícones grandes** (a arte de
-  cada habilidade), com o nome e, na ultimate, um anel de carga que enche. Ao lado, uma linha do que
-  fazer agora ("Toque numa casa dourada", "Toque de novo para usar") e Cancelar. Com inimigo, a
-  frase do ataque ("Golpe ↓ · 2 de dano no Corvo"). O botão **Encerrar** fica sempre no mesmo lugar,
-  à direita. Não há mais o lembrete "Mover · Agir · Encerrar" a cada turno: o aviso de turno é só o
-  título, e o passo a passo ficou na luta guiada do tutorial. O "Vez do Eclipse" sai da tela antes
-  do primeiro ataque inimigo, para não cobrir o efeito dele.
+- **Painel de ação (embaixo, altura fixa, quase sem texto):** à esquerda, quem está escolhido: nome
+  (toque abre a ficha), barra de vida com um traço a cada 5 de HP e o escudo ◆, e os números em
+  ícones (⚔ ataque, pegadas de movimento, um chip por estado). À direita, onde o polegar alcança, as
+  habilidades como **ícones grandes** com moldura (ciano na habilidade, ouro na ultimate, com o anel
+  de carga); armada com a prévia na tela, a faixa **USAR**. Entre os dois, botões redondos pequenos:
+  desfazer o passo (↶), a troca de forma do Capricórnio e, mirando, o ✕. Só a mira de dois passos
+  (Gêmeos, Câncer, giro da Cassiopeia) ganha uma linha flutuante dizendo o segundo passo. Com
+  inimigo: retrato, vida, números e o ataque dele em ícones (ordem, tipo, dano, rostos atingidos).
+  Na vez do Eclipse: quem ataca agora e o progresso da fila. Todos agiram: o painel vira o botão
+  grande **Encerrar turno**. O aviso de turno é só o título; o passo a passo ficou na luta guiada.
+  O "Vez do Eclipse" sai da tela antes do primeiro ataque inimigo, para não cobrir o efeito dele.
+- **Barra de cima:** pausa à esquerda (continuar, como jogar e sair; a luta fica salva), o turno com
+  a meta no meio e o **Encerrar** compacto no canto oposto, longe das habilidades. Com herói ainda
+  pronto, o primeiro toque só pede confirmação (fica vermelho, "Confirmar", com uma barrinha de
+  2,8 s); o segundo encerra. Com todos tendo agido, um toque basta, e ele fica dourado.
 - **Bandeja do esquadrão:** rosto de cada herói com vida, estrelas da ultimate, ponto dourado se
-  ainda pode agir e ✓ se já agiu. O botão Encerrar diz quantos ainda estão prontos e pulsa em ouro
-  quando ninguém falta.
+  ainda pode agir e ✓ se já agiu. Tocar escolhe (tocar no já escolhido não desfaz a escolha); toque
+  longo abre a ficha.
 - **Câmera:** enquadra o tabuleiro no vão entre a fila de cima e o painel de baixo, em qualquer
   tamanho de tela; em telas baixas o HUD encolhe.
-- **"?":** folha "Como jogar" com o turno, a legenda das cores e as dicas de colisão e
-  intenção relativa.
+- **Pausa → Como jogar:** folha com o turno, a legenda das cores e as dicas de colisão e intenção
+  relativa.
 - **Resultado:** as estrelas acendem uma a uma (cada uma com sua nota), com as regras cumpridas ou
   não, os prêmios, a experiência de cada herói e os botões "Próximo estágio" (ou "Tentar de novo"),
   "Mapa" e "Esquadrão".
