@@ -582,6 +582,12 @@ O conceito é **peças de um tabuleiro astral**.
   o metal e a rugosidade mudam devagar; no tamanho da cor eles não mudavam a imagem e gastavam
   dois terços da memória de vídeo do herói.
 
+  **Protótipo, desligado por padrão:** `?texturas=comprimidas` (fica gravado no aparelho;
+  `?texturas=normais` desliga) comprime as texturas dos heróis na placa de vídeo ao carregar, com o
+  spark.js (ASTC no celular, BC7 no computador): um quarto da memória, mesmo arquivo baixado. Um
+  selo no canto mostra o que foi comprimido. Código em `src/game/render/compressedTextures.ts`. Os
+  shaders do spark.js são gratuitos para uso não comercial ou até US$ 100 mil de receita.
+
   O herói entra em `src/game/render/staticHeroes.ts` com a altura da peça e a dos olhos. Hoje
   **os 100 heróis** têm modelo final, gerado no Meshy a partir das imagens de `docs/personagens/`.
   A escala segue uma regra só: olhos a cerca de 1,66 m, como um humano em pé, e a peça inteira

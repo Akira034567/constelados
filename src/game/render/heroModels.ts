@@ -59,6 +59,19 @@ function load<T>(file: string, loader: (url: string) => Promise<T>): Promise<T> 
 const loadGltf = (file: string) => load<GLTF>(file, (url) => gltfLoader.loadAsync(url));
 const loadTexture = (file: string) => load<THREE.Texture>(file, (url) => textureLoader.loadAsync(url));
 
+/** Como um arquivo de modelo pronto é lido. */
+export type StaticLoad = (url: string) => Promise<GLTF>;
+export const plainStaticLoad: StaticLoad = (url) => gltfLoader.loadAsync(url);
+let staticLoad: Promise<StaticLoad> = Promise.resolve(plainStaticLoad);
+
+/**
+ * Troca como os próximos arquivos de modelo pronto são lidos; sem argumento, volta ao normal. Usado
+ * pelo protótipo de texturas comprimidas (`compressedTextures.ts`), que pode pedir para esperar.
+ */
+export function setStaticLoader(next?: Promise<StaticLoad>) {
+  staticLoad = next ?? Promise.resolve(plainStaticLoad);
+}
+
 /**
  * Cada placa de vídeo é uma geração. O navegador pode tirar o WebGL da página, e o canvas novo
  * começa outra (`resetHeroModels`): o que foi carregado para a anterior não volta a ser usado.
@@ -85,7 +98,7 @@ const statics = new Map<string, StaticFile>();
 function retainStatic(file: string): StaticFile {
   let entry = statics.get(file);
   if (!entry) {
-    const gltf = gltfLoader.loadAsync(staticModelUrl(file)).then((loaded) => {
+    const gltf = staticLoad.then((read) => read(staticModelUrl(file))).then((loaded) => {
       freeDecodedAfterUpload(loaded.scene);
       return loaded;
     });

@@ -8,6 +8,12 @@ import { useNav } from "../../app/nav";
 import { useMeta } from "../../store/meta";
 import { ErrorBoundary } from "../../ui/ErrorBoundary";
 import { BoardScene } from "./BoardScene";
+import {
+  CompressedTexturesGuard,
+  compressedTexturesWanted,
+  startCompressedTextures,
+  suspendCompressedTextures,
+} from "./compressedTextures";
 import { releaseIdleHeroes, resetHeroModels } from "./heroModels";
 import { useQuality, useReducedMotion } from "./quality";
 import { HeroScene, HomeScene, SkyScene } from "./scenes";
@@ -146,12 +152,14 @@ export default function Stage() {
   return (
     <Canvas
       key={generation}
-      onCreated={({ gl }) =>
+      onCreated={({ gl }) => {
+        startCompressedTextures(gl);
         watchContext(gl.domElement, () => {
           resetHeroModels();
+          suspendCompressedTextures();
           setGeneration((g) => g + 1);
-        })
-      }
+        });
+      }}
       className="stage"
       frameloop="never"
       flat
@@ -160,6 +168,7 @@ export default function Stage() {
       camera={{ fov: 40, position: [0, 2, 9], near: 0.1, far: 200 }}
     >
       <FrameCap fps={touch ? 60 : null} />
+      {compressedTexturesWanted && <CompressedTexturesGuard />}
       {/* Celular sofrendo: baixa a resolução antes de perder quadros. Depois de 3 idas e vindas fica
           na resolução baixa: cada troca redimensiona o canvas, e trocar sem parar pisca a tela. */}
       <PerformanceMonitor flipflops={3} onDecline={() => setDprCap(1)} onIncline={() => setDprCap(quality.dpr[1])} onFallback={() => setDprCap(1)} />
