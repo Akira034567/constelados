@@ -2,16 +2,17 @@ import type { EnemyBoost } from "../core/battle/types";
 import { ENCOUNTERS } from "./encounters";
 
 /**
- * Carta Celeste: a campanha da Expedição. Oito capítulos de dez estágios, cada estágio uma luta com
+ * Carta Celeste: a campanha da Expedição. Dez capítulos de dez estágios, cada estágio uma luta com
  * o esquadrão de HP cheio. Vencer abre o seguinte; o décimo de cada capítulo é o Eclipse. Os
  * inimigos sobem de nível a cada estágio e, nos capítulos altos, ganham reforço além do nível: lá
  * no fim, só um esquadrão bem evoluído e desperto passa.
  *
  * Do VI em diante a campanha passa do Eclipse Total: o tabuleiro cresce (6×7, 6×8, 7×8), ganha
- * destroços que travam o caminho e param raios, e os inimigos entram com armadura e escudo.
+ * destroços que travam o caminho e param raios, e os inimigos entram com armadura e escudo. O IX e
+ * o X são campos abertos de 10×10 com um exército em cada luta: de 9 a 13 inimigos.
  */
 export interface ChapterDef {
-  /** 1 a 8. */
+  /** 1 a 10. */
   n: number;
   numeral: string;
   name: string;
@@ -53,6 +54,22 @@ export const CHAPTERS: ChapterDef[] = [
     tint: "#ff6b8b",
     boost: { hp: 1.73, atk: 3, armor: 1, shield: 2 },
   },
+  {
+    n: 9,
+    numeral: "IX",
+    name: "Via Láctea",
+    blurb: "O céu inteiro vira campo de batalha: o Eclipse manda um exército em cada luta.",
+    tint: "#b9a6ff",
+    boost: { hp: 1.83, atk: 3, armor: 1, shield: 2 },
+  },
+  {
+    n: 10,
+    numeral: "X",
+    name: "Grande Atrator",
+    blurb: "A força que puxa as galáxias. Ali o Eclipse junta todos os exércitos, e três Eclipses esperam.",
+    tint: "#ffb366",
+    boost: { hp: 1.93, atk: 3, armor: 1, shield: 3 },
+  },
 ];
 
 export const STAGES_PER_CHAPTER = 10;
@@ -60,7 +77,7 @@ export const STAGES_PER_CHAPTER = 10;
 /** As lutas de cada capítulo, na ordem dos estágios (o último é o chefe). */
 // Os Eclipsados novos entram aos poucos: Cometa, Meteoro e Labareda no I; Pulsar, Asteroide, Anã
 // Branca e Magnetar no II; Espectro e Gigante Vermelha no III; Quasar no IV. Do VI em diante o
-// tabuleiro cresce e ganha destroços.
+// tabuleiro cresce e ganha destroços; no IX e no X ele chega a 10×10.
 const ROUTES: string[][] = [
   ["vanguarda", "emboscada", "sentinelas", "cauda", "lentes-gemeas", "chuva", "horizonte", "brasa", "pinca", "eclipse"],
   ["sentinelas", "cauda", "farol", "cinturao", "gravidade", "escolta", "chuva", "campo", "cerco", "eclipse"],
@@ -70,6 +87,8 @@ const ROUTES: string[][] = [
   ["destrocos", "fenda", "muralha", "estilhacos", "fenda", "cratera", "muralha", "corredor", "cratera", "eclipse-partido"],
   ["arquipelago", "recife", "naufragio", "redemoinho", "arquipelago", "farol-partido", "correnteza", "naufragio", "farol-partido", "eclipse-mare"],
   ["labirinto", "catedral", "vigilia", "colapso", "labirinto", "coroa-negra", "catedral", "abismo-final", "coroa-negra", "eclipse-duplo"],
+  ["braco-espiral", "nuvem-de-magalhaes", "aglomerado", "rio-de-estrelas", "bojo", "braco-espiral", "saco-de-carvao", "aglomerado", "bojo", "eclipse-galactico"],
+  ["superaglomerado", "grande-muralha", "vazio-de-bootes", "jato", "superaglomerado", "lente-gravitacional", "horizonte-de-eventos", "jato", "lente-gravitacional", "eclipse-atrator"],
 ];
 
 /** Nível dos inimigos no 1º e no 9º estágio de cada capítulo (o chefe fica um acima do 9º). */
@@ -82,6 +101,8 @@ const LEVELS: [number, number][] = [
   [46, 50],
   [52, 56],
   [58, 62],
+  [64, 68],
+  [70, 74],
 ];
 
 /** Cada estágio leva o nome de uma estrela de verdade, das mais brilhantes do céu. */
@@ -94,6 +115,8 @@ const STAR_NAMES = [
   "Antares", "Mintaka", "Saiph", "Schedar", "Caph", "Merak", "Phecda", "Kochab", "Eltanin",
   "Rastaban", "Sheliak", "Tarazed", "Sadalmelik", "Sheratan", "Alcíone", "Maia", "Electra", "Taígeta",
   "Mérope", "Algorab", "Zubenelgenubi", "Acrab", "Ascella", "Suhail", "Naos", "Aludra", "Menkent",
+  "Toliman", "Graffias", "Alsafi", "La Superba", "Khambalia", "Lesath", "Alkalurops", "Azelfafage", "Situla",
+  "Baham", "Auva", "Wezn", "Subra", "Tegmine", "Alshat", "Hoedus", "Alkarab", "Dziban",
 ];
 
 const BOSS_NAMES = [
@@ -105,10 +128,12 @@ const BOSS_NAMES = [
   "Eclipse do Céu Partido",
   "Eclipse dos Estilhaços",
   "Os Eclipses do Vazio",
+  "Eclipse da Via Láctea",
+  "Os Eclipses do Grande Atrator",
 ];
 
 export interface StageDef {
-  /** 0 a 79, na ordem do mapa. */
+  /** 0 a 99, na ordem do mapa. */
   index: number;
   chapter: number;
   /** 1 a 10 dentro do capítulo. */

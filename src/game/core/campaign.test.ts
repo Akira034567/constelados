@@ -17,9 +17,9 @@ function end(battle: BattleState, opts: { won: boolean; turn?: number; fallen?: 
 }
 
 describe("Carta Celeste: dados", () => {
-  it("oito capítulos de dez estágios, o décimo de cada um é o Eclipse", () => {
-    expect(CHAPTERS).toHaveLength(8);
-    expect(STAGES).toHaveLength(8 * STAGES_PER_CHAPTER);
+  it("dez capítulos de dez estágios, o décimo de cada um é o Eclipse", () => {
+    expect(CHAPTERS).toHaveLength(10);
+    expect(STAGES).toHaveLength(10 * STAGES_PER_CHAPTER);
     for (const stage of STAGES) {
       expect(stage.boss).toBe(stage.number === STAGES_PER_CHAPTER);
       expect(ENCOUNTERS[stage.encounterId]).toBeDefined();
@@ -42,6 +42,20 @@ describe("Carta Celeste: dados", () => {
     };
     expect(avgEnemies(5)).toBeGreaterThan(avgEnemies(1));
     expect(avgEnemies(8)).toBeGreaterThan(avgEnemies(5));
+    expect(avgEnemies(9)).toBeGreaterThan(avgEnemies(8));
+    expect(avgEnemies(10)).toBeGreaterThan(avgEnemies(9));
+  });
+
+  it("o IX e o X são campos de 10×10 com um exército em cada luta", () => {
+    for (const stage of STAGES.filter((s) => s.chapter >= 9)) {
+      const encounter = ENCOUNTERS[stage.encounterId]!;
+      expect(encounter.size, stage.code).toEqual({ w: 10, h: 10 });
+      expect(encounter.enemies.length, stage.code).toBeGreaterThanOrEqual(9);
+      expect(stage.turnGoal, stage.code).toBeGreaterThanOrEqual(11);
+    }
+    // O chefe do X traz três Eclipses.
+    const last = STAGES.at(-1)!;
+    expect(ENCOUNTERS[last.encounterId]!.enemies.filter((e) => e.kind === "eclipse")).toHaveLength(3);
   });
 
   it("do capítulo VI em diante o tabuleiro cresce, tem destroços e os inimigos entram com escudo", () => {
@@ -61,7 +75,7 @@ describe("Carta Celeste: dados", () => {
       expect(stage.boost.shield ?? 0).toBeGreaterThan(0);
     }
     // Cada capítulo novo tem tabuleiro maior (ou igual) que o anterior.
-    for (const c of [6, 7, 8]) {
+    for (const c of [6, 7, 8, 9, 10]) {
       const sizes = (n: number) => STAGES.filter((s) => s.chapter === n).map(area);
       expect(Math.min(...sizes(c))).toBeGreaterThanOrEqual(Math.max(...sizes(c - 1)));
     }

@@ -27,7 +27,7 @@ const NOW = new Date(Date.UTC(2026, 11, 10, 15));
 
 describe("Elite", () => {
   it("cinco estágios por capítulo, o último é o chefe, acima do Eclipse da campanha", () => {
-    expect(ELITE_STAGES).toHaveLength(8 * 5);
+    expect(ELITE_STAGES).toHaveLength(10 * 5);
     const bosses = STAGES.filter((s) => s.boss);
     for (const stage of ELITE_STAGES) {
       expect(ENCOUNTERS[stage.encounterId]).toBeDefined();
@@ -263,7 +263,7 @@ describe("save v3 → v4", () => {
     const { save } = loadSave(storage);
     expect(save.saveVersion).toBe(SAVE_VERSION);
     expect(save.astrolabes).toBe(0);
-    expect(save.elite).toEqual({ cleared: [0, 0, 0, 0, 0, 0, 0, 0], stars: [] });
+    expect(save.elite).toEqual({ cleared: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], stars: [] });
     expect(save.event).toEqual({ key: "", stars: [], claimed: [] });
     expect(save.challenge).toBeNull();
     expect(save.campaign.cleared).toBe(12);
@@ -280,7 +280,7 @@ describe("save v3 → v4", () => {
       challenge: { kind: "elite", index: 99, battle: { units: [] }, played: true },
     });
     expect(save.astrolabes).toBe(0);
-    expect(save.elite.cleared).toEqual([5, 0, 0, 0, 0, 0, 0, 0]);
+    expect(save.elite.cleared).toEqual([5, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     expect(save.elite.stars).toEqual([3, 2]);
     expect(save.event).toEqual({ key: "orion@2026-12-07", stars: [3, 1], claimed: [0] });
     expect(save.shop).toEqual({ week: 3, bought: { elixir: 2, poeira: 0 } });

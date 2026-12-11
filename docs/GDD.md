@@ -36,7 +36,7 @@ A Expedição tem duas abas, lado a lado no topo da tela: a **Carta Celeste** (a
 
 ### Carta Celeste (campanha)
 
-Oito capítulos de dez estágios, num mapa vertical: o estágio 1 embaixo e o Eclipse do capítulo
+Dez capítulos de dez estágios, num mapa vertical: o estágio 1 embaixo e o Eclipse do capítulo
 no alto, ligados por uma trilha que se acende conforme o jogador avança. Cada estágio leva o nome
 de uma estrela de verdade e é uma luta com o esquadrão de HP cheio. Vencer abre o seguinte; o 10º
 de cada capítulo é o chefe, e vencê-lo abre o próximo capítulo. A luta em andamento fica salva.
@@ -51,19 +51,25 @@ de cada capítulo é o chefe, e vencê-lo abre o próximo capítulo. A luta em a
 | VI | Céu Partido | Nv 46–51 | HP ×1,55, +2 de ataque, 1 de escudo |
 | VII | Mar de Estilhaços | Nv 52–57 | HP ×1,64, +2 de ataque, +1 de armadura, 1 de escudo |
 | VIII | Vazio | Nv 58–63 | HP ×1,73, +3 de ataque, +1 de armadura, 2 de escudo |
+| IX | Via Láctea | Nv 64–69 | HP ×1,83, +3 de ataque, +1 de armadura, 2 de escudo |
+| X | Grande Atrator | Nv 70–75 | HP ×1,93, +3 de ataque, +1 de armadura, 3 de escudo |
 
 Dentro do capítulo, o reforço de HP cresce mais 0,6% por estágio. Os encontros também pesam mais:
 nos capítulos altos entram Cerco, Vórtice, Abismo, as lutas de cinco Eclipsados novos (Gigantes
 Vermelhas, Tempestade Solar, Bombardeio, Farol do Abismo) e os Eclipses coroados. Os dez Eclipsados
 novos entram aos poucos, do capítulo I ao IV ([INIMIGOS.md](INIMIGOS.md)).
 
-**Depois do Eclipse (capítulos VI a VIII):** o tabuleiro cresce e ganha **destroços**:
+**Depois do Eclipse (capítulos VI a X):** o tabuleiro cresce e ganha **destroços**:
 
 | Capítulo | Tabuleiro | Destroços | Inimigos por luta | Chefe |
 |---|---|---|---|---|
 | VI | 6×7 | 2 a 4 | 5 a 6 | Eclipse do Céu Partido (com dois Asteroides e duas Lentes) |
 | VII | 6×8 | 2 a 4 | 6 | Eclipse dos Estilhaços (com duas Anãs Brancas coladas nele) |
 | VIII | 7×8 | 3 a 5 | 5 a 7 | Os Eclipses do Vazio (dois Eclipses na mesma luta) |
+| IX | 10×10 | 4 a 6 | 9 a 11 | Eclipse da Via Láctea (dois Eclipses, Lentes, Anãs Brancas e Asteroides) |
+| X | 10×10 | 5 a 8 | 11 a 13 | Os Eclipses do Grande Atrator (três Eclipses lado a lado e nove Eclipsados) |
+
+O IX e o X são campos abertos: um exército em cada luta, que leva de 11 a 14 turnos de meta.
 
 Um destroço é uma casa fora do jogo, que vale como a borda: ninguém pisa, salta, surge nem é
 empurrado para ela; laser e investida param antes dela; unidade empurrada contra um destroço leva
@@ -86,7 +92,7 @@ contra o da luta ("Equilibrado", "Desafiador", "Muito difícil"), as três estre
 
 A Carta Celeste tem duas trilhas, **Normal** e **Elite**, num seletor acima dos capítulos. A Elite
 aparece com cadeado até o primeiro Eclipse cair, e cada capítulo Elite abre quando o Eclipse do
-capítulo cai na campanha normal. São **cinco estágios por capítulo** (40 ao todo), cada um com o
+capítulo cai na campanha normal. São **cinco estágios por capítulo** (50 ao todo), cada um com o
 nome de uma estrela que não está na campanha; o 5º é o chefe, uma Sombra do capítulo. Os inimigos
 começam dois níveis acima do Eclipse do capítulo e sobem um por estágio, com o HP do capítulo ×1,1.
 
@@ -103,8 +109,10 @@ mapa e na folha do estágio:
 | VI | Rachadura | +1 de armadura e 1 casa a mais |
 | VII | Maré Escura | 5 de escudo |
 | VIII | Fim do Céu | +1 de armadura, 1 casa a mais e 4 de escudo |
+| IX | Correnteza Galáctica | +1 de armadura, 1 casa a mais e 5 de escudo |
+| X | Atração Total | +2 de armadura, 1 casa a mais e 5 de escudo |
 
-A Elite dos capítulos VI a VIII usa os tabuleiros grandes e os destroços da campanha.
+A Elite dos capítulos VI a X usa os tabuleiros grandes e os destroços da campanha.
 
 **Estrelas:** as mesmas da campanha. **Prêmios:** primeira vitória em **Astrolábios**
 (15 + 10 por capítulo; o chefe, o triplo) e Poeira (8 + 6 por capítulo; o chefe, o dobro); cada
@@ -112,12 +120,12 @@ estrela nova, +5 Astrolábios; repetir, 20% dos Astrolábios (no mínimo 3) e um
 
 ## Combate
 
-- **Grade:** 5×6, em retrato (6×7, 6×8 e 7×8 nos capítulos VI a VIII, com destroços). Seus heróis
+- **Grade:** 5×6, em retrato (6×7, 6×8, 7×8 e 10×10 nos capítulos VI a X, com destroços). Seus heróis
   entram nas duas linhas de baixo e os inimigos nas de cima.
 - **Formação:** as 4 vagas do Esquadrão são casas fixas do tabuleiro. As vagas 1 e 2 ficam na
   fileira de baixo, no centro; as 3 e 4, uma fileira acima, nas pontas. No tabuleiro de largura 6
-  as vagas ficam espelhadas (colunas 1 e 4 embaixo, 0 e 5 acima); no de largura 7, o desenho do 5×6
-  vai uma coluna para o centro. Cada herói entra sempre na
+  as vagas ficam espelhadas (colunas 1 e 4 embaixo, 0 e 5 acima; no de largura 10, colunas 3 e 6 e
+  2 e 7); no de largura 7, o desenho do 5×6 vai uma coluna para o centro. Cada herói entra sempre na
   casa da sua vaga, mesmo que um colega tenha caído, e vaga vazia é permitida. A tela de Esquadrão
   mostra essas duas fileiras casa por casa. Troca-se de posição tocando duas vagas ou arrastando;
   as posições podem mudar entre as lutas.
@@ -192,8 +200,11 @@ A tela responde sempre a quatro perguntas: **quem ataca, quando, quanto e onde**
 - **Painel de ação (embaixo, altura fixa, quase sem texto):** à esquerda, quem está escolhido: nome
   (toque abre a ficha), barra de vida com um traço a cada 5 de HP e o escudo ◆, e os números em
   ícones (⚔ ataque, pegadas de movimento, um chip por estado). À direita, onde o polegar alcança, as
-  habilidades como **ícones grandes** com moldura (ciano na habilidade, ouro na ultimate, com o anel
-  de carga); armada com a prévia na tela, a faixa **USAR**. Entre os dois, botões redondos pequenos:
+  habilidades como **ícones grandes** com moldura (ciano na habilidade, ouro na ultimate); armada com
+  a prévia na tela, a faixa **USAR**. A **carga da ultimate** fica no próprio ícone: um anel com um
+  gomo por ponto de carga, aceso até onde carregou, o número no meio ("2/5") e, embaixo, quanto
+  falta ("faltam 3"); cheia, a faixa **PRONTA**. O toque longo no ícone diz a carga e como ela sobe
+  (+1 ao usar a habilidade, +1 a cada golpe que tira HP). Entre os dois, botões redondos pequenos:
   desfazer o passo (↶), a troca de forma do Capricórnio e, mirando, o ✕. Só a mira de dois passos
   (Gêmeos, Câncer, giro da Cassiopeia) ganha uma linha flutuante dizendo o segundo passo. Com
   inimigo: retrato, vida, números e o ataque dele em ícones (ordem, tipo, dano, rostos atingidos).
@@ -613,7 +624,7 @@ O conceito é **peças de um tabuleiro astral**.
 | Marco | Conteúdo |
 |---|---|
 | 0 — fatia vertical (este repo) | gacha completo, 8 heróis, 3 inimigos + chefe, expedição (hoje a Carta Celeste), PWA |
-| 1 — profundidade | ~~níveis de herói~~ (feito: nível, Ascensão Estelar, Nebulosas, Carta Celeste com 80 estágios, tabuleiros grandes com destroços, Elixires, tutorial), ~~Elite, Eventos, Loja de Astrolábios~~ (feito: 40 estágios Elite com Distorções, Provas do ★6 em destaque, Loja semanal, Presentes do dia e Boas-vindas), ~~banners~~ (feito: um por ★6, rotação de 14 dias e Estreia), novos heróis do [elenco de 100](ELENCO.md) |
+| 1 — profundidade | ~~níveis de herói~~ (feito: nível, Ascensão Estelar, Nebulosas, Carta Celeste com 100 estágios, tabuleiros grandes com destroços (até 10×10), Elixires, tutorial), ~~Elite, Eventos, Loja de Astrolábios~~ (feito: 50 estágios Elite com Distorções, Provas do ★6 em destaque, Loja semanal, Presentes do dia e Boas-vindas), ~~banners~~ (feito: um por ★6, rotação de 14 dias e Estreia), novos heróis do [elenco de 100](ELENCO.md) |
 | 2 — conta na nuvem | Supabase: save na nuvem e puxadas validadas no servidor (Edge Function) |
 | 3 — arte | modelos GLB animados, trilha sonora, dublagem curta |
 | 4 — lojas | empacotar com Capacitor para Android/iOS |

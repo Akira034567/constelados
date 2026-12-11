@@ -986,6 +986,38 @@ function dragFromButton(e: React.PointerEvent, slot: SkillSlot): void {
   window.addEventListener("pointercancel", up);
 }
 
+/** "falta 1" / "faltam 3": quanto falta para a ultimate encher. */
+const faltam = (n: number) => (n === 1 ? "falta 1" : `faltam ${n}`);
+
+/** Anel da carga da ultimate em volta do ícone: um gomo por ponto, aceso até onde já carregou. */
+function UltRing({ charge, cost }: { charge: number; cost: number }) {
+  const R = 34;
+  const C = 2 * Math.PI * R;
+  const step = C / cost;
+  const gap = cost > 1 ? 6 : 0;
+  return (
+    <svg className="pointer-events-none absolute -inset-[7px] size-[calc(100%+14px)] -rotate-90" viewBox="0 0 76 76" aria-hidden="true">
+      {Array.from({ length: cost }, (_, i) => {
+        const lit = i < charge;
+        return (
+          <circle
+            key={i}
+            cx="38"
+            cy="38"
+            r={R}
+            fill="none"
+            stroke={lit ? "#edc56b" : "rgba(255,255,255,0.16)"}
+            strokeWidth={lit ? 4 : 3}
+            strokeDasharray={`${step - gap} ${C - step + gap}`}
+            strokeDashoffset={-(i * step + gap / 2)}
+            style={lit ? { filter: "drop-shadow(0 0 3px rgba(237,197,107,0.8))" } : undefined}
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
 /**
  * Um ícone de habilidade. Tocar arma e a prévia já aparece no melhor alvo; com a prévia na tela, o
  * ícone ganha a faixa "USAR" e o toque seguinte usa. Toque longo: o que a habilidade faz.
@@ -1015,13 +1047,11 @@ function SkillSlotButton({
   const ability = ult ? def.ult! : def.skill;
   const charged = !ult || unit.ult >= unit.ultCost;
   const color = KIND_COLOR[slot];
-  const charge = ult && unit.ultCost > 0 ? Math.min(1, unit.ult / unit.ultCost) : 1;
   const live = enabled || armed;
   const press = useLongPress(() => onPeek(slot));
-  const R = 34;
-  const C = 2 * Math.PI * R;
   const ready = armed && confirming;
-  const status = unit.acted ? "já agiu" : !charged ? `carga ${unit.ult} de ${unit.ultCost}` : !enabled ? "sem alvo" : "";
+  const left = ult ? Math.max(0, unit.ultCost - unit.ult) : 0;
+  const status = unit.acted ? "já agiu" : !charged ? `carga ${unit.ult} de ${unit.ultCost}, ${faltam(left)}` : !enabled ? "sem alvo" : "";
   return (
     <motion.button
       type="button"
@@ -1070,14 +1100,31 @@ function SkillSlotButton({
       />
       <SkillIcon heroId={unit.kind as HeroId} kind={slot} dim={!live} className="absolute inset-0 size-full rounded-[16px]" />
       <span className="pointer-events-none absolute inset-0 rounded-[16px] shadow-[inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-12px_16px_-10px_rgba(0,0,0,0.75)]" />
-      {/* Carga da ultimate: um anel que enche. */}
-      {ult && charge < 1 && (
-        <svg className="pointer-events-none absolute -inset-[7px] size-[calc(100%+14px)] -rotate-90" viewBox="0 0 76 76" aria-hidden="true">
-          <circle cx="38" cy="38" r={R} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="3" />
-          <circle cx="38" cy="38" r={R} fill="none" stroke="#edc56b" strokeWidth="3" strokeLinecap="round" strokeDasharray={`${C * charge} ${C}`} />
-        </svg>
+      {/* Carga da ultimate: um gomo do anel por ponto, o número no meio e quanto falta embaixo. */}
+      {ult && !charged && (
+        <>
+          <UltRing charge={unit.ult} cost={unit.ultCost} />
+          {!unit.acted && (
+            <span className="pointer-events-none absolute inset-0 grid place-items-center rounded-[16px] bg-ink-950/45">
+              <span className="text-[21px] leading-none font-extrabold text-gold-soft tabular-nums drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] short:text-[19px]">
+                {unit.ult}
+                <span className="text-[13px] text-star/70">/{unit.ultCost}</span>
+              </span>
+            </span>
+          )}
+          <span className="pointer-events-none absolute inset-x-1 bottom-1 z-[1] rounded-full bg-ink-950/90 py-px text-center text-[9px] font-bold text-gold-soft">
+            {faltam(left)}
+          </span>
+        </>
       )}
-      {ult && charged && enabled && !armed && <span className="sheen pointer-events-none absolute inset-0 overflow-hidden rounded-[16px]" />}
+      {ult && charged && enabled && !armed && (
+        <>
+          <span className="sheen pointer-events-none absolute inset-0 overflow-hidden rounded-[16px]" />
+          <span className="pointer-events-none absolute inset-x-0 bottom-0 rounded-b-[16px] bg-gradient-to-b from-[#fbe5a8] to-[#d9a94c] pt-[3px] pb-[2px] text-center text-[9.5px] leading-none font-extrabold tracking-[0.12em] text-[#2a1a04]">
+            PRONTA
+          </span>
+        </>
+      )}
       <AnimatePresence>
         {ready && (
           <motion.span
@@ -1135,6 +1182,17 @@ function SkillPeek({ unit, slot }: { unit: Unit; slot: SkillSlot }) {
         </div>
       )}
       <p className="mt-1.5 text-[12.5px] leading-snug text-dim">{ability.desc}</p>
+      {slot === "ult" && unit.ultCost > 0 && (
+        <div className="mt-2 rounded-xl bg-gold/8 px-2.5 py-1.5 ring-1 ring-gold/25">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12px] font-bold text-gold-soft">
+              {unit.ult >= unit.ultCost ? "Pronta para usar" : `Carga ${unit.ult} de ${unit.ultCost} · ${faltam(unit.ultCost - unit.ult)}`}
+            </span>
+            <UltStars charge={unit.ult} cost={unit.ultCost} size={11} />
+          </div>
+          <p className="mt-0.5 text-[11px] leading-snug text-dim">Carrega +1 ao usar a habilidade e +1 a cada golpe que tira HP.</p>
+        </div>
+      )}
     </motion.div>
   );
 }
@@ -1211,7 +1269,7 @@ function HeroChip({ unit, selected, playerTurn }: { unit: Unit; selected: boolea
           <Portrait heroId={unit.kind as HeroId} className="absolute inset-0" />
         )}
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink-950 via-ink-950/85 to-transparent px-1.5 pt-3 pb-1">
-          {unit.ultCost > 0 && <UltStars charge={unit.ult} cost={unit.ultCost} size={7} className="mb-[3px]" />}
+          {unit.ultCost > 0 && <UltStars charge={unit.ult} cost={unit.ultCost} size={8} className="mb-[3px]" />}
           <div className="flex items-center gap-1">
             <span className="text-[10.5px] leading-none font-extrabold text-star tabular-nums">{Math.max(0, unit.hp)}</span>
             <div className="h-[4px] flex-1 overflow-hidden rounded-full bg-black/70">
@@ -1408,11 +1466,18 @@ function InspectSheet({ state }: { state: BattleState }) {
             </p>
           )}
           {hero && unit.ultCost > 0 && (
-            <div className="flex items-center justify-between rounded-xl bg-gold/8 px-3 py-2 ring-1 ring-gold/25">
-              <span className="text-xs font-semibold text-gold-soft">
-                Carga da ultimate
-              </span>
-              <UltStars charge={unit.ult} cost={unit.ultCost} size={12} />
+            <div className="rounded-xl bg-gold/8 px-3 py-2 ring-1 ring-gold/25">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-gold-soft">
+                  {unit.ult >= unit.ultCost
+                    ? "Ultimate pronta"
+                    : `Ultimate: ${unit.ult} de ${unit.ultCost} · ${faltam(unit.ultCost - unit.ult)}`}
+                </span>
+                <UltStars charge={unit.ult} cost={unit.ultCost} size={12} />
+              </div>
+              <p className="mt-0.5 text-[11px] leading-snug text-dim">
+                Carrega +1 ao usar a habilidade e +1 a cada golpe que tira HP.
+              </p>
             </div>
           )}
           {hero &&

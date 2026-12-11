@@ -18,18 +18,21 @@ export const GRID_H = 6;
 /**
  * Onde o esquadrão entra num tabuleiro `w`×`h`: a vaga N do Esquadrão é a casa N da lista. As vagas 1
  * e 2 ficam na fileira de trás, perto do centro; as 3 e 4, uma fileira à frente, mais abertas. No
- * tabuleiro largo a formação fica no meio, com o mesmo desenho do 5×5.
+ * tabuleiro largo a formação fica no meio, com o mesmo desenho do 5×5. Na largura par não há casa do
+ * meio: as vagas ficam espelhadas em volta da divisa (no 6, colunas 1 e 4 atrás, 0 e 5 à frente).
  */
 export function deployCells(w: number, h: number): Pos[] {
   const back = h - 1;
   const front = h - 2;
-  if (w === 6)
+  if (w % 2 === 0 && w >= 6) {
+    const mid = w / 2;
     return [
-      { x: 1, y: back },
-      { x: 4, y: back },
-      { x: 0, y: front },
-      { x: 5, y: front },
+      { x: mid - 2, y: back },
+      { x: mid + 1, y: back },
+      { x: mid - 3, y: front },
+      { x: mid + 2, y: front },
     ];
+  }
   const shift = Math.max(0, Math.floor((w - 5) / 2));
   return [
     { x: 1 + shift, y: back },

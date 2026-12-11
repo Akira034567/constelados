@@ -284,7 +284,7 @@ function ChapterStrip({
 }) {
   return (
     <div className="interactive mt-2 shrink-0 px-3">
-      <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${CHAPTERS.length}, minmax(0, 1fr))` }}>
+      <div className={`grid ${CHAPTERS.length > 8 ? "gap-[3px]" : "gap-1"}`} style={{ gridTemplateColumns: `repeat(${CHAPTERS.length}, minmax(0, 1fr))` }}>
         {CHAPTERS.map((c, i) => {
           const { open, done, stars } = chapters[i]!;
           const on = c.n === chapterN;
@@ -312,7 +312,7 @@ function ChapterStrip({
             >
               {open ? (
                 <span
-                  className={`display leading-none ${CHAPTERS.length > 5 ? "text-[14px]" : "text-[18px]"}`}
+                  className={`display leading-none ${CHAPTERS.length > 8 ? "text-[12.5px]" : CHAPTERS.length > 5 ? "text-[14px]" : "text-[18px]"}`}
                   style={{ color: on ? c.tint : undefined }}
                 >
                   {c.numeral}

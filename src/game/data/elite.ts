@@ -29,6 +29,16 @@ export const DISTORTIONS: Distortion[] = [
     desc: "Os inimigos têm +1 de armadura, andam 1 casa a mais e entram com 4 de escudo.",
     boost: { armor: 1, move: 1, shield: 4 },
   },
+  {
+    name: "Correnteza Galáctica",
+    desc: "Os inimigos têm +1 de armadura, andam 1 casa a mais e entram com 5 de escudo.",
+    boost: { armor: 1, move: 1, shield: 5 },
+  },
+  {
+    name: "Atração Total",
+    desc: "Os inimigos têm +2 de armadura, andam 1 casa a mais e entram com 5 de escudo.",
+    boost: { armor: 2, move: 1, shield: 5 },
+  },
 ];
 
 export const ELITE_PER_CHAPTER = 5;
@@ -43,6 +53,8 @@ const ROUTES: string[][] = [
   ["fenda", "muralha", "cratera", "corredor", "eclipse-partido"],
   ["recife", "naufragio", "redemoinho", "farol-partido", "eclipse-mare"],
   ["catedral", "vigilia", "colapso", "abismo-final", "eclipse-duplo"],
+  ["nuvem-de-magalhaes", "aglomerado", "bojo", "saco-de-carvao", "eclipse-galactico"],
+  ["grande-muralha", "vazio-de-bootes", "lente-gravitacional", "horizonte-de-eventos", "eclipse-atrator"],
 ];
 
 /** Estrelas que não estão na campanha: cada estágio Elite tem a sua. */
@@ -55,6 +67,8 @@ const NAMES = [
   "Gienah", "Kraz", "Alchiba", "Furud",
   "Wazn", "Arneb", "Nihal", "Phact",
   "Cursa", "Zaurak", "Acamar", "Gomeisa",
+  "Kurhah", "Alrakis", "Elkurud", "Keid",
+  "Zibal", "Sceptrum", "Alterf", "Copernicus",
 ];
 
 const BOSS_NAMES = [
@@ -66,10 +80,12 @@ const BOSS_NAMES = [
   "Sombra do Céu Partido",
   "Sombra dos Estilhaços",
   "A Sombra do Vazio",
+  "Sombra da Via Láctea",
+  "A Sombra do Grande Atrator",
 ];
 
 export interface EliteStageDef {
-  /** 0 a 39, capítulo a capítulo. */
+  /** 0 a 49, capítulo a capítulo. */
   index: number;
   chapter: number;
   /** 1 a 5 dentro do capítulo. */

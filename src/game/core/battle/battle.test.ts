@@ -441,7 +441,8 @@ describe("fim de luta", () => {
         encounter,
         seed: encounter.id,
       }).state;
-      for (let round = 0; round < 40 && s.phase === "player"; round++) {
+      // 80 rodadas: no 10×10 o bot, que só anda até o mais perto e bate, leva até ~60 para acabar.
+      for (let round = 0; round < 80 && s.phase === "player"; round++) {
         for (const h of heroes(s)) {
           if (s.phase !== "player") break;
           if (skillTargets(s, h.id, "skill").length === 0) s = approach(s, h.id);

@@ -77,6 +77,8 @@ describe("tabuleiros maiores", () => {
       ["destrocos", 6, 7],
       ["arquipelago", 6, 8],
       ["labirinto", 7, 8],
+      ["braco-espiral", 10, 10],
+      ["eclipse-atrator", 10, 10],
     ] as const) {
       const s = start(encounterId);
       expect(heroes(s).map((u) => ({ x: u.x, y: u.y }))).toEqual(deployCells(w, h));
@@ -89,11 +91,25 @@ describe("tabuleiros maiores", () => {
       [6, 7],
       [6, 8],
       [7, 8],
+      [10, 10],
     ] as const) {
       const cells = deployCells(w, h);
       expect(cells.map((p) => p.y)).toEqual([h - 1, h - 1, h - 2, h - 2]);
       expect(cells[0]!.x + cells[1]!.x).toBe(w - 1);
       expect(cells[2]!.x + cells[3]!.x).toBe(w - 1);
     }
+    // O 6 de largura continua com as vagas de antes.
+    expect(deployCells(6, 7)).toEqual([
+      { x: 1, y: 6 },
+      { x: 4, y: 6 },
+      { x: 0, y: 5 },
+      { x: 5, y: 5 },
+    ]);
+    expect(deployCells(10, 10)).toEqual([
+      { x: 3, y: 9 },
+      { x: 6, y: 9 },
+      { x: 2, y: 8 },
+      { x: 7, y: 8 },
+    ]);
   });
 });
