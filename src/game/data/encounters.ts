@@ -4,12 +4,22 @@ import type { EnemyKind } from "./enemies";
 export interface EncounterDef {
   id: string;
   name: string;
-  /** 1: três inimigos; 2: quatro; 3: cinco; 4: chefe. */
+  /** 1: três inimigos; 2: quatro; 3: cinco ou mais; 4: chefe. */
   tier: 1 | 2 | 3 | 4;
   /** Meta de turnos: vencer dentro dela rende Fragmentos extras. */
   turnGoal: number;
   enemies: { kind: EnemyKind; at: Pos }[];
+  /** Tamanho do tabuleiro (ausente: o padrão, 5×6). */
+  size?: { w: number; h: number };
+  /** Destroços: casas de pedra onde ninguém entra e que param raios e empurrões. */
+  walls?: Pos[];
 }
+
+/** Atalho para escrever casas: `at(2, 3)`. */
+const at = (x: number, y: number): Pos => ({ x, y });
+const SIZE_6X7 = { w: 6, h: 7 };
+const SIZE_6X8 = { w: 6, h: 8 };
+const SIZE_7X8 = { w: 7, h: 8 };
 
 export const ENCOUNTERS: Record<string, EncounterDef> = {
   // ---- três inimigos
@@ -326,6 +336,351 @@ export const ENCOUNTERS: Record<string, EncounterDef> = {
       { kind: "fragmento", at: { x: 4, y: 1 } },
       { kind: "lente", at: { x: 0, y: 2 } },
       { kind: "buraco", at: { x: 4, y: 2 } },
+    ],
+  },
+
+  // ---- Céu Partido (capítulo VI): tabuleiro 6×7 com destroços
+  destrocos: {
+    id: "destrocos",
+    name: "Campo de Destroços",
+    tier: 3,
+    turnGoal: 7,
+    size: SIZE_6X7,
+    walls: [at(1, 3), at(4, 3)],
+    enemies: [
+      { kind: "fragmento", at: at(0, 2) },
+      { kind: "fragmento", at: at(5, 2) },
+      { kind: "asteroide", at: at(2, 1) },
+      { kind: "asteroide", at: at(3, 1) },
+      { kind: "lente", at: at(1, 0) },
+    ],
+  },
+  fenda: {
+    id: "fenda",
+    name: "A Fenda",
+    tier: 3,
+    turnGoal: 7,
+    size: SIZE_6X7,
+    walls: [at(1, 2), at(2, 3), at(3, 3), at(4, 4)],
+    enemies: [
+      { kind: "cometa", at: at(0, 0) },
+      { kind: "cometa", at: at(5, 1) },
+      { kind: "meteoro", at: at(3, 0) },
+      { kind: "labareda", at: at(4, 2) },
+      { kind: "fragmento", at: at(1, 1) },
+    ],
+  },
+  muralha: {
+    id: "muralha",
+    name: "Muralha",
+    tier: 3,
+    turnGoal: 7,
+    size: SIZE_6X7,
+    // Uma parede inteira com duas brechas: as Lentes miram por elas.
+    walls: [at(0, 3), at(2, 3), at(3, 3), at(5, 3)],
+    enemies: [
+      { kind: "lente", at: at(1, 0) },
+      { kind: "lente", at: at(4, 0) },
+      { kind: "gigante", at: at(2, 1) },
+      { kind: "gigante", at: at(3, 1) },
+      { kind: "espectro", at: at(0, 1) },
+    ],
+  },
+  estilhacos: {
+    id: "estilhacos",
+    name: "Estilhaços",
+    tier: 3,
+    turnGoal: 7,
+    size: SIZE_6X7,
+    walls: [at(0, 3), at(3, 2), at(5, 4)],
+    enemies: [
+      { kind: "fragmento", at: at(1, 1) },
+      { kind: "fragmento", at: at(4, 1) },
+      { kind: "pulsar", at: at(2, 0) },
+      { kind: "meteoro", at: at(5, 0) },
+      { kind: "ana_branca", at: at(3, 1) },
+      { kind: "labareda", at: at(0, 0) },
+    ],
+  },
+  cratera: {
+    id: "cratera",
+    name: "Cratera",
+    tier: 3,
+    turnGoal: 7,
+    size: SIZE_6X7,
+    // Um buraco de pedra no meio: o caminho é pelas beiradas.
+    walls: [at(2, 3), at(3, 3), at(2, 4), at(3, 4)],
+    enemies: [
+      { kind: "buraco", at: at(2, 1) },
+      { kind: "magnetar", at: at(3, 0) },
+      { kind: "fragmento", at: at(0, 2) },
+      { kind: "fragmento", at: at(5, 2) },
+      { kind: "lente", at: at(1, 0) },
+      { kind: "asteroide", at: at(4, 1) },
+    ],
+  },
+  corredor: {
+    id: "corredor",
+    name: "Corredor Estreito",
+    tier: 3,
+    turnGoal: 8,
+    size: SIZE_6X7,
+    walls: [at(1, 2), at(1, 3), at(4, 2), at(4, 3)],
+    enemies: [
+      { kind: "quasar", at: at(2, 0) },
+      { kind: "lente", at: at(5, 0) },
+      { kind: "cometa", at: at(0, 0) },
+      { kind: "gigante", at: at(3, 1) },
+      { kind: "fragmento", at: at(2, 2) },
+      { kind: "espectro", at: at(5, 2) },
+    ],
+  },
+  "eclipse-partido": {
+    id: "eclipse-partido",
+    name: "O Eclipse Partido",
+    tier: 4,
+    turnGoal: 9,
+    size: SIZE_6X7,
+    walls: [at(0, 3), at(5, 3)],
+    enemies: [
+      { kind: "eclipse", at: at(2, 0) },
+      { kind: "asteroide", at: at(1, 2) },
+      { kind: "asteroide", at: at(4, 2) },
+      { kind: "lente", at: at(0, 0) },
+      { kind: "lente", at: at(5, 0) },
+    ],
+  },
+
+  // ---- Mar de Estilhaços (capítulo VII): tabuleiro 6×8
+  arquipelago: {
+    id: "arquipelago",
+    name: "Arquipélago",
+    tier: 3,
+    turnGoal: 8,
+    size: SIZE_6X8,
+    walls: [at(1, 2), at(4, 2), at(2, 4), at(3, 4)],
+    enemies: [
+      { kind: "cometa", at: at(0, 0) },
+      { kind: "cometa", at: at(5, 0) },
+      { kind: "meteoro", at: at(2, 1) },
+      { kind: "meteoro", at: at(3, 1) },
+      { kind: "fragmento", at: at(0, 3) },
+      { kind: "fragmento", at: at(5, 3) },
+    ],
+  },
+  recife: {
+    id: "recife",
+    name: "Recife",
+    tier: 3,
+    turnGoal: 8,
+    size: SIZE_6X8,
+    walls: [at(2, 3), at(3, 3), at(0, 5), at(5, 4)],
+    enemies: [
+      { kind: "labareda", at: at(1, 1) },
+      { kind: "labareda", at: at(4, 1) },
+      { kind: "asteroide", at: at(2, 2) },
+      { kind: "asteroide", at: at(3, 2) },
+      { kind: "ana_branca", at: at(2, 0) },
+      { kind: "lente", at: at(5, 0) },
+    ],
+  },
+  naufragio: {
+    id: "naufragio",
+    name: "Naufrágio",
+    tier: 3,
+    turnGoal: 8,
+    size: SIZE_6X8,
+    walls: [at(1, 4), at(2, 4), at(4, 3)],
+    enemies: [
+      { kind: "gigante", at: at(1, 1) },
+      { kind: "gigante", at: at(4, 1) },
+      { kind: "espectro", at: at(0, 0) },
+      { kind: "espectro", at: at(5, 0) },
+      { kind: "pulsar", at: at(3, 0) },
+      { kind: "fragmento", at: at(2, 2) },
+    ],
+  },
+  redemoinho: {
+    id: "redemoinho",
+    name: "Redemoinho",
+    tier: 3,
+    turnGoal: 8,
+    size: SIZE_6X8,
+    // A pedra na frente do esquadrão protege dos raios pelo meio.
+    walls: [at(1, 3), at(4, 3), at(2, 5), at(3, 5)],
+    enemies: [
+      { kind: "buraco", at: at(2, 1) },
+      { kind: "magnetar", at: at(3, 1) },
+      { kind: "lente", at: at(0, 0) },
+      { kind: "lente", at: at(5, 0) },
+      { kind: "fragmento", at: at(1, 2) },
+      { kind: "fragmento", at: at(4, 2) },
+    ],
+  },
+  "farol-partido": {
+    id: "farol-partido",
+    name: "Farol Partido",
+    tier: 3,
+    turnGoal: 8,
+    size: SIZE_6X8,
+    walls: [at(2, 2), at(4, 4), at(0, 4)],
+    enemies: [
+      { kind: "quasar", at: at(2, 0) },
+      { kind: "pulsar", at: at(4, 0) },
+      { kind: "pulsar", at: at(0, 1) },
+      { kind: "asteroide", at: at(1, 2) },
+      { kind: "asteroide", at: at(4, 2) },
+      { kind: "espectro", at: at(5, 1) },
+    ],
+  },
+  correnteza: {
+    id: "correnteza",
+    name: "Correnteza",
+    tier: 3,
+    turnGoal: 8,
+    size: SIZE_6X8,
+    walls: [at(0, 3), at(1, 3), at(4, 4), at(5, 4)],
+    enemies: [
+      { kind: "cometa", at: at(0, 0) },
+      { kind: "cometa", at: at(2, 0) },
+      { kind: "cometa", at: at(5, 1) },
+      { kind: "meteoro", at: at(3, 1) },
+      { kind: "labareda", at: at(4, 2) },
+      { kind: "gigante", at: at(2, 2) },
+    ],
+  },
+  "eclipse-mare": {
+    id: "eclipse-mare",
+    name: "O Eclipse e a Maré",
+    tier: 4,
+    turnGoal: 9,
+    size: SIZE_6X8,
+    walls: [at(1, 4), at(4, 4)],
+    enemies: [
+      { kind: "eclipse", at: at(2, 0) },
+      // As Anãs Brancas coladas no Eclipse: afaste-as antes de bater nele.
+      { kind: "ana_branca", at: at(1, 1) },
+      { kind: "ana_branca", at: at(4, 1) },
+      { kind: "lente", at: at(0, 0) },
+      { kind: "lente", at: at(5, 0) },
+      { kind: "fragmento", at: at(2, 3) },
+    ],
+  },
+
+  // ---- Vazio (capítulo VIII): tabuleiro 7×8
+  labirinto: {
+    id: "labirinto",
+    name: "Labirinto",
+    tier: 3,
+    turnGoal: 9,
+    size: SIZE_7X8,
+    walls: [at(1, 2), at(2, 2), at(4, 3), at(5, 3), at(3, 5)],
+    enemies: [
+      { kind: "fragmento", at: at(0, 1) },
+      { kind: "fragmento", at: at(6, 1) },
+      { kind: "espectro", at: at(3, 0) },
+      { kind: "lente", at: at(0, 3) },
+      { kind: "lente", at: at(6, 3) },
+      { kind: "gigante", at: at(3, 2) },
+      { kind: "cometa", at: at(5, 0) },
+    ],
+  },
+  catedral: {
+    id: "catedral",
+    name: "Catedral",
+    tier: 3,
+    turnGoal: 9,
+    size: SIZE_7X8,
+    walls: [at(1, 3), at(5, 3), at(1, 5), at(5, 5)],
+    enemies: [
+      { kind: "quasar", at: at(3, 0) },
+      { kind: "pulsar", at: at(1, 1) },
+      { kind: "pulsar", at: at(5, 1) },
+      { kind: "ana_branca", at: at(3, 1) },
+      { kind: "asteroide", at: at(2, 2) },
+      { kind: "asteroide", at: at(4, 2) },
+      { kind: "lente", at: at(0, 0) },
+    ],
+  },
+  vigilia: {
+    id: "vigilia",
+    name: "Vigília",
+    tier: 3,
+    turnGoal: 9,
+    size: SIZE_7X8,
+    walls: [at(0, 4), at(3, 3), at(6, 4)],
+    enemies: [
+      { kind: "lente", at: at(1, 0) },
+      { kind: "lente", at: at(5, 0) },
+      { kind: "magnetar", at: at(3, 1) },
+      { kind: "gigante", at: at(2, 2) },
+      { kind: "gigante", at: at(4, 2) },
+      { kind: "fragmento", at: at(0, 2) },
+      { kind: "fragmento", at: at(6, 2) },
+    ],
+  },
+  colapso: {
+    id: "colapso",
+    name: "Colapso",
+    tier: 3,
+    turnGoal: 9,
+    size: SIZE_7X8,
+    walls: [at(2, 3), at(4, 3), at(3, 5)],
+    enemies: [
+      { kind: "gigante", at: at(1, 1) },
+      { kind: "gigante", at: at(3, 1) },
+      { kind: "gigante", at: at(5, 1) },
+      { kind: "labareda", at: at(0, 2) },
+      { kind: "labareda", at: at(6, 2) },
+      { kind: "meteoro", at: at(3, 0) },
+    ],
+  },
+  "coroa-negra": {
+    id: "coroa-negra",
+    name: "Coroa Negra",
+    tier: 3,
+    turnGoal: 9,
+    size: SIZE_7X8,
+    walls: [at(0, 3), at(6, 3), at(2, 4), at(4, 4)],
+    enemies: [
+      { kind: "buraco", at: at(3, 2) },
+      { kind: "buraco", at: at(1, 1) },
+      { kind: "magnetar", at: at(5, 1) },
+      { kind: "espectro", at: at(0, 0) },
+      { kind: "espectro", at: at(6, 0) },
+      { kind: "quasar", at: at(3, 0) },
+    ],
+  },
+  "abismo-final": {
+    id: "abismo-final",
+    name: "Abismo Sem Fundo",
+    tier: 3,
+    turnGoal: 9,
+    size: SIZE_7X8,
+    walls: [at(1, 4), at(5, 4), at(3, 3)],
+    enemies: [
+      { kind: "buraco", at: at(0, 1) },
+      { kind: "buraco", at: at(6, 1) },
+      { kind: "lente", at: at(2, 0) },
+      { kind: "lente", at: at(4, 0) },
+      { kind: "asteroide", at: at(1, 2) },
+      { kind: "asteroide", at: at(5, 2) },
+      { kind: "fragmento", at: at(3, 1) },
+    ],
+  },
+  "eclipse-duplo": {
+    id: "eclipse-duplo",
+    name: "Eclipse Duplo",
+    tier: 4,
+    turnGoal: 10,
+    size: SIZE_7X8,
+    walls: [at(3, 3), at(1, 4), at(5, 4)],
+    enemies: [
+      { kind: "eclipse", at: at(0, 0) },
+      { kind: "eclipse", at: at(5, 0) },
+      { kind: "lente", at: at(3, 0) },
+      { kind: "fragmento", at: at(2, 2) },
+      { kind: "fragmento", at: at(4, 2) },
     ],
   },
 };

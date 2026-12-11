@@ -22,6 +22,13 @@ export const DISTORTIONS: Distortion[] = [
   { name: "Couraça", desc: "Os inimigos têm +1 de armadura.", boost: { armor: 1 } },
   { name: "Sombra Longa", desc: "Os inimigos andam 1 casa a mais e entram com 2 de escudo.", boost: { move: 1, shield: 2 } },
   { name: "Noite Sem Fim", desc: "Os inimigos têm +1 de armadura e entram com 3 de escudo.", boost: { armor: 1, shield: 3 } },
+  { name: "Rachadura", desc: "Os inimigos têm +1 de armadura e andam 1 casa a mais.", boost: { armor: 1, move: 1 } },
+  { name: "Maré Escura", desc: "Os inimigos entram com 5 de escudo.", boost: { shield: 5 } },
+  {
+    name: "Fim do Céu",
+    desc: "Os inimigos têm +1 de armadura, andam 1 casa a mais e entram com 4 de escudo.",
+    boost: { armor: 1, move: 1, shield: 4 },
+  },
 ];
 
 export const ELITE_PER_CHAPTER = 5;
@@ -33,6 +40,9 @@ const ROUTES: string[][] = [
   ["sombras", "cerco", "vortice", "berco", "eclipse-penumbra"],
   ["tempestade", "bombardeio", "farol-abismo", "abismo", "eclipse-total"],
   ["farol-abismo", "berco", "tempestade", "bombardeio", "eclipse-total"],
+  ["fenda", "muralha", "cratera", "corredor", "eclipse-partido"],
+  ["recife", "naufragio", "redemoinho", "farol-partido", "eclipse-mare"],
+  ["catedral", "vigilia", "colapso", "abismo-final", "eclipse-duplo"],
 ];
 
 /** Estrelas que não estão na campanha: cada estágio Elite tem a sua. */
@@ -42,12 +52,24 @@ const NAMES = [
   "Sadr", "Enif", "Markab", "Alpheratz",
   "Diphda", "Menkar", "Ankaa", "Algieba",
   "Denebola", "Zosma", "Izar", "Alphecca",
+  "Gienah", "Kraz", "Alchiba", "Furud",
+  "Wazn", "Arneb", "Nihal", "Phact",
+  "Cursa", "Zaurak", "Acamar", "Gomeisa",
 ];
 
-const BOSS_NAMES = ["Sombra do Crepúsculo", "Sombra da Lua Nova", "Sombra da Meia-Noite", "Sombra da Penumbra", "A Sombra Total"];
+const BOSS_NAMES = [
+  "Sombra do Crepúsculo",
+  "Sombra da Lua Nova",
+  "Sombra da Meia-Noite",
+  "Sombra da Penumbra",
+  "A Sombra Total",
+  "Sombra do Céu Partido",
+  "Sombra dos Estilhaços",
+  "A Sombra do Vazio",
+];
 
 export interface EliteStageDef {
-  /** 0 a 24, capítulo a capítulo. */
+  /** 0 a 39, capítulo a capítulo. */
   index: number;
   chapter: number;
   /** 1 a 5 dentro do capítulo. */

@@ -2,6 +2,7 @@ import { bannerById } from "../data/banners";
 import { CHAPTERS, STAGES } from "../data/campaign";
 import { ELITE_PER_CHAPTER, ELITE_STAGES } from "../data/elite";
 import { EVENT_MILESTONES, PROVA_COUNT } from "../data/events";
+import { WELCOME_GIFTS } from "../data/gifts";
 import { HEROES, HERO_IDS, MAX_AWAKENING, type HeroId } from "../data/heroes";
 import { nebulaById } from "../data/nebulae";
 import { levelCap, MAX_ASCENSION, STARTER_ELIXIRS, xpToNext } from "../data/progression";
@@ -10,7 +11,7 @@ import type { StageBattle } from "./campaign";
 import { emptyPity, GUARANTEE_4_EVERY, HARD_PITY, STARTER_PULLS, type PityState } from "./gacha";
 import { randomSeed, seedState, type RngState } from "./rng";
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 export const SAVE_KEY = "constelados.save";
 export const STARTER_HEROES: HeroId[] = ["lince", "flecha", "corvo"];
 export const STARTER_FRAGMENTS = 2000;
@@ -77,6 +78,20 @@ export interface EventProgress {
 export interface ShopState {
   week: number;
   bought: Record<string, number>;
+}
+
+/** Login diário: o dia (de Brasília, ver `dayNumber`) do último presente e quantos já recebeu. */
+export interface DailyLogin {
+  /** −1: nunca recebeu. */
+  lastDay: number;
+  count: number;
+}
+
+/** Boas-vindas: quantos dos dez presentes já recebeu e o dia do último. */
+export interface WelcomeProgress {
+  claimed: number;
+  /** −1: nunca recebeu. */
+  lastDay: number;
 }
 
 /** Já há uma luta em andamento (uma por vez, de qualquer modo). */
@@ -173,6 +188,8 @@ export interface SaveData {
   shop: ShopState;
   /** Luta da Elite ou do Evento em andamento. */
   challenge: ChallengeBattle | null;
+  daily: DailyLogin;
+  welcome: WelcomeProgress;
   /** Contador de lutas da Elite e do Evento (semente de cada uma). */
   challengeCount: number;
   settings: Settings;
@@ -214,6 +231,8 @@ export function createDefaultSave(seed = randomSeed(), now = new Date()): SaveDa
     shop: { week: -1, bought: {} },
     challenge: null,
     challengeCount: 0,
+    daily: { lastDay: -1, count: 0 },
+    welcome: { claimed: 0, lastDay: -1 },
     settings: defaultSettings(),
     stats: { pulls: 0, battlesWon: 0, bossCleared: false },
     tutorial: { intro: false, battle: false, level: false },
@@ -293,6 +312,12 @@ const MIGRATIONS: Record<number, (doc: Doc) => Doc> = {
 
   /** v3 → v4: chegam a Elite, os Eventos e a Loja; tudo começa do zero (o saneamento preenche). */
   3: (doc) => ({ ...doc, saveVersion: 4 }),
+
+  /**
+   * v4 → v5: chegam o Login diário e as Boas-vindas, do zero (o saneamento preenche). Quem já jogava
+   * também ganha as Boas-vindas inteiras: a conta mais velha tem poucos dias.
+   */
+  4: (doc) => ({ ...doc, saveVersion: 5 }),
 };
 
 export function migrate(doc: Doc, from: number, to = SAVE_VERSION): Doc {
@@ -389,6 +414,8 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
     stars: (Array.isArray(eventDoc.stars) ? eventDoc.stars : []).slice(0, PROVA_COUNT).map((n) => Math.min(3, num(n, 0))),
     claimed: [...new Set((Array.isArray(eventDoc.claimed) ? eventDoc.claimed : []).map((n) => num(n, -1, -1)))].filter((i) => i >= 0 && i < EVENT_MILESTONES.length),
   };
+  const dailyDoc = isRecord(doc.daily) ? doc.daily : {};
+  const welcomeDoc = isRecord(doc.welcome) ? doc.welcome : {};
   const shopDoc = isRecord(doc.shop) ? doc.shop : {};
   const bought: Record<string, number> = {};
   if (isRecord(shopDoc.bought)) for (const [id, n] of Object.entries(shopDoc.bought)) bought[id] = num(n, 0);
@@ -428,6 +455,8 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
     shop: { week: num(shopDoc.week, -1, -1), bought },
     challenge,
     challengeCount: num(doc.challengeCount, 0),
+    daily: { lastDay: num(dailyDoc.lastDay, -1, -1), count: num(dailyDoc.count, 0) },
+    welcome: { claimed: Math.min(WELCOME_GIFTS.length, num(welcomeDoc.claimed, 0)), lastDay: num(welcomeDoc.lastDay, -1, -1) },
     settings: {
       quality,
       reducedMotion: bool(settingsDoc.reducedMotion, base.settings.reducedMotion),

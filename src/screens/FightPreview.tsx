@@ -1,4 +1,4 @@
-import { Crown, Hourglass, Lock, Star, Swords, Users } from "lucide-react";
+import { Crown, Grid3x3, Hourglass, Lock, Mountain, Star, Swords, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { useNav } from "../app/nav";
 import type { BattleState } from "../game/core/battle";
@@ -79,6 +79,16 @@ export function FightPreview(p: Props) {
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
             <span className="rounded-full bg-danger/12 px-2 py-0.5 text-danger ring-1 ring-danger/20">Inimigos Nv {p.level}</span>
             {p.chips}
+            {encounter.size && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-cyan/10 px-2 py-0.5 text-cyan ring-1 ring-cyan/25">
+                <Grid3x3 size={10} /> {encounter.size.w}×{encounter.size.h}
+              </span>
+            )}
+            {!!encounter.walls?.length && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-star/[0.06] px-2 py-0.5 text-star/80 ring-1 ring-star/15">
+                <Mountain size={10} /> {encounter.walls.length} {encounter.walls.length === 1 ? "destroço" : "destroços"}
+              </span>
+            )}
             <span className="inline-flex items-center gap-1 rounded-full bg-star/[0.06] px-2 py-0.5 text-dim">
               <Hourglass size={10} /> Meta: {p.turnGoal} turnos
             </span>
@@ -91,10 +101,12 @@ export function FightPreview(p: Props) {
         </span>
       </div>
 
-      <div className="mt-3 grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.max(3, counts.size)}, minmax(0, 1fr))` }}>
+      <div className="mt-3 grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.min(4, Math.max(3, counts.size))}, minmax(0, 1fr))` }}>
         {[...counts.entries()].map(([kind, n]) => {
           const def = ENEMIES[kind];
           const st = enemyStats(kind, p.level, p.boost);
+          const armor = (def.armor ?? 0) + (p.boost?.armor ?? 0);
+          const shield = p.boost?.shield ?? 0;
           return (
             <div key={kind} className="well rounded-[16px] p-2 text-center">
               <div className="relative mx-auto size-14">
@@ -105,6 +117,21 @@ export function FightPreview(p: Props) {
               <div className="text-[10.5px] text-dim tabular-nums">
                 <span className="text-heal">{st.hp}</span> HP · <span className="text-danger">{st.atk}</span> ATQ
               </div>
+              {(armor > 0 || shield > 0) && (
+                <div className="text-[10px] text-dim tabular-nums">
+                  {armor > 0 && (
+                    <>
+                      <span className="text-star">{armor}</span> ARM
+                    </>
+                  )}
+                  {armor > 0 && shield > 0 && " · "}
+                  {shield > 0 && (
+                    <>
+                      <span className="text-cyan">{shield}</span> ESC
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}

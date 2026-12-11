@@ -6,6 +6,8 @@ interface SheetProps {
   open: boolean;
   onClose(): void;
   title?: ReactNode;
+  /** Nome do diálogo para leitor de tela (e testes), quando a folha não usa `title`. */
+  label?: string;
   children: ReactNode;
   /** Altura máxima em fração da tela. */
   maxHeight?: number;
@@ -15,7 +17,7 @@ interface SheetProps {
  * Folha que sobe de baixo. Fecha arrastando para baixo, tocando fora ou no X. Vai para a camada da
  * interface inteira (por cima da barra de navegação), não só para a área da tela.
  */
-export function Sheet({ open, onClose, title, children, maxHeight = 0.82 }: SheetProps) {
+export function Sheet({ open, onClose, title, label, children, maxHeight = 0.82 }: SheetProps) {
   const host = typeof document === "undefined" ? null : document.querySelector(".ui-layer");
   const sheet = (
     <AnimatePresence>
@@ -25,6 +27,7 @@ export function Sheet({ open, onClose, title, children, maxHeight = 0.82 }: Shee
           <motion.div
             role="dialog"
             aria-modal="true"
+            aria-label={label}
             className="glass safe-bottom absolute inset-x-0 bottom-0 flex flex-col rounded-t-[30px] !border-b-0 px-5 pt-2.5"
             style={{ maxHeight: `${maxHeight * 100}%` }}
             initial={{ y: "100%" }}

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { Pos } from "../core/types";
 
 /**
  * Texturas do tabuleiro, desenhadas uma vez num canvas: a carta celeste (casas, cruzetas e moldura),
@@ -6,8 +7,21 @@ import * as THREE from "three";
  * material, para uma textura servir a várias cores.
  */
 
-export const BOARD_W = 5;
-export const BOARD_H = 6;
+/**
+ * Tamanho do tabuleiro em cena, em casas. Muda com a luta carregada (`setBoardSize`): a câmera, as
+ * casas e os efeitos leem estes valores na hora (são ligações vivas do módulo).
+ */
+export let BOARD_W = 5;
+export let BOARD_H = 6;
+/** Destroços do tabuleiro em cena. */
+export let BOARD_WALLS: Pos[] = [];
+
+/** Ajusta a cena ao tabuleiro da luta (chamado antes de desenhar as peças). */
+export function setBoardSize(w: number, h: number, walls: Pos[] = []): void {
+  BOARD_W = w;
+  BOARD_H = h;
+  BOARD_WALLS = walls;
+}
 /** Margem da moldura em volta das casas (em casas). */
 export const BOARD_MARGIN = 0.34;
 const PX = 168;
@@ -45,9 +59,22 @@ function seeded(seed: number) {
   };
 }
 
-/** A carta celeste: casas escuras com borda de luz, cruzetas douradas nos cantos e moldura dupla. */
-export const boardTexture = (() => {
+const boardTextures = new Map<string, THREE.CanvasTexture | null>();
+
+/**
+ * A carta celeste de um tabuleiro `w`×`h` (uma por tamanho e desenho de destroços, guardada): casas
+ * escuras com borda de luz, cruzetas douradas nos cantos e moldura dupla. Nos destroços, a casa vira
+ * pedra rachada.
+ */
+export function boardTextureFor(w: number, h: number, walls: Pos[] = []): THREE.CanvasTexture | null {
+  const id = `${w}x${h}:${walls.map((p) => `${p.x},${p.y}`).join(";")}`;
+  if (!boardTextures.has(id)) boardTextures.set(id, drawBoard(w, h, walls));
+  return boardTextures.get(id)!;
+}
+
+function drawBoard(BOARD_W: number, BOARD_H: number, walls: Pos[]): THREE.CanvasTexture | null {
   if (typeof document === "undefined") return null;
+  const wall = (x: number, y: number) => walls.some((p) => p.x === x && p.y === y);
   const cols = BOARD_W + BOARD_MARGIN * 2;
   const rows = BOARD_H + BOARD_MARGIN * 2;
   const [el, g] = canvas(Math.round(cols * PX), Math.round(rows * PX));
@@ -80,6 +107,29 @@ export const boardTexture = (() => {
       const px = m + x * PX + inset;
       const py = m + y * PX + inset;
       const size = PX - inset * 2;
+      if (wall(x, y)) {
+        // Destroço: a casa afunda num buraco escuro com rachaduras (a pedra em 3D vai por cima).
+        roundRect(g, px, py, size, size, radius);
+        g.fillStyle = "rgba(4,5,14,0.92)";
+        g.fill();
+        g.lineWidth = 2;
+        g.strokeStyle = "rgba(255,120,150,0.22)";
+        g.stroke();
+        g.strokeStyle = "rgba(160,120,200,0.35)";
+        g.lineWidth = 2.5;
+        const rand = seeded(31 * x + 7 * y + 3);
+        for (let k = 0; k < 4; k++) {
+          const cx = px + size / 2;
+          const cy = py + size / 2;
+          const a = rand() * Math.PI * 2;
+          g.beginPath();
+          g.moveTo(cx, cy);
+          g.lineTo(cx + Math.cos(a) * size * 0.28, cy + Math.sin(a) * size * 0.28);
+          g.lineTo(cx + Math.cos(a + 0.4) * size * 0.46, cy + Math.sin(a + 0.4) * size * 0.46);
+          g.stroke();
+        }
+        continue;
+      }
       const tile = g.createLinearGradient(px, py, px + size, py + size);
       const lift = (x + y) % 2 ? 0 : 0.02;
       tile.addColorStop(0, `rgba(120,140,220,${0.15 + lift})`);
@@ -170,7 +220,7 @@ export const boardTexture = (() => {
     sparkle(x, y, m * 0.36);
 
   return texture(el);
-})();
+}
 
 /** Casa acesa: borda firme e miolo translúcido, cantos redondos (tingida pelo material). */
 export const tileTexture = (() => {

@@ -42,7 +42,19 @@ import {
 import { ARROW, INTENT_ICON, intentQueue, owlForecast, threatAt, threatOn, unitStatuses, type IntentInfo } from "../../ui/battleInfo";
 import { UltStars } from "../../ui/bits";
 import { haptic } from "../../ui/feedback";
-import { BOARD_H, BOARD_MARGIN, BOARD_W, boardTexture, dangerTileTexture, dashedRingTexture, dotTexture, softRingTexture, tileTexture } from "./boardArt";
+import {
+  BOARD_H,
+  BOARD_MARGIN,
+  BOARD_W,
+  BOARD_WALLS,
+  boardTextureFor,
+  dangerTileTexture,
+  dashedRingTexture,
+  dotTexture,
+  setBoardSize,
+  softRingTexture,
+  tileTexture,
+} from "./boardArt";
 import { boardBridge, isOverHud } from "./boardBridge";
 import { EnemyFigure } from "./EnemyFigure";
 import { AxisPin, FieldMarkers } from "./FieldMarkers";
@@ -53,14 +65,14 @@ import { GEO, glow, toon } from "./toon";
 import { BattleVfx } from "./vfx/BattleVfx";
 import { vfxBridge } from "./vfx/bridge";
 
-const W = BOARD_W;
-const H = BOARD_H;
+// O tamanho do tabuleiro (BOARD_W × BOARD_H) muda com a luta: as contas abaixo leem na hora.
 /** Centro da casa no mundo. Unidades 2×2 ficam no centro da pegada. */
-export const toWorld = (x: number, y: number, size = 1) => new THREE.Vector3(x + (size - 1) / 2 - (W - 1) / 2, 0, y + (size - 1) / 2 - (H - 1) / 2);
-const toCell = (p: THREE.Vector3): Pos => ({ x: Math.round(p.x + (W - 1) / 2), y: Math.round(p.z + (H - 1) / 2) });
+export const toWorld = (x: number, y: number, size = 1) =>
+  new THREE.Vector3(x + (size - 1) / 2 - (BOARD_W - 1) / 2, 0, y + (size - 1) / 2 - (BOARD_H - 1) / 2);
+const toCell = (p: THREE.Vector3): Pos => ({ x: Math.round(p.x + (BOARD_W - 1) / 2), y: Math.round(p.z + (BOARD_H - 1) / 2) });
 /** Ponto do mundo em casas, sem arredondar (a mira usa a posição exata do dedo). */
-const toBoard = (p: { x: number; z: number }) => ({ x: p.x + (W - 1) / 2, y: p.z + (H - 1) / 2 });
-const inBoard = (p: Pos) => p.x >= 0 && p.y >= 0 && p.x < W && p.y < H;
+const toBoard = (p: { x: number; z: number }) => ({ x: p.x + (BOARD_W - 1) / 2, y: p.z + (BOARD_H - 1) / 2 });
+const inBoard = (p: Pos) => p.x >= 0 && p.y >= 0 && p.x < BOARD_W && p.y < BOARD_H;
 
 /** Quanto a peça arrastada sobe na tela em relação ao dedo (em casas). */
 const LIFT = 0.95;
@@ -70,14 +82,16 @@ const LIFT = 0.95;
 const ELEVATION = THREE.MathUtils.degToRad(57);
 const LOOK = new THREE.Vector3(0, 0, 0.3);
 /** Pontos que precisam caber na tela: os cantos da carta e o alto das peças da fileira de trás. */
-const FRAME_POINTS = [
-  new THREE.Vector3(-(W / 2 + BOARD_MARGIN), 0, -(H / 2 + BOARD_MARGIN)),
-  new THREE.Vector3(W / 2 + BOARD_MARGIN, 0, -(H / 2 + BOARD_MARGIN)),
-  new THREE.Vector3(-(W / 2 + BOARD_MARGIN), 0, H / 2 + BOARD_MARGIN),
-  new THREE.Vector3(W / 2 + BOARD_MARGIN, 0, H / 2 + BOARD_MARGIN),
-  new THREE.Vector3(-(W / 2 - 0.5), 1.95, -(H / 2 - 0.5)),
-  new THREE.Vector3(W / 2 - 0.5, 1.95, -(H / 2 - 0.5)),
-];
+function framePoints(W: number, H: number): THREE.Vector3[] {
+  return [
+    new THREE.Vector3(-(W / 2 + BOARD_MARGIN), 0, -(H / 2 + BOARD_MARGIN)),
+    new THREE.Vector3(W / 2 + BOARD_MARGIN, 0, -(H / 2 + BOARD_MARGIN)),
+    new THREE.Vector3(-(W / 2 + BOARD_MARGIN), 0, H / 2 + BOARD_MARGIN),
+    new THREE.Vector3(W / 2 + BOARD_MARGIN, 0, H / 2 + BOARD_MARGIN),
+    new THREE.Vector3(-(W / 2 - 0.5), 1.95, -(H / 2 - 0.5)),
+    new THREE.Vector3(W / 2 - 0.5, 1.95, -(H / 2 - 0.5)),
+  ];
+}
 
 /**
  * Enquadra o tabuleiro no vão livre entre a barra de cima e o HUD de baixo (`boardBridge.insets`):
@@ -91,13 +105,14 @@ function frameBoard(cam: THREE.PerspectiveCamera, width: number, height: number,
   const v = new THREE.Vector3();
   let distance = 10;
   let bounds = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+  const points = framePoints(BOARD_W, BOARD_H);
   for (let i = 0; i < 4; i++) {
     cam.position.set(0, Math.sin(ELEVATION) * distance, Math.cos(ELEVATION) * distance).add(LOOK);
     cam.lookAt(LOOK);
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
     bounds = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
-    for (const p of FRAME_POINTS) {
+    for (const p of points) {
       v.copy(p).project(cam);
       const x = ((v.x + 1) / 2) * width;
       const y = ((1 - v.y) / 2) * height;
@@ -135,7 +150,7 @@ function BattleCamera() {
   useFrame(({ clock }) => {
     const cam = camera as THREE.PerspectiveCamera;
     const { insets } = boardBridge;
-    const id = `${size.width}x${size.height}:${Math.round(insets.top)}:${Math.round(insets.bottom)}`;
+    const id = `${size.width}x${size.height}:${Math.round(insets.top)}:${Math.round(insets.bottom)}:${BOARD_W}x${BOARD_H}`;
     if (framed.current !== id) {
       framed.current = id;
       base.current.copy(frameBoard(cam, size.width, size.height, insets));
@@ -162,7 +177,17 @@ function BattleCamera() {
 // ------------------------------------------------------------------ tabuleiro
 
 const SLAB = new THREE.MeshStandardMaterial({ color: "#0b0f24", metalness: 0.55, roughness: 0.42 });
-const SURFACE = new THREE.MeshBasicMaterial({ map: boardTexture, toneMapped: false });
+const surfaces = new Map<string, THREE.MeshBasicMaterial>();
+/** A carta do tabuleiro em cena (uma por tamanho e desenho de destroços). */
+function surfaceFor(w: number, h: number, walls: Pos[]): THREE.MeshBasicMaterial {
+  const id = `${w}x${h}:${walls.map((p) => `${p.x},${p.y}`).join(";")}`;
+  let material = surfaces.get(id);
+  if (!material) {
+    material = new THREE.MeshBasicMaterial({ map: boardTextureFor(w, h, walls), toneMapped: false });
+    surfaces.set(id, material);
+  }
+  return material;
+}
 const UNDERGLOW = (() => {
   if (typeof document === "undefined") return new THREE.MeshBasicMaterial();
   const el = document.createElement("canvas");
@@ -180,15 +205,41 @@ const UNDERGLOW = (() => {
 })();
 
 /** A carta celeste flutuando: laje de pedra escura, a carta por cima e um halo por baixo. */
-function BoardSurface() {
-  const bw = W + BOARD_MARGIN * 2;
-  const bh = H + BOARD_MARGIN * 2;
+function BoardSurface({ w, h, walls }: { w: number; h: number; walls: Pos[] }) {
+  const bw = w + BOARD_MARGIN * 2;
+  const bh = h + BOARD_MARGIN * 2;
   return (
     <group>
       <mesh geometry={GEO.plane} material={UNDERGLOW} position={[0, -0.6, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[bw * 1.9, bh * 1.7, 1]} />
       <mesh geometry={GEO.box} material={SLAB} position={[0, -0.16, 0]} scale={[bw + 0.04, 0.3, bh + 0.04]} />
       <mesh geometry={GEO.box} material={glow("#edc56b", 1.05)} position={[0, -0.012, 0]} scale={[bw + 0.07, 0.022, bh + 0.07]} />
-      <mesh geometry={GEO.plane} material={SURFACE} position={[0, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[bw, bh, 1]} />
+      <mesh geometry={GEO.plane} material={surfaceFor(w, h, walls)} position={[0, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[bw, bh, 1]} />
+      {walls.map((p) => (
+        <Rubble key={`${p.x},${p.y}`} at={p} />
+      ))}
+    </group>
+  );
+}
+
+const RUBBLE_ROCK = toon("#4a4560");
+const RUBBLE_DARK = toon("#2b2840");
+const RUBBLE_VEIN = glow("#b48cff", 1.6);
+
+/**
+ * Destroço: um amontoado de pedra do céu partido, com um veio de luz violeta. Cada casa tem o seu
+ * desenho (girado e arrumado pela posição), para o campo não parecer carimbado.
+ */
+function Rubble({ at }: { at: Pos }) {
+  const p = toWorld(at.x, at.y);
+  const seed = (at.x * 73 + at.y * 151) % 360;
+  const turn = THREE.MathUtils.degToRad(seed);
+  return (
+    <group position={[p.x, 0, p.z]} rotation={[0, turn, 0]}>
+      <mesh geometry={GEO.ball} material={RUBBLE_ROCK} position={[0.02, 0.24, 0]} scale={[0.33, 0.27, 0.3]} rotation={[0.3, 0.5, 0.1]} />
+      <mesh geometry={GEO.ball} material={RUBBLE_DARK} position={[-0.21, 0.13, 0.16]} scale={[0.19, 0.15, 0.18]} rotation={[0.8, 0.2, 0.4]} />
+      <mesh geometry={GEO.ball} material={RUBBLE_DARK} position={[0.24, 0.11, -0.13]} scale={[0.17, 0.13, 0.16]} rotation={[0.1, 1.1, 0.6]} />
+      <mesh geometry={GEO.orb} material={RUBBLE_ROCK} position={[0.06, 0.52, -0.04]} scale={[0.1, 0.2, 0.1]} rotation={[0.2, 0.4, 0.25]} />
+      <mesh geometry={GEO.box} material={RUBBLE_VEIN} position={[0.03, 0.3, 0.27]} scale={[0.03, 0.2, 0.012]} rotation={[0, 0, 0.5]} />
     </group>
   );
 }
@@ -387,7 +438,7 @@ function AimIndicator() {
   else if (byDir) {
     const d = DIR_VEC[aim.dir!];
     end = from.clone().add(new THREE.Vector3(d.x * 1.15, 0, d.y * 1.15));
-  } else end = new THREE.Vector3(aim.point.x - (W - 1) / 2, TRAIL_Y, aim.point.y - (H - 1) / 2);
+  } else end = new THREE.Vector3(aim.point.x - (BOARD_W - 1) / 2, TRAIL_Y, aim.point.y - (BOARD_H - 1) / 2);
   const start = from.clone().lerp(end, Math.min(0.45, 0.32 / Math.max(0.01, from.distanceTo(end))));
   return (
     <group>
@@ -1207,14 +1258,22 @@ function TestBridge() {
 
 export function BoardScene() {
   const units = useBattle((s) => s.state?.units);
+  const w = useBattle((s) => s.state?.w ?? 5);
+  const h = useBattle((s) => s.state?.h ?? 6);
+  const walls = useBattle((s) => s.state?.walls);
+  const wallKey = walls?.map((p) => `${p.x},${p.y}`).join(";") ?? "";
+  const board = useMemo(() => ({ w, h, walls: walls ?? [] }), [w, h, wallKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Antes de as peças se desenharem: toda conta de casa → mundo (aqui e nos efeitos) usa este tamanho.
+  if (BOARD_W !== board.w || BOARD_H !== board.h || BOARD_WALLS !== board.walls) setBoardSize(board.w, board.h, board.walls);
   const ids = units?.map((u) => u.id).join(",");
-  // As peças são montadas por id: a mesma peça anima entre os estados.
-  const pieces = useMemo(() => units?.map((u) => <UnitPiece key={u.id} unit={u} />) ?? [], [ids]); // eslint-disable-line react-hooks/exhaustive-deps
+  // As peças são montadas por id: a mesma peça anima entre os estados. Num tabuleiro de outro
+  // tamanho elas montam de novo (as mesmas ids estariam em outro lugar do mundo).
+  const pieces = useMemo(() => units?.map((u) => <UnitPiece key={u.id} unit={u} />) ?? [], [ids, board]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <group>
+    <group key={`${board.w}x${board.h}`}>
       <BattleCamera />
-      <BoardSurface />
+      <BoardSurface w={board.w} h={board.h} walls={board.walls} />
       <Highlights />
       {pieces}
       <Fields />

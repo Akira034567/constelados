@@ -596,7 +596,8 @@ const homemVelho: SkillLogic = {
  */
 function mirrorPlan(s: BattleState, y: number): Unit[] {
   const mirrorX = (u: Unit) => s.w - 1 - u.x;
-  let moving = s.units.filter((o) => alive(o) && o.y === y && cells(o).length === 1 && o.x !== mirrorX(o) && canDisplace(s, o, { swap: true }));
+  // Quem cairia num destroço do outro lado fica onde está.
+  let moving = s.units.filter((o) => alive(o) && o.y === y && cells(o).length === 1 && o.x !== mirrorX(o) && inBounds(s, { x: mirrorX(o), y }) && canDisplace(s, o, { swap: true }));
   for (let changed = true; changed; ) {
     changed = false;
     for (const m of moving) {
@@ -615,7 +616,7 @@ const homemVelhoUlt: SkillLogic = {
   style: "gold",
   targets(s) {
     const out: Pos[] = [];
-    for (let y = 0; y < s.h; y++) if (mirrorPlan(s, y).length > 0) for (let x = 0; x < s.w; x++) out.push({ x, y });
+    for (let y = 0; y < s.h; y++) if (mirrorPlan(s, y).length > 0) for (let x = 0; x < s.w; x++) if (inBounds(s, { x, y })) out.push({ x, y });
     return out;
   },
   resolve(ctx, u, [pick]) {

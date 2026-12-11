@@ -539,7 +539,7 @@ const sagitarioUlt: SkillLogic = {
   style: "gold",
   targets(s) {
     const out: Pos[] = [];
-    for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (inCross(s, { x, y }).length > 0) out.push({ x, y });
+    for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (inBounds(s, { x, y }) && inCross(s, { x, y }).length > 0) out.push({ x, y });
     return out;
   },
   resolve(ctx, u, [pick]) {

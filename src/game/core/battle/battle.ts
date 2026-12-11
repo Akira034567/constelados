@@ -11,18 +11,36 @@ import { hasFlag, tickRound } from "./status";
 import { logicFor, type SkillLogic } from "./skills";
 import type { BattleState, Command, EnemyBoost, SkillSlot, StepResult, Unit } from "./types";
 
+/** Tabuleiro padrão (as lutas que não pedem outro tamanho). */
 export const GRID_W = 5;
 export const GRID_H = 6;
+
 /**
- * Onde o esquadrão entra: a vaga N do Esquadrão é a casa DEPLOY[N]. As vagas 1 e 2 ficam na fileira
- * de trás, no centro; as 3 e 4, uma fileira à frente, nas pontas.
+ * Onde o esquadrão entra num tabuleiro `w`×`h`: a vaga N do Esquadrão é a casa N da lista. As vagas 1
+ * e 2 ficam na fileira de trás, perto do centro; as 3 e 4, uma fileira à frente, mais abertas. No
+ * tabuleiro largo a formação fica no meio, com o mesmo desenho do 5×5.
  */
-export const DEPLOY: Pos[] = [
-  { x: 1, y: 5 },
-  { x: 3, y: 5 },
-  { x: 0, y: 4 },
-  { x: 4, y: 4 },
-];
+export function deployCells(w: number, h: number): Pos[] {
+  const back = h - 1;
+  const front = h - 2;
+  if (w === 6)
+    return [
+      { x: 1, y: back },
+      { x: 4, y: back },
+      { x: 0, y: front },
+      { x: 5, y: front },
+    ];
+  const shift = Math.max(0, Math.floor((w - 5) / 2));
+  return [
+    { x: 1 + shift, y: back },
+    { x: 3 + shift, y: back },
+    { x: 0 + shift, y: front },
+    { x: 4 + shift, y: front },
+  ];
+}
+
+/** As vagas do tabuleiro padrão. */
+export const DEPLOY: Pos[] = deployCells(GRID_W, GRID_H);
 
 export interface HeroSetup {
   heroId: HeroId;
@@ -36,7 +54,7 @@ export interface HeroSetup {
   level?: number;
   /** Escudo inicial da Ascensão, somado ao da Aurora. */
   shield?: number;
-  /** Vaga da formação (0–3): o herói entra na casa DEPLOY[slot], mesmo que alguém falte. */
+  /** Vaga da formação (0–3): o herói entra na vaga `slot` (`deployCells`), mesmo que alguém falte. */
   slot?: number;
 }
 
@@ -54,9 +72,12 @@ export interface BattleSetup {
 const boosts = (b: EnemyBoost) => b.hp !== 1 || b.atk !== 0 || !!b.shield || !!b.armor || !!b.move;
 
 export function createBattle(setup: BattleSetup): StepResult {
+  const w = setup.encounter.size?.w ?? GRID_W;
+  const h = setup.encounter.size?.h ?? GRID_H;
+  const deploy = deployCells(w, h);
   const s: BattleState = {
-    w: GRID_W,
-    h: GRID_H,
+    w,
+    h,
     turn: 1,
     turnGoal: setup.encounter.turnGoal,
     phase: "player",
@@ -67,6 +88,7 @@ export function createBattle(setup: BattleSetup): StepResult {
     huntUsed: false,
     enemyCursor: 0,
     ...(setup.enemyBoost && boosts(setup.enemyBoost) ? { enemyBoost: setup.enemyBoost } : {}),
+    ...(setup.encounter.walls?.length ? { walls: setup.encounter.walls.map((p) => ({ x: p.x, y: p.y })) } : {}),
   };
 
   // Bônus de família: Libra (Fiel) conta como Boreal, Austral e Zodíaco.
@@ -82,7 +104,7 @@ export function createBattle(setup: BattleSetup): StepResult {
       return cells({ x: e.at.x, y: e.at.y, size }).map(key);
     }),
   );
-  for (const p of DEPLOY) blocked.add(key(p));
+  for (const p of deploy) blocked.add(key(p));
 
   // A ordem das unidades segue a das vagas: os cartões do HUD ficam na ordem da formação.
   const placed = setup.heroes.map((h, i) => ({ h, slot: h.slot ?? i })).sort((a, b) => a.slot - b.slot);
@@ -90,9 +112,9 @@ export function createBattle(setup: BattleSetup): StepResult {
   for (const { h, slot } of placed) {
     const def = HEROES[h.heroId];
     // Vaga repetida ou fora da formação: vai para a primeira livre.
-    const free = !taken.has(slot) && DEPLOY[slot] ? slot : DEPLOY.findIndex((_, i) => !taken.has(i));
+    const free = !taken.has(slot) && deploy[slot] ? slot : deploy.findIndex((_, i) => !taken.has(i));
     taken.add(free);
-    const at = DEPLOY[free]!;
+    const at = deploy[free]!;
     s.units.push({
       id: `h:${h.heroId}`,
       side: "hero",

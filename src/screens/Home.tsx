@@ -1,17 +1,19 @@
 import {
   ChevronRight,
   Cloud,
+  Gift,
   Map as MapIcon,
   Settings,
   Store,
   Swords,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNav } from "../app/nav";
 import { starterOpen } from "../game/core/collection";
 import { eventProgress, eventStars } from "../game/core/event";
 import { eventAt } from "../game/data/events";
+import { dayNumber } from "../game/data/gifts";
 import { pullsToHardPity } from "../game/core/gacha";
 import { squadIds } from "../game/core/save";
 import { featuredAt } from "../game/data/banners";
@@ -28,12 +30,17 @@ import { useOngoingLabel } from "../ui/OngoingBattle";
 import { timeLeft, useNow } from "../ui/time";
 import { TopBar } from "../ui/TopBar";
 import { setExpeditionView } from "./Expedition";
+import { giftsWaiting, GiftsSheet } from "./GiftsSheet";
 import { SettingsSheet } from "./SettingsSheet";
+
+/** O dia em que os Presentes já abriram sozinhos (uma vez por dia, por sessão). */
+let giftsShownOn = -1;
 
 export function Home() {
   const go = useNav((s) => s.go);
   const save = useMeta((s) => s.save);
   const [settings, setSettings] = useState(false);
+  const [gifts, setGifts] = useState(false);
   const ongoing = ongoingBattle(save);
   const ongoingLabel = useOngoingLabel();
   const now = useNow();
@@ -43,6 +50,15 @@ export function Home() {
   const starter = starterOpen(save);
   const families = activeFamilies(squadIds(save.squad));
   const pityLeft = pullsToHardPity(save.gacha.pity);
+  const tutorialDone = save.tutorial.intro && save.tutorial.battle && save.tutorial.level;
+
+  // Com presente esperando, os Presentes abrem sozinhos na primeira visita do dia (depois do tutorial).
+  useEffect(() => {
+    const today = dayNumber(new Date());
+    if (!tutorialDone || giftsShownOn === today || !giftsWaiting(useMeta.getState().save)) return;
+    giftsShownOn = today;
+    setGifts(true);
+  }, [tutorialDone]);
 
   // O botão principal diz em que pé está a campanha.
   const next = currentStage(save);
@@ -106,7 +122,7 @@ export function Home() {
 
       {/* O esquadrão aparece em 3D aqui no meio; toque numa miniatura para abrir a ficha. */}
       <div className="relative flex-1">
-        <SideRail />
+        <SideRail onGifts={() => setGifts(true)} />
       </div>
 
       <div className="space-y-2.5 px-4 pb-3">
@@ -193,20 +209,25 @@ export function Home() {
         </div>
       </div>
       <SettingsSheet open={settings} onClose={() => setSettings(false)} />
+      <GiftsSheet open={gifts} onClose={() => setGifts(false)} />
     </>
   );
 }
 
 /**
- * Atalhos na lateral, por cima do céu: o Evento (o ★6 em destaque, as estrelas e o relógio) e a
- * Loja (o saldo de Astrolábios). Ficam na beirada para não cobrir o esquadrão em 3D.
+ * Atalhos na lateral, por cima do céu: os Presentes (Login diário e Boas-vindas), o Evento (o ★6 em
+ * destaque, as estrelas e o relógio) e a Loja (o saldo de Astrolábios). Ficam na beirada para não
+ * cobrir o esquadrão em 3D.
  */
-function SideRail() {
+function SideRail({ onGifts }: { onGifts(): void }) {
   const go = useNav((s) => s.go);
   const now = useNow();
   const event = eventAt(now);
   const stored = useMeta((s) => s.save.event);
   const astrolabes = useMeta((s) => s.save.astrolabes);
+  const daily = useMeta((s) => s.save.daily);
+  const welcome = useMeta((s) => s.save.welcome);
+  const waiting = giftsWaiting({ daily, welcome }, now);
   const stars = eventStars(eventProgress({ event: stored }, event));
   const open = (screen: "event" | "shop") => {
     haptic("tap");
@@ -215,6 +236,27 @@ function SideRail() {
   };
   return (
     <div className="absolute top-1 right-3 flex flex-col items-center gap-3">
+      <motion.button
+        type="button"
+        whileTap={{ scale: 0.92 }}
+        onClick={() => {
+          haptic("tap");
+          sfx("tap");
+          onGifts();
+        }}
+        className="interactive flex flex-col items-center"
+        aria-label={waiting ? "Presentes: há presente para receber hoje" : "Presentes"}
+      >
+        <span className="glass relative grid size-[52px] place-items-center rounded-full ring-1 ring-gold/40">
+          <Gift size={22} className="text-gold" />
+          {waiting && (
+            <span className="absolute -top-0.5 -right-0.5 size-3.5 rounded-full bg-danger ring-2 ring-ink-950" aria-hidden="true">
+              <span className="absolute inset-0 animate-ping rounded-full bg-danger/70" />
+            </span>
+          )}
+        </span>
+        <span className="mt-1 text-[10.5px] font-bold text-star drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">Presentes</span>
+      </motion.button>
       <motion.button
         type="button"
         whileTap={{ scale: 0.92 }}

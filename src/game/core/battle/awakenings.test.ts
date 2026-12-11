@@ -8,7 +8,7 @@ import { DOWN, LEFT, type Pos } from "../types";
 import { applyCommand, createBattle, moveOptions, skillLogic, skillTargets } from "./battle";
 import { intentDamage } from "./enemyAi";
 import { byId, heroes } from "./grid";
-import { at, board, enemyPhase, foe, hero, hp, skill, ult } from "./testkit";
+import { approach, at, board, enemyPhase, foe, hero, hp, skill, ult } from "./testkit";
 import type { BattleEvent } from "./types";
 
 /** Níveis de Despertar que dispararam nesta resolução. */
@@ -253,6 +253,7 @@ describe("equilíbrio", () => {
       }).state;
       for (let round = 0; round < 40 && s.phase === "player"; round++) {
         for (const h of heroes(s)) {
+          if (s.phase === "player" && skillTargets(s, h.id, "ult").length === 0 && skillTargets(s, h.id, "skill").length === 0) s = approach(s, h.id);
           for (let guard = 0; guard < 4 && s.phase === "player"; guard++) {
             const slot = skillTargets(s, h.id, "ult").length > 0 ? "ult" : "skill";
             const logic = skillLogic(byId(s, h.id)!, slot)!;

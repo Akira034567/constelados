@@ -6,7 +6,7 @@ import { DOWN, LEFT, RIGHT, UP } from "../types";
 import { advanceEnemyPhase, applyCommand, canUse, createBattle, DEPLOY, moveOptions, skillTargets } from "./battle";
 import { intentCells } from "./enemyAi";
 import { byId, dirTo, enemies, facingOf, heroes, key } from "./grid";
-import { at, board, enemyPhase, foe, hero, hp, skill, ult } from "./testkit";
+import { approach, at, board, enemyPhase, foe, hero, hp, skill, ult } from "./testkit";
 
 // ------------------------------------------------------------------ início
 
@@ -444,6 +444,7 @@ describe("fim de luta", () => {
       for (let round = 0; round < 40 && s.phase === "player"; round++) {
         for (const h of heroes(s)) {
           if (s.phase !== "player") break;
+          if (skillTargets(s, h.id, "skill").length === 0) s = approach(s, h.id);
           const targets = skillTargets(s, h.id, "skill");
           if (targets.length > 0 && HEROES[h.kind as HeroId].id !== "cassiopeia") {
             s = applyCommand(s, skill(h.id, targets[0]!)).state;

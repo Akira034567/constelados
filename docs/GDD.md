@@ -18,7 +18,8 @@ Observatório (invocar) → Esquadrão (formação de 4) → Carta Celeste (Frag
 ```
 
 - **Fragmentos de Céu:** a moeda do Observatório. Vêm da Carta Celeste (primeira vitória de cada
-  estágio, estrelas novas, repetições). Não existe dinheiro real.
+  estágio, estrelas novas, repetições) e dos [Presentes](#presentes) do dia. Não existe dinheiro
+  real.
 - **Elixires Estelares:** sobem o nível dos heróis, na ficha do herói (aba Evoluir). Vêm das
   vitórias na Carta Celeste e nas Nebulosas; a conta nova começa com 30.
 - **Poeira Estelar:** paga a Ascensão Estelar. Vem das Nebulosas e das duplicatas de heróis já no
@@ -35,7 +36,7 @@ A Expedição tem duas abas, lado a lado no topo da tela: a **Carta Celeste** (a
 
 ### Carta Celeste (campanha)
 
-Cinco capítulos de dez estágios, num mapa vertical: o estágio 1 embaixo e o Eclipse do capítulo
+Oito capítulos de dez estágios, num mapa vertical: o estágio 1 embaixo e o Eclipse do capítulo
 no alto, ligados por uma trilha que se acende conforme o jogador avança. Cada estágio leva o nome
 de uma estrela de verdade e é uma luta com o esquadrão de HP cheio. Vencer abre o seguinte; o 10º
 de cada capítulo é o chefe, e vencê-lo abre o próximo capítulo. A luta em andamento fica salva.
@@ -47,11 +48,28 @@ de cada capítulo é o chefe, e vencê-lo abre o próximo capítulo. A luta em a
 | III | Meia-Noite | Nv 18–27 | HP ×1,2, +1 de ataque |
 | IV | Penumbra | Nv 27–36 | HP ×1,32, +1 de ataque |
 | V | Eclipse Total | Nv 36–45 | HP ×1,45, +2 de ataque |
+| VI | Céu Partido | Nv 46–51 | HP ×1,55, +2 de ataque, 1 de escudo |
+| VII | Mar de Estilhaços | Nv 52–57 | HP ×1,64, +2 de ataque, +1 de armadura, 1 de escudo |
+| VIII | Vazio | Nv 58–63 | HP ×1,73, +3 de ataque, +1 de armadura, 2 de escudo |
 
 Dentro do capítulo, o reforço de HP cresce mais 0,6% por estágio. Os encontros também pesam mais:
 nos capítulos altos entram Cerco, Vórtice, Abismo, as lutas de cinco Eclipsados novos (Gigantes
 Vermelhas, Tempestade Solar, Bombardeio, Farol do Abismo) e os Eclipses coroados. Os dez Eclipsados
 novos entram aos poucos, do capítulo I ao IV ([INIMIGOS.md](INIMIGOS.md)).
+
+**Depois do Eclipse (capítulos VI a VIII):** o tabuleiro cresce e ganha **destroços**:
+
+| Capítulo | Tabuleiro | Destroços | Inimigos por luta | Chefe |
+|---|---|---|---|---|
+| VI | 6×7 | 2 a 4 | 5 a 6 | Eclipse do Céu Partido (com dois Asteroides e duas Lentes) |
+| VII | 6×8 | 2 a 4 | 6 | Eclipse dos Estilhaços (com duas Anãs Brancas coladas nele) |
+| VIII | 7×8 | 3 a 5 | 5 a 7 | Os Eclipses do Vazio (dois Eclipses na mesma luta) |
+
+Um destroço é uma casa fora do jogo, que vale como a borda: ninguém pisa, salta, surge nem é
+empurrado para ela; laser e investida param antes dela; unidade empurrada contra um destroço leva
+1 de dano de colisão. Todo encontro é validado por teste: as casas de entrada livres, nenhum
+inimigo em destroço e todas as casas livres ligadas entre si. A folha do estágio mostra o tamanho
+do tabuleiro, quantos destroços há e a armadura e o escudo de cada inimigo.
 
 **Estrelas (até 3 por estágio):** vencer; nenhum herói cair; vencer dentro da meta de turnos.
 
@@ -68,7 +86,7 @@ contra o da luta ("Equilibrado", "Desafiador", "Muito difícil"), as três estre
 
 A Carta Celeste tem duas trilhas, **Normal** e **Elite**, num seletor acima dos capítulos. A Elite
 aparece com cadeado até o primeiro Eclipse cair, e cada capítulo Elite abre quando o Eclipse do
-capítulo cai na campanha normal. São **cinco estágios por capítulo** (25 ao todo), cada um com o
+capítulo cai na campanha normal. São **cinco estágios por capítulo** (40 ao todo), cada um com o
 nome de uma estrela que não está na campanha; o 5º é o chefe, uma Sombra do capítulo. Os inimigos
 começam dois níveis acima do Eclipse do capítulo e sobem um por estágio, com o HP do capítulo ×1,1.
 
@@ -82,6 +100,11 @@ mapa e na folha do estágio:
 | III | Couraça | +1 de armadura |
 | IV | Sombra Longa | 1 casa a mais e 2 de escudo |
 | V | Noite Sem Fim | +1 de armadura e 3 de escudo |
+| VI | Rachadura | +1 de armadura e 1 casa a mais |
+| VII | Maré Escura | 5 de escudo |
+| VIII | Fim do Céu | +1 de armadura, 1 casa a mais e 4 de escudo |
+
+A Elite dos capítulos VI a VIII usa os tabuleiros grandes e os destroços da campanha.
 
 **Estrelas:** as mesmas da campanha. **Prêmios:** primeira vitória em **Astrolábios**
 (15 + 10 por capítulo; o chefe, o triplo) e Poeira (8 + 6 por capítulo; o chefe, o dobro); cada
@@ -89,9 +112,12 @@ estrela nova, +5 Astrolábios; repetir, 20% dos Astrolábios (no mínimo 3) e um
 
 ## Combate
 
-- **Grade:** 5×6, em retrato. Seus heróis entram nas duas linhas de baixo e os inimigos nas de cima.
+- **Grade:** 5×6, em retrato (6×7, 6×8 e 7×8 nos capítulos VI a VIII, com destroços). Seus heróis
+  entram nas duas linhas de baixo e os inimigos nas de cima.
 - **Formação:** as 4 vagas do Esquadrão são casas fixas do tabuleiro. As vagas 1 e 2 ficam na
-  fileira de baixo, no centro; as 3 e 4, uma fileira acima, nas pontas. Cada herói entra sempre na
+  fileira de baixo, no centro; as 3 e 4, uma fileira acima, nas pontas. No tabuleiro de largura 6
+  as vagas ficam espelhadas (colunas 1 e 4 embaixo, 0 e 5 acima); no de largura 7, o desenho do 5×6
+  vai uma coluna para o centro. Cada herói entra sempre na
   casa da sua vaga, mesmo que um colega tenha caído, e vaga vazia é permitida. A tela de Esquadrão
   mostra essas duas fileiras casa por casa. Troca-se de posição tocando duas vagas ou arrastando;
   as posições podem mudar entre as lutas.
@@ -109,8 +135,8 @@ estrela nova, +5 Astrolábios; repetir, 20% dos Astrolábios (no mínimo 3) e um
   - pode mover em partes, mas agir encerra o movimento;
   - o movimento pode ser desfeito até o herói agir.
 - **Sem sorte no combate:** a resolução não tem aleatoriedade, então a prévia de cada ação é exata.
-- **Colisão:** unidade empurrada contra outra unidade ou contra a borda leva 1 de dano. A unidade
-  atingida também leva 1.
+- **Colisão:** unidade empurrada contra outra unidade, contra a borda ou contra um destroço leva 1
+  de dano. A unidade atingida também leva 1.
 - **Vitória:** derrotar todos os inimigos. Derrota: perder todos os heróis.
 - **Meta de turnos:** vencer dentro da meta vale uma estrela (ou +50% nas Nebulosas) e mantém a
   partida em 3–5 min.
@@ -355,6 +381,40 @@ Fragmentos; 10 → 30 Astrolábios; 15 → 15 de Faísca no banner em destaque.
 
 O Evento entra pela Home, num atalho na lateral direita (o ★6 com as estrelas e o relógio).
 
+## Presentes
+
+Um painel só, **Presentes do dia**, aberto pelo atalho "Presentes" da lateral da Home (com um ponto
+vermelho quando há o que receber). Ele abre sozinho uma vez por dia, quando há presente e o
+tutorial já acabou. O dia vira à 0h de Brasília (UTC−3).
+
+**Login diário**, todo dia e para sempre: um presente por dia, num ciclo de 7.
+
+| Dia do ciclo | 1º | 2º | 3º | 4º | 5º | 6º | 7º |
+|---|---|---|---|---|---|---|---|
+| Fragmentos | 15 | 15 | 20 | 20 | 25 | 25 | 30 |
+
+Faltar um dia não zera o ciclo: o presente seguinte continua de onde parou.
+
+**Boas-vindas**, dez presentes, um por dia de login, sem prazo (faltar um dia não perde nada):
+
+| Dia | Presente |
+|---|---|
+| 1 | 1.000 Fragmentos |
+| 2 | 50 Elixires e 40 de Poeira |
+| 3 | 1.000 Fragmentos |
+| 4 | 100 Astrolábios |
+| 5 | 1.500 Fragmentos |
+| 6 | 80 Elixires e 60 de Poeira |
+| 7 | 1.000 Fragmentos e 50 Astrolábios |
+| 8 | 100 Elixires e 100 de Poeira |
+| 9 | 2.000 Fragmentos |
+| 10 | **um ★6 à escolha**, entre todos os ★6 do jogo |
+
+O 10º abre uma grade com os ★6, cada um marcado "Novo na coleção" ou "Despertar"; escolher um que
+o jogador já tem vale como tirá-lo de novo no Observatório (Despertar, ou Poeira se já estiver no
+máximo). Terminados os dez, a seção some do painel. As contas que já existiam também recebem as
+Boas-vindas, uma vez.
+
 ## Loja de Astrolábios
 
 Troca os Astrolábios por recursos e heróis. O estoque e os limites viram toda **segunda à 0h** de
@@ -547,7 +607,7 @@ O conceito é **peças de um tabuleiro astral**.
 | Marco | Conteúdo |
 |---|---|
 | 0 — fatia vertical (este repo) | gacha completo, 8 heróis, 3 inimigos + chefe, expedição (hoje a Carta Celeste), PWA |
-| 1 — profundidade | ~~níveis de herói~~ (feito: nível, Ascensão Estelar, Nebulosas, Carta Celeste com 50 estágios, Elixires, tutorial), ~~Elite, Eventos, Loja de Astrolábios~~ (feito: 25 estágios Elite com Distorções, Provas do ★6 em destaque, Loja semanal), ~~banners~~ (feito: um por ★6, rotação de 14 dias e Estreia), novos heróis do [elenco de 100](ELENCO.md) |
+| 1 — profundidade | ~~níveis de herói~~ (feito: nível, Ascensão Estelar, Nebulosas, Carta Celeste com 80 estágios, tabuleiros grandes com destroços, Elixires, tutorial), ~~Elite, Eventos, Loja de Astrolábios~~ (feito: 40 estágios Elite com Distorções, Provas do ★6 em destaque, Loja semanal, Presentes do dia e Boas-vindas), ~~banners~~ (feito: um por ★6, rotação de 14 dias e Estreia), novos heróis do [elenco de 100](ELENCO.md) |
 | 2 — conta na nuvem | Supabase: save na nuvem e puxadas validadas no servidor (Edge Function) |
 | 3 — arte | modelos GLB animados, trilha sonora, dublagem curta |
 | 4 — lojas | empacotar com Capacitor para Android/iOS |

@@ -2,13 +2,16 @@ import type { EnemyBoost } from "../core/battle/types";
 import { ENCOUNTERS } from "./encounters";
 
 /**
- * Carta Celeste: a campanha da Expedição. Cinco capítulos de dez estágios, cada estágio uma luta com
+ * Carta Celeste: a campanha da Expedição. Oito capítulos de dez estágios, cada estágio uma luta com
  * o esquadrão de HP cheio. Vencer abre o seguinte; o décimo de cada capítulo é o Eclipse. Os
  * inimigos sobem de nível a cada estágio e, nos capítulos altos, ganham reforço além do nível: lá
  * no fim, só um esquadrão bem evoluído e desperto passa.
+ *
+ * Do VI em diante a campanha passa do Eclipse Total: o tabuleiro cresce (6×7, 6×8, 7×8), ganha
+ * destroços que travam o caminho e param raios, e os inimigos entram com armadura e escudo.
  */
 export interface ChapterDef {
-  /** 1 a 5. */
+  /** 1 a 8. */
   n: number;
   numeral: string;
   name: string;
@@ -26,19 +29,47 @@ export const CHAPTERS: ChapterDef[] = [
   { n: 3, numeral: "III", name: "Meia-Noite", blurb: "O céu mais fundo, onde as Lentes caçam em bando.", tint: "#ff9de2", boost: { hp: 1.2, atk: 1 } },
   { n: 4, numeral: "IV", name: "Penumbra", blurb: "A borda da sombra: Buracos Negros por toda parte.", tint: "#ff8a6b", boost: { hp: 1.32, atk: 1 } },
   { n: 5, numeral: "V", name: "Eclipse Total", blurb: "O coração da escuridão. Só os despertos voltam.", tint: "#edc56b", boost: { hp: 1.45, atk: 2 } },
+  {
+    n: 6,
+    numeral: "VI",
+    name: "Céu Partido",
+    blurb: "Além do Eclipse, o céu racha: destroços travam o caminho.",
+    tint: "#8fe0a8",
+    boost: { hp: 1.55, atk: 2, shield: 1 },
+  },
+  {
+    n: 7,
+    numeral: "VII",
+    name: "Mar de Estilhaços",
+    blurb: "Pedra quebrada até onde a vista alcança, e cada Eclipsado de couraça.",
+    tint: "#6fb8ff",
+    boost: { hp: 1.64, atk: 2, armor: 1, shield: 1 },
+  },
+  {
+    n: 8,
+    numeral: "VIII",
+    name: "Vazio",
+    blurb: "Onde a última estrela apagou. Dois Eclipses guardam o fim do céu.",
+    tint: "#ff6b8b",
+    boost: { hp: 1.73, atk: 3, armor: 1, shield: 2 },
+  },
 ];
 
 export const STAGES_PER_CHAPTER = 10;
 
 /** As lutas de cada capítulo, na ordem dos estágios (o último é o chefe). */
 // Os Eclipsados novos entram aos poucos: Cometa, Meteoro e Labareda no I; Pulsar, Asteroide, Anã
-// Branca e Magnetar no II; Espectro e Gigante Vermelha no III; Quasar no IV.
+// Branca e Magnetar no II; Espectro e Gigante Vermelha no III; Quasar no IV. Do VI em diante o
+// tabuleiro cresce e ganha destroços.
 const ROUTES: string[][] = [
   ["vanguarda", "emboscada", "sentinelas", "cauda", "lentes-gemeas", "chuva", "horizonte", "brasa", "pinca", "eclipse"],
   ["sentinelas", "cauda", "farol", "cinturao", "gravidade", "escolta", "chuva", "campo", "cerco", "eclipse"],
   ["farol", "sombras", "cerco", "escolta", "vortice", "berco", "campo", "abismo", "tempestade", "eclipse-coroa"],
   ["cinturao", "vortice", "farol-abismo", "abismo", "berco", "bombardeio", "sombras", "tempestade", "abismo", "eclipse-penumbra"],
   ["abismo", "farol-abismo", "tempestade", "berco", "bombardeio", "vortice", "farol-abismo", "cerco", "abismo", "eclipse-total"],
+  ["destrocos", "fenda", "muralha", "estilhacos", "fenda", "cratera", "muralha", "corredor", "cratera", "eclipse-partido"],
+  ["arquipelago", "recife", "naufragio", "redemoinho", "arquipelago", "farol-partido", "correnteza", "naufragio", "farol-partido", "eclipse-mare"],
+  ["labirinto", "catedral", "vigilia", "colapso", "labirinto", "coroa-negra", "catedral", "abismo-final", "coroa-negra", "eclipse-duplo"],
 ];
 
 /** Nível dos inimigos no 1º e no 9º estágio de cada capítulo (o chefe fica um acima do 9º). */
@@ -48,6 +79,9 @@ const LEVELS: [number, number][] = [
   [18, 26],
   [27, 35],
   [36, 44],
+  [46, 50],
+  [52, 56],
+  [58, 62],
 ];
 
 /** Cada estágio leva o nome de uma estrela de verdade, das mais brilhantes do céu. */
@@ -57,12 +91,24 @@ const STAR_NAMES = [
   "Régulo", "Adhara", "Castor", "Gacrux", "Shaula", "Bellatrix", "Elnath", "Miaplacidus", "Alnilam",
   "Alnair", "Alnitak", "Alioth", "Dubhe", "Mirfak", "Wezen", "Sargas", "Kaus Australis", "Avior",
   "Alkaid", "Menkalinan", "Atria", "Alhena", "Mirzam", "Alphard", "Polaris", "Hamal", "Nunki",
+  "Antares", "Mintaka", "Saiph", "Schedar", "Caph", "Merak", "Phecda", "Kochab", "Eltanin",
+  "Rastaban", "Sheliak", "Tarazed", "Sadalmelik", "Sheratan", "Alcíone", "Maia", "Electra", "Taígeta",
+  "Mérope", "Algorab", "Zubenelgenubi", "Acrab", "Ascella", "Suhail", "Naos", "Aludra", "Menkent",
 ];
 
-const BOSS_NAMES = ["Eclipse do Crepúsculo", "Eclipse da Lua Nova", "Eclipse da Meia-Noite", "Eclipse da Penumbra", "O Eclipse Total"];
+const BOSS_NAMES = [
+  "Eclipse do Crepúsculo",
+  "Eclipse da Lua Nova",
+  "Eclipse da Meia-Noite",
+  "Eclipse da Penumbra",
+  "O Eclipse Total",
+  "Eclipse do Céu Partido",
+  "Eclipse dos Estilhaços",
+  "Os Eclipses do Vazio",
+];
 
 export interface StageDef {
-  /** 0 a 49, na ordem do mapa. */
+  /** 0 a 79, na ordem do mapa. */
   index: number;
   chapter: number;
   /** 1 a 10 dentro do capítulo. */
@@ -102,8 +148,9 @@ function buildStages(): StageDef[] {
         level,
         boss,
         turnGoal: ENCOUNTERS[encounterId]!.turnGoal,
-        // Dentro do capítulo o reforço cresce um pouco, para o 9º não pesar como o 1º.
-        boost: { hp: Math.round(chapter.boost.hp * (1 + 0.006 * k) * 1000) / 1000, atk: chapter.boost.atk },
+        // Dentro do capítulo o reforço cresce um pouco, para o 9º não pesar como o 1º. Armadura e
+        // escudo do capítulo valem iguais em todos os estágios.
+        boost: { ...chapter.boost, hp: Math.round(chapter.boost.hp * (1 + 0.006 * k) * 1000) / 1000 },
         fragments: round5((boss ? 300 : 40) * scale),
         elixirs: (3 + 2 * c) * (boss ? 3 : 1),
       });

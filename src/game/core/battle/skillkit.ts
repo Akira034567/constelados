@@ -50,7 +50,7 @@ export const perpendicular = (d: Dir): [Dir, Dir] => [((d + 1) % 4) as Dir, ((d 
 /** Casas a até `range` (Manhattan) da unidade, dentro do tabuleiro. */
 export function cellsWithin(s: BattleState, u: Unit, range: number): Pos[] {
   const out: Pos[] = [];
-  for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (manhattan({ x, y }, here(u)) <= range) out.push({ x, y });
+  for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (manhattan({ x, y }, here(u)) <= range && inBounds(s, { x, y })) out.push({ x, y });
   return out;
 }
 

@@ -140,6 +140,11 @@ export interface BattleState {
   fields?: Field[];
   /** Reforço dos inimigos nos capítulos mais altos (multiplica o HP, soma no ataque). Ausente: nenhum. */
   enemyBoost?: EnemyBoost;
+  /**
+   * Destroços: casas tomadas por pedra, fora do jogo como se fossem a borda (ninguém entra, raio
+   * para, empurrão bate). Ausente: nenhum.
+   */
+  walls?: Pos[];
 }
 
 export interface EnemyBoost {

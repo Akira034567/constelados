@@ -4,7 +4,10 @@ import type { BattleState, Unit } from "./types";
 export const add = (p: Pos, d: Dir, steps = 1): Pos => ({ x: p.x + DIR_VEC[d].x * steps, y: p.y + DIR_VEC[d].y * steps });
 export const same = (a: Pos, b: Pos) => a.x === b.x && a.y === b.y;
 export const manhattan = (a: Pos, b: Pos) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-export const inBounds = (s: BattleState, p: Pos) => p.x >= 0 && p.y >= 0 && p.x < s.w && p.y < s.h;
+/** A casa é um destroço (pedra no tabuleiro). */
+export const isWall = (s: Pick<BattleState, "walls">, p: Pos) => !!s.walls?.some((w) => w.x === p.x && w.y === p.y);
+/** Casa jogável: dentro da borda e fora dos destroços (para as regras, um destroço é borda). */
+export const inBounds = (s: BattleState, p: Pos) => p.x >= 0 && p.y >= 0 && p.x < s.w && p.y < s.h && !isWall(s, p);
 export const key = (p: Pos) => `${p.x},${p.y}`;
 export const opposite = (d: Dir): Dir => ((d + 2) % 4) as Dir;
 export const rotateCw = (d: Dir): Dir => ((d + 1) % 4) as Dir;

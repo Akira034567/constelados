@@ -3,7 +3,7 @@ import { CHAPTERS, replayReward, starBonus, STAGES, STAGES_PER_CHAPTER } from ".
 import { ENCOUNTERS } from "../data/encounters";
 import { ENEMIES, enemyStats, type EnemyKind } from "../data/enemies";
 import { battleXp } from "../data/progression";
-import { GRID_H, GRID_W, type BattleState } from "./battle";
+import { deployCells, GRID_H, GRID_W, type BattleState } from "./battle";
 import { chapterStars, currentStage, finishStage, stageUnlocked, starsOf, startStage } from "./campaign";
 import { createDefaultSave } from "./save";
 
@@ -17,9 +17,9 @@ function end(battle: BattleState, opts: { won: boolean; turn?: number; fallen?: 
 }
 
 describe("Carta Celeste: dados", () => {
-  it("cinco capítulos de dez estágios, o décimo de cada um é o Eclipse", () => {
-    expect(CHAPTERS).toHaveLength(5);
-    expect(STAGES).toHaveLength(5 * STAGES_PER_CHAPTER);
+  it("oito capítulos de dez estágios, o décimo de cada um é o Eclipse", () => {
+    expect(CHAPTERS).toHaveLength(8);
+    expect(STAGES).toHaveLength(8 * STAGES_PER_CHAPTER);
     for (const stage of STAGES) {
       expect(stage.boss).toBe(stage.number === STAGES_PER_CHAPTER);
       expect(ENCOUNTERS[stage.encounterId]).toBeDefined();
@@ -41,10 +41,38 @@ describe("Carta Celeste: dados", () => {
       return list.reduce((n, s) => n + ENCOUNTERS[s.encounterId]!.enemies.length, 0) / list.length;
     };
     expect(avgEnemies(5)).toBeGreaterThan(avgEnemies(1));
+    expect(avgEnemies(8)).toBeGreaterThan(avgEnemies(5));
   });
 
-  it("os encontros cabem no tabuleiro, na metade de cima, sem peças sobrepostas", () => {
+  it("do capítulo VI em diante o tabuleiro cresce, tem destroços e os inimigos entram com escudo", () => {
+    const area = (s: (typeof STAGES)[number]) => {
+      const size = ENCOUNTERS[s.encounterId]!.size;
+      return (size?.w ?? GRID_W) * (size?.h ?? GRID_H);
+    };
+    for (const stage of STAGES) {
+      const encounter = ENCOUNTERS[stage.encounterId]!;
+      if (stage.chapter <= 5) {
+        expect(encounter.size).toBeUndefined();
+        expect(encounter.walls ?? []).toHaveLength(0);
+        continue;
+      }
+      expect(area(stage)).toBeGreaterThan(GRID_W * GRID_H);
+      expect(encounter.walls?.length ?? 0).toBeGreaterThan(0);
+      expect(stage.boost.shield ?? 0).toBeGreaterThan(0);
+    }
+    // Cada capítulo novo tem tabuleiro maior (ou igual) que o anterior.
+    for (const c of [6, 7, 8]) {
+      const sizes = (n: number) => STAGES.filter((s) => s.chapter === n).map(area);
+      expect(Math.min(...sizes(c))).toBeGreaterThanOrEqual(Math.max(...sizes(c - 1)));
+    }
+  });
+
+  it("os encontros cabem no tabuleiro, na metade de cima, sem peças sobrepostas nem em destroços", () => {
     for (const encounter of Object.values(ENCOUNTERS)) {
+      const w = encounter.size?.w ?? GRID_W;
+      const h = encounter.size?.h ?? GRID_H;
+      const walls = new Set((encounter.walls ?? []).map((p) => `${p.x},${p.y}`));
+      for (const p of encounter.walls ?? []) expect(p.x >= 0 && p.x < w && p.y >= 0 && p.y < h, `${encounter.id}: destroço fora`).toBe(true);
       const taken = new Set<string>();
       for (const e of encounter.enemies) {
         const size = ENEMIES[e.kind].size;
@@ -52,11 +80,30 @@ describe("Carta Celeste: dados", () => {
           for (let dx = 0; dx < size; dx++) {
             const x = e.at.x + dx;
             const y = e.at.y + dy;
-            expect(x >= 0 && x < GRID_W && y >= 0 && y < GRID_H / 2).toBe(true);
-            expect(taken.has(`${x},${y}`)).toBe(false);
+            expect(x >= 0 && x < w && y >= 0 && y < h / 2, `${encounter.id}: ${e.kind} em ${x},${y}`).toBe(true);
+            expect(taken.has(`${x},${y}`) || walls.has(`${x},${y}`), `${encounter.id}: casa ${x},${y} repetida`).toBe(false);
             taken.add(`${x},${y}`);
           }
       }
+      // As vagas do esquadrão ficam livres.
+      for (const p of deployCells(w, h)) {
+        expect(walls.has(`${p.x},${p.y}`) || taken.has(`${p.x},${p.y}`), `${encounter.id}: vaga ${p.x},${p.y} tomada`).toBe(false);
+      }
+      // Os destroços não fecham nenhum pedaço do tabuleiro: dá para andar de qualquer casa a qualquer casa.
+      const open: string[] = [];
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!walls.has(`${x},${y}`)) open.push(`${x},${y}`);
+      const seen = new Set([open[0]!]);
+      const queue = [open[0]!];
+      while (queue.length) {
+        const [x, y] = queue.shift()!.split(",").map(Number) as [number, number];
+        for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as const) {
+          const k = `${nx},${ny}`;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h || walls.has(k) || seen.has(k)) continue;
+          seen.add(k);
+          queue.push(k);
+        }
+      }
+      expect(seen.size, `${encounter.id}: destroços isolam casas`).toBe(open.length);
     }
   });
 });

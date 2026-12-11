@@ -3,6 +3,7 @@ import type { BattleState } from "../game/core/battle";
 import { finishStage, startStage as beginStage } from "../game/core/campaign";
 import { eliteUnlocked, finishElite, startElite as beginElite } from "../game/core/elite";
 import { finishProva, startProva as beginProva } from "../game/core/event";
+import { claimDaily, claimWelcome } from "../game/core/gifts";
 import { buyItem } from "../game/core/shop";
 import {
   chooseStarter as applyStarter,
@@ -39,6 +40,7 @@ import { ELITE_STAGES, type EliteStageDef } from "../game/data/elite";
 import { eventByKey, PROVA_NUMERALS, type Milestone, type ProvaDef } from "../game/data/events";
 import type { HeroId } from "../game/data/heroes";
 import { nebulaById } from "../game/data/nebulae";
+import type { GiftReward } from "../game/data/gifts";
 import type { ShopItem } from "../game/data/shop";
 
 function browserStorage(): SaveStorage | null {
@@ -151,6 +153,24 @@ export function buyShopItem(itemId: string): { item: ShopItem; grant: Grant | nu
   let result: { item: ShopItem; grant: Grant | null } | null = null;
   update((save) => {
     result = buyItem(save, itemId);
+  });
+  return result!;
+}
+
+/** Recebe o presente de hoje do Login diário. */
+export function claimDailyGift(): GiftReward {
+  let reward: GiftReward | null = null;
+  update((save) => {
+    reward = claimDaily(save);
+  });
+  return reward!;
+}
+
+/** Recebe o presente de hoje das Boas-vindas; o último pede o ★6 escolhido. */
+export function claimWelcomeGift(pick?: HeroId): { reward: GiftReward; day: number; grant: Grant | null } {
+  let result: { reward: GiftReward; day: number; grant: Grant | null } | null = null;
+  update((save) => {
+    result = claimWelcome(save, new Date(), pick);
   });
   return result!;
 }

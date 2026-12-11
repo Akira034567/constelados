@@ -267,7 +267,8 @@ function throneCenters(s: BattleState, u: Unit): Pos[] {
   for (let y = 1; y < s.h - 1; y++) {
     for (let x = 1; x < s.w - 1; x++) {
       const c = { x, y };
-      if (manhattan(c, here(u)) > 3) continue;
+      // Destroço na área: girar poria alguém dentro da pedra.
+      if (manhattan(c, here(u)) > 3 || areaAround(c).some((p) => !inBounds(s, p))) continue;
       const inside = unitsOn(s, areaAround(c));
       // O Trono gira a área como um bloco: o corpo do Dragão não gira junto.
       if (inside.length === 0 || inside.some((o) => !canDisplace(s, o, { swap: true }) || o.body?.length)) continue;

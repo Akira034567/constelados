@@ -12,6 +12,12 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
 async function skipIntro(page: Page) {
   await page.getByRole("button", { name: "Pular tutorial" }).click();
   await expect(page.getByRole("dialog", { name: "Abertura" })).toBeHidden();
+  // Sem tutorial pela frente, a conta nova já tem as Boas-vindas esperando: os Presentes abrem
+  // sozinhos. Fecha tocando fora da folha, no alto da tela.
+  const gifts = page.getByRole("dialog", { name: "Presentes" });
+  await expect(gifts).toBeVisible();
+  await page.mouse.click(page.viewportSize()!.width / 2, 12);
+  await expect(gifts).toBeHidden();
 }
 
 async function summonTen(page: Page) {

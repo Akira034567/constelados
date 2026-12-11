@@ -4,8 +4,8 @@ import { ENEMIES, type EnemyKind } from "../../data/enemies";
 import { HEROES, type HeroId } from "../../data/heroes";
 import { seedState } from "../rng";
 import type { Pos } from "../types";
-import { advanceEnemyPhase, applyCommand } from "./battle";
-import { byId } from "./grid";
+import { advanceEnemyPhase, applyCommand, moveOptions } from "./battle";
+import { byId, cells, enemies, manhattan, same } from "./grid";
 import type { BattleState, Command, Intent, Unit } from "./types";
 
 export function hero(kind: HeroId, x: number, y: number, extra: Partial<Unit> = {}): Unit {
@@ -97,4 +97,21 @@ export function enemyPhase(s: BattleState): BattleState {
     if (++guard > 50) throw new Error("fase inimiga não termina");
   }
   return current;
+}
+
+/**
+ * Bot: sem alvo para a habilidade, o herói anda até a casa alcançável mais perto do inimigo mais
+ * próximo (nos tabuleiros grandes, com destroços, ficar parado empata para sempre).
+ */
+export function approach(s: BattleState, unitId: string): BattleState {
+  const u = byId(s, unitId);
+  const foes = enemies(s).flatMap(cells);
+  if (!u || foes.length === 0) return s;
+  const gap = (p: Pos) => Math.min(...foes.map((c) => manhattan(c, p)));
+  let best: Pos = { x: u.x, y: u.y };
+  for (const path of moveOptions(s, unitId).values()) {
+    const tip = path[path.length - 1]!;
+    if (gap(tip) < gap(best)) best = tip;
+  }
+  return same(best, u) ? s : applyCommand(s, { type: "move", unitId, to: best }).state;
 }

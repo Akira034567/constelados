@@ -115,7 +115,7 @@ function cellsFor(s: BattleState, u: Unit, kind: IntentKind, dir: Intent["dir"])
   switch (kind) {
     case "strike": {
       const p = add(u, dir);
-      return p.x >= 0 && p.y >= 0 && p.x < s.w && p.y < s.h ? [p] : [];
+      return inBounds(s, p) ? [p] : [];
     }
     case "beam":
       return beamRay(s, u, dir, u);
@@ -437,7 +437,7 @@ function jumps(s: BattleState, u: Unit, range: number): Map<string, Pos[]> {
     for (let x = 0; x < s.w; x++) {
       const p = { x, y };
       const d = manhattan(p, start);
-      if (d === 0 || d > range || unitAt(s, p)) continue;
+      if (d === 0 || d > range || !inBounds(s, p) || unitAt(s, p)) continue;
       out.set(key(p), [start, p]);
     }
   return out;

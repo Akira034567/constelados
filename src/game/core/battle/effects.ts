@@ -270,7 +270,9 @@ function stepCells(s: BattleState, unit: Unit, dir: Dir, wrap: boolean): Pos[] |
   if (moved.every((c) => inBounds(s, c))) return moved;
   if (!wrap || cells(unit).length > 1) return null;
   const c = moved[0]!;
-  return [{ x: (c.x + s.w) % s.w, y: (c.y + s.h) % s.h }];
+  // Dá a volta só pela borda: contra um destroço, bate como em qualquer parede.
+  const out = { x: (c.x + s.w) % s.w, y: (c.y + s.h) % s.h };
+  return out.x === c.x && out.y === c.y ? null : inBounds(s, out) ? [out] : null;
 }
 
 /**
@@ -525,7 +527,7 @@ export function makeBlock(s: BattleState, at: Pos, owner: Unit): Unit {
 /** Casas livres da metade de cima, mais perto do centro primeiro. */
 export function freeSpawnCells(s: BattleState): Pos[] {
   const out: Pos[] = [];
-  for (let y = 0; y < Math.ceil(s.h / 2); y++) for (let x = 0; x < s.w; x++) if (!unitAt(s, { x, y })) out.push({ x, y });
+  for (let y = 0; y < Math.ceil(s.h / 2); y++) for (let x = 0; x < s.w; x++) if (inBounds(s, { x, y }) && !unitAt(s, { x, y })) out.push({ x, y });
   const center = (s.w - 1) / 2;
   return out.sort((a, b) => a.y - b.y || Math.abs(a.x - center) - Math.abs(b.x - center));
 }
