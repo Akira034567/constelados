@@ -17,6 +17,12 @@ import { SummonScene } from "./SummonScene";
 /** Celular e tablet, marcados no index.html antes de tudo. */
 const isTouch = () => document.documentElement.classList.contains("is-touch");
 
+/**
+ * Celular de tela densa (2x ou mais): o serrilhado quase não aparece, e o antialias (MSAA) guarda
+ * cada pixel da tela quatro vezes, em cor e profundidade: ~45 MB de placa de vídeo num celular comum em 2x.
+ */
+const denseTouch = () => isTouch() && window.devicePixelRatio >= 2;
+
 /** As telas que mostram heróis de perto: a ficha e o Observatório. */
 const CLOSE_SCREENS = new Set(["hero", "observatory"]);
 
@@ -24,7 +30,7 @@ function SceneSwitch() {
   const screen = useNav((s) => s.screen);
   const heroId = useNav((s) => s.heroId);
   useEffect(() => {
-    // No celular, os heróis de perto guardados ao sair da ficha ou do Observatório (até dois, ~64 MB
+    // No celular, os heróis de perto guardados ao sair da ficha ou do Observatório (até dois, ~37 MB
     // de placa de vídeo cada) iam junto para a luta e o início, e não sobrava espaço para o resto.
     if (isTouch() && !CLOSE_SCREENS.has(screen)) releaseIdleHeroes("close");
   }, [screen]);
@@ -136,6 +142,7 @@ export default function Stage() {
   const reduced = useReducedMotion();
   const [dprCap, setDprCap] = useState(quality.dpr[1]);
   const touch = isTouch();
+  const msaa = quality.antialias && !denseTouch();
   return (
     <Canvas
       key={generation}
@@ -149,7 +156,7 @@ export default function Stage() {
       frameloop="never"
       flat
       dpr={[quality.dpr[0], Math.min(dprCap, quality.dpr[1])]}
-      gl={{ antialias: quality.antialias, powerPreference: "high-performance" }}
+      gl={{ antialias: msaa, powerPreference: "high-performance" }}
       camera={{ fov: 40, position: [0, 2, 9], near: 0.1, far: 200 }}
     >
       <FrameCap fps={touch ? 60 : null} />
@@ -171,7 +178,7 @@ export default function Stage() {
         </Suspense>
       </ErrorBoundary>
       {quality.bloom && (
-        <EffectComposer>
+        <EffectComposer multisampling={msaa ? 4 : 0}>
           <Bloom mipmapBlur luminanceThreshold={1} luminanceSmoothing={0.2} intensity={0.85} />
         </EffectComposer>
       )}

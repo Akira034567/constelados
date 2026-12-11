@@ -182,9 +182,22 @@ const DIR_VERTEX = /* glsl */ `
 /** Lado do cubemap por qualidade: mais estrelas nítidas no alto, menos memória no baixo. */
 const BAKE_SIZE = { low: 512, medium: 1024, high: 1536 } as const;
 
-/** Pinta a nebulosa uma vez num cubemap: depois disso o céu custa uma leitura de textura por pixel. */
+/**
+ * Pinta a nebulosa uma vez num cubemap: depois disso o céu custa uma leitura de textura por pixel.
+ *
+ * Sem buffer de profundidade: a pintura é uma esfera só, sem teste de profundidade, e o buffer ficava
+ * preso enquanto o céu existe (seis faces: 24 MB no médio). Mipmaps só no alto: com fov de 40°, o
+ * cubo de 512 ou 1024 é sempre ampliado na tela (no celular, até nos cantos das faces), e o mipmap só
+ * gastava um terço a mais; o de 1536 chega a ser reduzido numa janela pequena, e lá ele evita cintilar.
+ */
 function bakeNebula(gl: THREE.WebGLRenderer, size: number, palette: SkyPalette): THREE.WebGLCubeRenderTarget {
-  const target = new THREE.WebGLCubeRenderTarget(size, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+  const mipmaps = size > BAKE_SIZE.medium;
+  const target = new THREE.WebGLCubeRenderTarget(size, {
+    depthBuffer: false,
+    generateMipmaps: mipmaps,
+    minFilter: mipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+  });
   const scene = new THREE.Scene();
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide,

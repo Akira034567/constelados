@@ -5,8 +5,12 @@
  *   node scripts/reduce-hero.mjs <modelo.glb> <id-do-herói>
  *
  * Saem em `public/models/heroes/`:
- * - `<id>-perto.glb`: 200 mil triângulos, texturas de 2048 (ficha, zoom, Observatório);
- * - `<id>-tabuleiro.glb`: 30 mil, texturas de 1024 (tabuleiro e início, onde a peça é pequena).
+ * - `<id>-perto.glb`: 200 mil triângulos, cor em 2048 e os outros mapas em 1024 (ficha, zoom, Observatório);
+ * - `<id>-tabuleiro.glb`: 30 mil, cor em 1024 e os outros em 512 (tabuleiro e início, onde a peça é pequena).
+ *
+ * Só a cor fica no tamanho cheio: é ela que tem o detalhe. O relevo (normal) destes modelos é quase
+ * liso, e o metal e a rugosidade mudam devagar; no tamanho da cor eles não mudavam a imagem e ocupavam
+ * dois terços da memória de vídeo do herói.
  *
  * A redução só remove vértices (nenhum sai do lugar) e prende as costuras de UV, então a textura
  * original continua valendo. Na versão de perto, o simplificador também pesa as normais: guarda
@@ -25,8 +29,8 @@ import { MeshoptEncoder, MeshoptSimplifier } from "meshoptimizer";
 import sharp from "sharp";
 
 const VERSIONS = [
-  { suffix: "perto", triangles: 200_000, normalWeight: 0.5, texture: 2048 },
-  { suffix: "tabuleiro", triangles: 30_000, normalWeight: 0, texture: 1024 },
+  { suffix: "perto", triangles: 200_000, normalWeight: 0.5, color: 2048, maps: 1024 },
+  { suffix: "tabuleiro", triangles: 30_000, normalWeight: 0, color: 1024, maps: 512 },
 ];
 
 const [src, id] = process.argv.slice(2);
@@ -87,13 +91,15 @@ for (const version of VERSIONS) {
   if (version.normalWeight > 0) simplifyWithNormals(doc, version.triangles, version.normalWeight);
   else await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: version.triangles / before, error: 1, lockBorder: false }));
   const after = countTriangles(doc);
-  const size = [version.texture, version.texture];
+  const color = [version.color, version.color];
+  const maps = [version.maps, version.maps];
   await doc.transform(
     dedup(),
     prune(),
-    textureCompress({ encoder: sharp, targetFormat: "webp", resize: size, slots: /^(baseColor|metallicRoughness|emissive|occlusion)/, quality: 88 }),
+    textureCompress({ encoder: sharp, targetFormat: "webp", resize: color, slots: /^(baseColor|emissive)/, quality: 88 }),
+    textureCompress({ encoder: sharp, targetFormat: "webp", resize: maps, slots: /^(metallicRoughness|occlusion)/, quality: 88 }),
     // Relevo com perda baixa: artefato de compressão no mapa de normais vira brilho errado.
-    textureCompress({ encoder: sharp, targetFormat: "webp", resize: size, slots: /^normal/, quality: 95 }),
+    textureCompress({ encoder: sharp, targetFormat: "webp", resize: maps, slots: /^normal/, quality: 95 }),
     meshopt({ encoder: MeshoptEncoder, level: "medium" }),
   );
   const file = resolve(out, `${id}-${version.suffix}.glb`);

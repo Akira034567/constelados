@@ -562,8 +562,14 @@ O conceito é **peças de um tabuleiro astral**.
 - **Modelo final:** cada herói ganha um modelo próprio, feito fora do jogo (hoje no Meshy, com
   milhões de triângulos), que entra **parado, sem esqueleto nem animação**, na pose do modelo.
   `scripts/reduce-hero.mjs` tira duas versões do mesmo original sem mudar a aparência:
-  - **perto** (ficha, zoom, Observatório): 200 mil triângulos, texturas de 2048, cerca de 4,5 MB;
-  - **tabuleiro** (batalha e início, onde a peça é pequena): 30 mil, texturas de 1024, cerca de 1,3 MB.
+  - **perto** (ficha, zoom, Observatório): 200 mil triângulos, cor em 2048 e relevo e metal em 1024,
+    cerca de 3,6 MB;
+  - **tabuleiro** (batalha e início, onde a peça é pequena): 30 mil, cor em 1024 e relevo e metal em
+    512, cerca de 0,9 MB.
+
+  Só a cor fica no tamanho cheio: é ela que tem o detalhe. O relevo destes modelos é quase liso e
+  o metal e a rugosidade mudam devagar; no tamanho da cor eles não mudavam a imagem e gastavam
+  dois terços da memória de vídeo do herói.
 
   O herói entra em `src/game/render/staticHeroes.ts` com a altura da peça e a dos olhos. Hoje
   **os 100 heróis** têm modelo final, gerado no Meshy a partir das imagens de `docs/personagens/`.

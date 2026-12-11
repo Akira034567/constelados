@@ -30,7 +30,8 @@ export interface HeroInstance {
 
 /**
  * Quantos heróis montados podem ficar parados na memória, por versão. Parado ainda ocupa a placa de
- * vídeo: a versão de perto tem três texturas 2048² (~64 MB), a do tabuleiro, três de 1024² (~16 MB).
+ * vídeo: a versão de perto tem a cor em 2048² e o relevo e o metal em 1024² (~32 MB de textura), a do
+ * tabuleiro, a cor em 1024² e os outros dois em 512² (~8 MB).
  * O tabuleiro guarda o time inteiro (o início e a luta trocam os mesmos cinco); de perto, só o
  * suficiente para o próximo herói da invocação já estar pronto.
  */
@@ -223,8 +224,8 @@ export function releaseHero(instance: HeroInstance) {
 }
 
 /**
- * Descarta os heróis parados de uma versão. No celular, os de perto (texturas 2048², ~64 MB na placa
- * de vídeo cada) só servem na ficha e no Observatório: guardados, iam junto para a luta e o início, e
+ * Descarta os heróis parados de uma versão. No celular, os de perto (~32 MB de textura na placa de
+ * vídeo cada) só servem na ficha e no Observatório: guardados, iam junto para a luta e o início, e
  * a memória que sobrava não dava mais para as texturas do tabuleiro.
  */
 export function releaseIdleHeroes(detail: HeroDetail) {
@@ -273,7 +274,7 @@ function texturesOf(root: THREE.Object3D): Set<THREE.Texture> {
 
 /**
  * A imagem decodificada de uma textura só serve para subir para a placa de vídeo. Guardada depois
- * disso, ela ocupava a memória uma segunda vez (16 MB por imagem 2048², 48 MB por herói de perto), e
+ * disso, ela ocupava a memória uma segunda vez (16 MB por imagem 2048², 24 MB por herói de perto), e
  * no celular a memória da placa e a do resto são uma só: com alguns heróis na tela, o navegador ficava
  * sem espaço para as texturas (que saíam pretas) ou derrubava a página. Assim que todas as texturas que
  * usam a imagem subiram, ela é fechada.
