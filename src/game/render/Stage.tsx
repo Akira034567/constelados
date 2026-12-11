@@ -8,14 +8,26 @@ import { useNav } from "../../app/nav";
 import { useMeta } from "../../store/meta";
 import { ErrorBoundary } from "../../ui/ErrorBoundary";
 import { BoardScene } from "./BoardScene";
+import { releaseIdleHeroes, resetHeroModels } from "./heroModels";
 import { useQuality, useReducedMotion } from "./quality";
 import { HeroScene, HomeScene, SkyScene } from "./scenes";
 import { Nebula, ShootingStars, Starfield } from "./Starfield";
 import { SummonScene } from "./SummonScene";
 
+/** Celular e tablet, marcados no index.html antes de tudo. */
+const isTouch = () => document.documentElement.classList.contains("is-touch");
+
+/** As telas que mostram heróis de perto: a ficha e o Observatório. */
+const CLOSE_SCREENS = new Set(["hero", "observatory"]);
+
 function SceneSwitch() {
   const screen = useNav((s) => s.screen);
   const heroId = useNav((s) => s.heroId);
+  useEffect(() => {
+    // No celular, os heróis de perto guardados ao sair da ficha ou do Observatório (até dois, ~64 MB
+    // de placa de vídeo cada) iam junto para a luta e o início, e não sobrava espaço para o resto.
+    if (isTouch() && !CLOSE_SCREENS.has(screen)) releaseIdleHeroes("close");
+  }, [screen]);
   switch (screen) {
     case "home":
     case "squad":
@@ -57,7 +69,8 @@ function HeroEnvironment() {
  * devolve, o three.js sobe de novo malhas e texturas, mas o que foi pintado na placa uma vez só (a
  * nebulosa do céu, os reflexos do ambiente) volta preto: a tela escurecia e os efeitos ficavam
  * errados até recarregar. Por isso, perdeu o contexto, monta um canvas novo, que pinta tudo de novo:
- * assim que o navegador devolver, ou depois de 2,5 s se ele não devolver.
+ * assim que o navegador devolver, ou depois de 2,5 s se ele não devolver. Os heróis também são
+ * carregados de novo: as imagens deles foram soltas depois de subir para a placa que se perdeu.
  */
 function watchContext(canvas: HTMLCanvasElement, remount: () => void) {
   let timer = 0;
@@ -122,12 +135,16 @@ export default function Stage() {
   const level = useMeta((s) => s.save.settings.quality);
   const reduced = useReducedMotion();
   const [dprCap, setDprCap] = useState(quality.dpr[1]);
-  // Marcado no index.html antes de tudo: celular e tablet.
-  const touch = document.documentElement.classList.contains("is-touch");
+  const touch = isTouch();
   return (
     <Canvas
       key={generation}
-      onCreated={({ gl }) => watchContext(gl.domElement, () => setGeneration((g) => g + 1))}
+      onCreated={({ gl }) =>
+        watchContext(gl.domElement, () => {
+          resetHeroModels();
+          setGeneration((g) => g + 1);
+        })
+      }
       className="stage"
       frameloop="never"
       flat
