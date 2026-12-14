@@ -247,7 +247,8 @@ A tela responde sempre a quatro perguntas: **quem ataca, quando, quanto e onde**
   grande **Encerrar turno**. O aviso de turno é só o título; o passo a passo ficou na luta guiada.
   O "Vez do Eclipse" sai da tela antes do primeiro ataque inimigo, para não cobrir o efeito dele.
 - **Barra de cima:** pausa à esquerda (continuar, como jogar e sair; a luta fica salva), o turno com
-  a meta no meio e o **Encerrar** compacto no canto oposto, longe das habilidades. Com herói ainda
+  a meta no meio (um losango por turno até 6; acima disso, "até N", e em tela estreita como a do
+  iPhone SE já acima de 4) e o **Encerrar** compacto no canto oposto, longe das habilidades. Com herói ainda
   pronto, o primeiro toque só pede confirmação (fica vermelho, "Confirmar", com uma barrinha de
   2,8 s); o segundo encerra. Com todos tendo agido, um toque basta, e ele fica dourado.
 - **Bandeja do esquadrão:** rosto de cada herói com vida, estrelas da ultimate, ponto dourado se

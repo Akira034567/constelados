@@ -564,8 +564,14 @@ function UnitChips({ unit }: { unit: Unit }) {
 
 // ------------------------------------------------------------------ barra de cima
 
+/** Acima disto os losangos da meta não cabem ao lado do turno: vira "até N" (em tela estreita, acima de 4). */
+const GOAL_DOTS_MAX = 6;
+const GOAL_DOTS_NARROW = 4;
+
 function TurnGoal({ turn, goal }: { turn: number; goal: number }) {
   const withinGoal = turn <= goal;
+  const dots = goal <= GOAL_DOTS_MAX;
+  const dotsNarrow = goal <= GOAL_DOTS_NARROW;
   return (
     <span
       className={`flex items-center gap-1.5 ${withinGoal ? "text-gold" : "text-dim opacity-60"}`}
@@ -573,14 +579,19 @@ function TurnGoal({ turn, goal }: { turn: number; goal: number }) {
       aria-label={`Meta: vencer até o turno ${goal}${withinGoal ? "" : " (passou)"}`}
     >
       <Hourglass size={12} />
-      <span className="flex gap-[3px]">
-        {Array.from({ length: goal }, (_, i) => (
-          <span
-            key={i}
-            className={`h-[7px] w-[7px] rotate-45 rounded-[1.5px] ${i < turn - 1 ? "bg-gold/45" : i === turn - 1 ? "bg-gold shadow-[0_0_6px_#edc56b]" : "bg-star/15"}`}
-          />
-        ))}
-      </span>
+      {dots && (
+        <span className={`flex gap-[3px] ${dotsNarrow ? "" : "max-[360px]:hidden"}`}>
+          {Array.from({ length: goal }, (_, i) => (
+            <span
+              key={i}
+              className={`h-[7px] w-[7px] rotate-45 rounded-[1.5px] ${i < turn - 1 ? "bg-gold/45" : i === turn - 1 ? "bg-gold shadow-[0_0_6px_#edc56b]" : "bg-star/15"}`}
+            />
+          ))}
+        </span>
+      )}
+      {!dotsNarrow && (
+        <span className={`text-[12px] font-bold whitespace-nowrap tabular-nums ${dots ? "hidden max-[360px]:inline" : ""}`}>até {goal}</span>
+      )}
     </span>
   );
 }
@@ -592,13 +603,14 @@ function TurnGoal({ turn, goal }: { turn: number; goal: number }) {
 function BattleTopBar({ state, onPause }: { state: BattleState; onPause(): void }) {
   const label = useMeta((s) => battleCode(s.save));
   return (
-    <header className="safe-top flex items-center gap-2 px-3">
+    // Em tela estreita (iPhone SE) tudo aperta um pouco, para a meta de turnos caber ao lado do turno.
+    <header className="safe-top flex items-center gap-2 px-3 max-[360px]:gap-1.5 max-[360px]:px-2">
       <RoundButton label="Pausa" onClick={onPause}>
         <Pause size={17} fill="currentColor" strokeWidth={0} />
       </RoundButton>
-      <div className="glass flex h-11 min-w-0 items-center gap-2.5 rounded-full px-3.5">
-        {label && <span className="shrink-0 text-[10.5px] font-bold whitespace-nowrap text-faint tabular-nums">{label}</span>}
-        <span className="display shrink-0 text-[18px] leading-none whitespace-nowrap text-star">Turno {state.turn}</span>
+      <div className="glass flex h-11 min-w-0 items-center gap-2.5 rounded-full px-3.5 max-[360px]:gap-1.5 max-[360px]:px-2.5">
+        {label && <span className="shrink-0 text-[10.5px] font-bold whitespace-nowrap text-faint tabular-nums max-[360px]:hidden">{label}</span>}
+        <span className="display shrink-0 text-[18px] leading-none whitespace-nowrap text-star max-[360px]:text-[16px]">Turno {state.turn}</span>
         <TurnGoal turn={state.turn} goal={state.turnGoal} />
       </div>
       <div className="flex-1" />
@@ -647,7 +659,7 @@ function EndTurnButton({ state }: { state: BattleState }) {
         setArming(true);
       }}
       aria-label={arming ? "Confirmar encerrar turno" : "Encerrar turno"}
-      className={`relative flex h-11 shrink-0 items-center gap-1.5 overflow-hidden rounded-full pr-3 pl-3 text-[13px] font-extrabold whitespace-nowrap disabled:opacity-40 ${
+      className={`relative flex h-11 shrink-0 items-center gap-1.5 overflow-hidden rounded-full pr-3 pl-3 text-[13px] font-extrabold whitespace-nowrap disabled:opacity-40 max-[360px]:pr-2.5 max-[360px]:pl-2.5 ${
         arming
           ? "bg-danger text-white shadow-[0_8px_22px_-6px_rgba(255,95,120,0.6)]"
           : allDone
@@ -668,7 +680,7 @@ function EndTurnButton({ state }: { state: BattleState }) {
         </>
       ) : (
         <>
-          <Hourglass size={15} className={allDone ? "" : "text-gold"} />
+          <Hourglass size={15} className={`max-[360px]:hidden ${allDone ? "" : "text-gold"}`} />
           Encerrar
           {playerTurn && ready > 0 && (
             <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-white/12 px-1 text-[10.5px] text-gold tabular-nums" aria-hidden="true">
