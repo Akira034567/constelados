@@ -264,8 +264,10 @@ describe("★6 Nova", () => {
     expect(hasClass(def, "mistico")).toBe(true);
     const goat = foe("fragmento", 2, 3);
     const s0 = board([hero("capricornio", 2, 4, { form: "cabra" }), goat]);
-    // Cabra: Coice empurra 2.
-    expect(at(run(s0, "capricornio", { x: 2, y: 3 }), goat.id)).toEqual({ x: 2, y: 1 });
+    // Cabra: o Coice golpeia com o ataque e empurra 2.
+    const kicked = run(s0, "capricornio", { x: 2, y: 3 });
+    expect(at(kicked, goat.id)).toEqual({ x: 2, y: 1 });
+    expect(hp(kicked, goat.id)).toBe(goat.hp - HEROES.capricornio.stats.atk);
     // Peixe: sem gastar ação, perde a armadura, ganha 2 de movimento e a habilidade vira Redemoinho.
     const fish = applyCommand(s0, { type: "transform", unitId: "h:capricornio" }).state;
     const u = byId(fish, "h:capricornio")!;
@@ -276,6 +278,15 @@ describe("★6 Nova", () => {
     const back = applyCommand(fish, { type: "transform", unitId: "h:capricornio" }).state;
     expect(byId(back, "h:capricornio")!.armor).toBe(1);
     expect(byId(back, "h:capricornio")!.move).toBe(3);
+  });
+
+  it("Capricórnio — o Coice que derruba não empurra: quem está atrás não leva colisão", () => {
+    const weak = foe("fragmento", 2, 3, { hp: 1 });
+    const behind = foe("fragmento", 2, 2);
+    const s = run(board([hero("capricornio", 2, 4, { form: "cabra" }), weak, behind]), "capricornio", { x: 2, y: 3 });
+    expect(byId(s, weak.id)?.hp ?? 0).toBeLessThanOrEqual(0);
+    expect(hp(s, behind.id)).toBe(behind.hp);
+    expect(at(s, behind.id)).toEqual({ x: 2, y: 2 });
   });
 
   it("Capricórnio — Solstício gira 180° todas as intenções e queima quem ia atacar", () => {

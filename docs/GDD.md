@@ -167,6 +167,10 @@ estrela nova, +5 Astrolábios; repetir, 20% dos Astrolábios (no mínimo 3) e um
   pelo Touro contra um aliado), o aliado ganha 1 de escudo, até ter 2. O teto segura o Jorro, que pode
   passar por aliados todo turno. Consequências: a Agulha da Bússola virou "o inimigo virado fica
   marcado"; a Gigante Vermelha não derruba outra em cadeia; a IA não desconta mais acertar um aliado.
+  O Coice do Capricórnio, que só empurrava e valia por jogar o inimigo na mira de outro, passou a
+  golpear com o ataque dele antes de empurrar 2 casas: medido numa rodada completa no nível 40, ele
+  voltou ao valor de antes (12,7 contra 12,9; sem o golpe, 7,2). A Cassiopeia perdeu valor parecido no
+  Reflexo, mas segue acima da mediana dos ★5 e ficou como está.
 - **Para onde a peça olha** (só visual, sem efeito nas regras): cada peça fica virada para a direção
   do último passo que deu ou da última mira. O esquadrão entra de frente para a câmera. Inimigos de
   golpe ou laser ficam de frente para onde vão atacar, e quem gira no Trono gira a frente junto.

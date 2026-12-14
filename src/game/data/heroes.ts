@@ -1610,7 +1610,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     family: "zodiaco",
     stats: { hp: 16, atk: 3, move: 3 },
     ultCost: 4,
-    skill: { name: "Coice / Redemoinho", desc: "Como Cabra, empurra 2 casas um inimigo colado. Como Peixe, puxa para colado um inimigo a até 3 casas em linha." },
+    skill: { name: "Coice / Redemoinho", desc: "Como Cabra, golpeia um inimigo colado e o empurra 2 casas. Como Peixe, puxa para colado um inimigo a até 3 casas em linha." },
     passive: { name: "Duas Naturezas", desc: "Troca de forma sem gastar ação: Cabra (Guardião, armadura) ou Peixe (Místico, +2 de movimento)." },
     ult: { name: "Solstício", desc: "O Sol dá meia-volta: todas as intenções inimigas giram 180°, e quem ia atacar leva metade do ataque do Capricórnio." },
     palette: { body: "#59768c", accent: "#c4cacb", trim: "#493d43" },

@@ -559,7 +559,11 @@ const sagitarioUlt: SkillLogic = {
 
 // ------------------------------------------------------------------ Capricórnio
 
-/** Coice (Cabra): empurra 2 casas um inimigo colado (Prima Giedi, 1º Despertar: a colisão dói +1). */
+/**
+ * Coice (Cabra): golpeia um inimigo colado com o ataque e o empurra 2 casas (Prima Giedi, 1º Despertar:
+ * a colisão dói +1). O golpe entrou com o fim do fogo amigo: antes o Coice só empurrava, e o valor dele
+ * vinha de jogar o inimigo na mira de outro.
+ */
 const coice: SkillLogic = {
   steps: 1,
   aim: "dir",
@@ -569,6 +573,8 @@ const coice: SkillLogic = {
     const target = enemyAt(ctx.s, pick!, u);
     if (!target) return;
     attackFx(ctx, u, pick!, "melee");
+    damage(ctx, target, u.atk, { source: u });
+    if (!alive(target)) return;
     const r = push(ctx, target, pickDir(u, pick!), { steps: 2, bonus: aw(u, 1) ? 1 : 0, source: u });
     if (aw(u, 1) && r.hit) proc(ctx, u, 1);
   },

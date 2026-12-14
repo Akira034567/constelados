@@ -299,7 +299,7 @@ export function skillTags(heroId: HeroId, slot: "skill" | "ult", unit: Unit): st
     libra: { skill: ["escudo = dano de um inimigo", "até 3 casas"], ult: ["troca a % de HP", "de duas unidades"] },
     sagitario: { skill: ["arco · 2 a 4 casas", `${atk} dano`, "anda depois"], ult: ["linha e coluna", `${atk + (a5 ? 1 : 0)} dano`] },
     capricornio: {
-      skill: unit.form === "peixe" ? ["puxa até 3", "linha"] : ["empurra 2", "colado"],
+      skill: unit.form === "peixe" ? ["puxa até 3", "linha"] : ["colado", `${atk} dano`, "empurra 2"],
       ult: ["intenções giram 180°", `${Math.ceil(atk / 2)} em quem ia atacar`],
     },
     aquario: { skill: ["jato até a borda", `${atk} dano`, "empurra com volta"], ult: ["todos andam 1", "volta pela borda", `${atk + (a5 ? 2 : 0)} em cada inimigo`] },
