@@ -600,6 +600,12 @@ O conceito é **peças de um tabuleiro astral**.
   selo no canto mostra o que foi comprimido. Código em `src/game/render/compressedTextures.ts`. Os
   shaders do spark.js são gratuitos para uso não comercial ou até US$ 100 mil de receita.
 
+  **Memória dos modelos:** a imagem decodificada de cada textura é fechada assim que sobe para a placa
+  de vídeo, e um modelo sai da placa quando a última peça que o usa sai de cena: os heróis pelo
+  conjunto de `heroModels.ts`; os Eclipsados e o corpo do Dragão por `sharedModels.ts`, 5 s depois,
+  para a próxima peça do mesmo tipo reaproveitar. Antes, cada tipo de inimigo visto ficava para
+  sempre (12 MB de imagem e 16 MB de placa) e ia junto da luta para o início e a invocação.
+
   O herói entra em `src/game/render/staticHeroes.ts` com a altura da peça e a dos olhos. Hoje
   **os 100 heróis** têm modelo final, gerado no Meshy a partir das imagens de `docs/personagens/`.
   A escala segue uma regra só: olhos a cerca de 1,66 m, como um humano em pé, e a peça inteira

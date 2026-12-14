@@ -17,6 +17,7 @@ import {
 import { releaseIdleHeroes, resetHeroModels } from "./heroModels";
 import { useQuality, useReducedMotion } from "./quality";
 import { HeroScene, HomeScene, SkyScene } from "./scenes";
+import { resetSharedModels } from "./sharedModels";
 import { Nebula, ShootingStars, Starfield } from "./Starfield";
 import { SummonScene } from "./SummonScene";
 
@@ -81,8 +82,9 @@ function HeroEnvironment() {
  * devolve, o three.js sobe de novo malhas e texturas, mas o que foi pintado na placa uma vez só (a
  * nebulosa do céu, os reflexos do ambiente) volta preto: a tela escurecia e os efeitos ficavam
  * errados até recarregar. Por isso, perdeu o contexto, monta um canvas novo, que pinta tudo de novo:
- * assim que o navegador devolver, ou depois de 2,5 s se ele não devolver. Os heróis também são
- * carregados de novo: as imagens deles foram soltas depois de subir para a placa que se perdeu.
+ * assim que o navegador devolver, ou depois de 2,5 s se ele não devolver. Os heróis, os inimigos e o
+ * corpo do Dragão também são carregados de novo: as imagens deles foram soltas depois de subir para a
+ * placa que se perdeu.
  */
 function watchContext(canvas: HTMLCanvasElement, remount: () => void) {
   let timer = 0;
@@ -156,6 +158,7 @@ export default function Stage() {
         startCompressedTextures(gl);
         watchContext(gl.domElement, () => {
           resetHeroModels();
+          resetSharedModels();
           suspendCompressedTextures();
           setGeneration((g) => g + 1);
         });

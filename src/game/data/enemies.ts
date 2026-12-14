@@ -27,6 +27,8 @@ export interface EnemyDef {
   immovable: boolean;
   /** Reduz cada dano em N (mínimo 1). Ausente: 0. */
   armor?: number;
+  /** Quem ele invoca no meio da luta. O tabuleiro deixa o modelo pronto enquanto ele está em campo. */
+  summons?: EnemyKind;
 }
 
 /** Ordem de apresentação (fichas, docs, retratos): os quatro da fatia vertical e depois os novos. */
@@ -87,6 +89,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     move: 1,
     size: 2,
     immovable: true,
+    summons: "fragmento",
   },
   cometa: {
     kind: "cometa",

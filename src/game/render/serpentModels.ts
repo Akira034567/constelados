@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { disposeModel, freeDecodedAfterUpload, sharedModels } from "./sharedModels";
 import { staticModelUrl } from "./staticHeroes";
 
 /**
@@ -51,6 +52,8 @@ function toFloat(source: THREE.BufferGeometry): THREE.BufferGeometry {
 
 async function loadPart(url: string, turn: number, kind: "hump" | "tail", flip = false): Promise<PartModel> {
   const { scene } = await loader.loadAsync(url);
+  // As texturas vão para o material copiado abaixo: a imagem fecha quando ele subir para a placa.
+  freeDecodedAfterUpload(scene);
   scene.updateMatrixWorld(true);
   let mesh: THREE.Mesh | undefined;
   scene.traverse((o) => {
@@ -84,25 +87,33 @@ async function loadPart(url: string, turn: number, kind: "hump" | "tail", flip =
   return { geometry, material, span: size.x };
 }
 
-let cache: Promise<SerpentModels> | null = null;
-
-export function loadSerpentModels(): Promise<SerpentModels> {
-  cache ??= Promise.all([
-    loadPart(PART_FILES.hump.url, PART_FILES.hump.turn, "hump"),
-    loadPart(PART_FILES.tail.url, PART_FILES.tail.turn, "tail", PART_FILES.tail.flip),
-  ]).then(([hump, tail]) => ({ hump, tail }));
-  return cache;
-}
+/**
+ * As duas peças, divididas por todas as partes do corpo em cena. Antes ficavam para sempre depois da
+ * primeira luta com o Dragão (12 MB de imagem decodificada, 16 MB na placa de vídeo); agora a imagem
+ * fecha depois de subir, e as peças saem da placa quando o corpo sai de cena.
+ */
+const parts = sharedModels<SerpentModels>({
+  load: () =>
+    Promise.all([
+      loadPart(PART_FILES.hump.url, PART_FILES.hump.turn, "hump"),
+      loadPart(PART_FILES.tail.url, PART_FILES.tail.turn, "tail", PART_FILES.tail.flip),
+    ]).then(([hump, tail]) => ({ hump, tail })),
+  dispose: ({ hump, tail }) => {
+    for (const part of [hump, tail]) disposeModel(new THREE.Mesh(part.geometry, part.material), true);
+  },
+});
 
 export function useSerpentModels(): SerpentModels | null {
   const [models, setModels] = useState<SerpentModels | null>(null);
   useEffect(() => {
+    const shared = parts.retain("dragao");
     let live = true;
-    loadSerpentModels()
+    shared.value
       .then((m) => live && setModels(m))
       .catch((e) => console.warn("corpo do Dragão sem modelo:", e));
     return () => {
       live = false;
+      parts.release(shared);
     };
   }, []);
   return models;

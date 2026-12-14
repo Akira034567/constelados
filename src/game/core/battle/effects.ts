@@ -537,7 +537,7 @@ function enterBossPhase2(ctx: Ctx, boss: Unit): void {
   boss.atk += 1;
   ctx.events.push({ t: "bossPhase", id: boss.id });
   for (const at of freeSpawnCells(ctx.s).slice(0, 2)) {
-    const minion = makeEnemy(ctx.s, "fragmento", at, boss.level ?? 1);
+    const minion = makeEnemy(ctx.s, ENEMIES[boss.kind as EnemyKind].summons ?? "fragmento", at, boss.level ?? 1);
     ctx.s.units.push(minion);
     ctx.events.push({ t: "spawn", id: minion.id });
   }

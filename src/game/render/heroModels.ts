@@ -3,6 +3,7 @@ import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { BuiltHero } from "../../art3d/game";
 import type { HeroId } from "../data/heroes";
+import { disposeModel, freeDecodedAfterUpload } from "./sharedModels";
 import { STATIC_HEROES, staticModelUrl, type HeroDetail, type StaticHeroModel } from "./staticHeroes";
 
 /**
@@ -118,7 +119,7 @@ function releaseStatic(entry: StaticFile) {
   if (entry.users > 0) return;
   if (statics.get(entry.file) === entry) statics.delete(entry.file);
   entry.gltf.then(
-    (gltf) => dispose(gltf.scene, true),
+    (gltf) => disposeModel(gltf.scene, true),
     () => undefined,
   );
 }
@@ -189,7 +190,7 @@ function evict(instance: HeroInstance) {
   if (at >= 0) pool.splice(at, 1);
   // Modelo pronto: malha e textura são do arquivo, que só sai quando o último herói dele sair.
   if (instance.source) releaseStatic(instance.source);
-  else dispose(instance.hero.root);
+  else disposeModel(instance.hero.root);
 }
 
 function takeFree(heroId: HeroId, detail: HeroDetail): HeroInstance | undefined {
@@ -269,70 +270,5 @@ export function prewarmHeroes(ids: HeroId[], wanted: HeroDetail = "close") {
     void acquireHero(id, detail)
       .then(releaseHero, () => undefined)
       .finally(() => warming.delete(key));
-  }
-}
-
-/** Cada textura dos materiais das malhas de `root`. */
-function texturesOf(root: THREE.Object3D): Set<THREE.Texture> {
-  const textures = new Set<THREE.Texture>();
-  root.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-      for (const value of Object.values(material)) if (value instanceof THREE.Texture) textures.add(value);
-    }
-  });
-  return textures;
-}
-
-/**
- * A imagem decodificada de uma textura só serve para subir para a placa de vídeo. Guardada depois
- * disso, ela ocupava a memória uma segunda vez (16 MB por imagem 2048², 24 MB por herói de perto), e
- * no celular a memória da placa e a do resto são uma só: com alguns heróis na tela, o navegador ficava
- * sem espaço para as texturas (que saíam pretas) ou derrubava a página. Assim que todas as texturas que
- * usam a imagem subiram, ela é fechada.
- *
- * Fechada, a imagem não sobe de novo. O three.js só sobe outra vez se a imagem mudar de versão ou se os
- * parâmetros da textura mudarem, e nenhum dos dois acontece com um modelo pronto; a placa de vídeo
- * perdida é tratada à parte, por `resetHeroModels`.
- */
-function freeDecodedAfterUpload(root: THREE.Object3D) {
-  if (typeof ImageBitmap === "undefined") return;
-  const bySource = new Map<THREE.Texture["source"], THREE.Texture[]>();
-  for (const texture of texturesOf(root)) {
-    if (!(texture.source.data instanceof ImageBitmap)) continue;
-    const list = bySource.get(texture.source);
-    if (list) list.push(texture);
-    else bySource.set(texture.source, [texture]);
-  }
-  for (const [source, textures] of bySource) {
-    const pending = new Set(textures);
-    for (const texture of textures) {
-      texture.onUpdate = () => {
-        texture.onUpdate = null;
-        pending.delete(texture);
-        if (pending.size === 0) (source.data as ImageBitmap).close();
-      };
-    }
-  }
-}
-
-/**
- * Libera a memória de vídeo de um herói descartado. As geometrias e texturas compartilhadas com os
- * arquivos carregados só perdem a cópia na placa: voltam a subir se outro herói usar. Com `final`,
- * ninguém mais vai usar: as imagens decodificadas também são soltas na hora, sem esperar a coleta.
- */
-function dispose(root: THREE.Object3D, final = false) {
-  const textures = texturesOf(root);
-  root.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    mesh.geometry.dispose();
-    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) material.dispose();
-  });
-  for (const t of textures) {
-    t.dispose();
-    const image: unknown = t.source.data;
-    if (final && typeof ImageBitmap !== "undefined" && image instanceof ImageBitmap) image.close();
   }
 }
