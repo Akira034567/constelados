@@ -24,10 +24,11 @@ describe("★5 Supergigante", () => {
     expect(hp(run(s0, "aguia", { x: 2, y: 1 }), f.id)).toBe(1);
   });
 
-  it("Águia — Rapina: larga o inimigo a até 3 casas, com 2 de queda", () => {
-    const f = foe("fragmento", 2, 2);
+  it("Águia — Rapina: larga o inimigo a até 3 casas; a queda fere o dobro do ataque", () => {
+    const f = foe("fragmento", 2, 2, { hp: 9, maxHp: 9 });
     const s = runUlt(board([hero("aguia", 0, 5, { ult: 4 }), f]), "aguia", { x: 2, y: 2 }, { x: 4, y: 3 });
     expect(at(s, f.id)).toEqual({ x: 4, y: 3 });
+    // 2 × 3 de ataque.
     expect(hp(s, f.id)).toBe(3);
   });
 
@@ -41,14 +42,16 @@ describe("★5 Supergigante", () => {
     expect(byId(ally, "h:corvo")!.rooted ?? 0).toBe(0);
   });
 
-  it("Andrômeda — Galáxia Vizinha puxa quem está a 2 casas; colisões +1", () => {
+  it("Andrômeda — Galáxia Vizinha puxa quem está a 2 casas e fere os inimigos puxados; colisões +1", () => {
     const a = foe("fragmento", 4, 3);
-    const b = foe("fragmento", 2, 1);
+    const b = foe("fragmento", 2, 1, { hp: 9, maxHp: 9 });
     const s = runUlt(board([hero("andromeda", 2, 3, { ult: 4 }), hero("corvo", 2, 2), a, b]), "andromeda", { x: 2, y: 3 });
+    // Metade do ataque dela (2) em cada inimigo puxado.
     expect(at(s, a.id)).toEqual({ x: 3, y: 3 });
-    // O de cima bate no Corvo: 1 + 1.
+    expect(hp(s, a.id)).toBe(4);
+    // O de cima ainda bate no Corvo: nele a colisão dói o ataque dela + 1; no Corvo, só 1 + 1.
     expect(at(s, b.id)).toEqual({ x: 2, y: 1 });
-    expect(hp(s, b.id)).toBe(3);
+    expect(hp(s, b.id)).toBe(9 - 1 - 3);
     expect(hp(s, "h:corvo")).toBe(CORVO - 2);
   });
 
@@ -83,7 +86,8 @@ describe("★5 Supergigante", () => {
     const f = foe("fragmento", 1, 3);
     const s = runUlt(board([hero("baleia", 2, 3, { ult: 4 }), hero("corvo", 3, 3), f]), "baleia", { x: 2, y: 3 });
     expect(at(s, f.id)).toEqual({ x: 0, y: 3 });
-    expect(hp(s, f.id)).toBe(3);
+    // No inimigo, a colisão dói o ataque dela (2) + 1; no aliado, só 1 + 1.
+    expect(hp(s, f.id)).toBe(2);
     expect(at(s, "h:corvo")).toEqual({ x: 4, y: 3 });
     expect(hp(s, "h:corvo")).toBe(CORVO - 2);
   });
@@ -115,12 +119,14 @@ describe("★5 Supergigante", () => {
     expect(moveBonus(s0, byId(s0, "h:cao_maior")!)).toBe(1);
   });
 
-  it("Cão Maior — Sirius atordoa e empurra os inimigos a até 2", () => {
+  it("Cão Maior — Sirius atordoa e empurra os inimigos a até 2; quem bate leva o ataque dele", () => {
     const a = foe("fragmento", 2, 2);
     const b = foe("fragmento", 4, 3);
     const s = runUlt(board([hero("cao_maior", 2, 3, { ult: 4 }), a, b]), "cao_maior", { x: 2, y: 3 });
     expect(at(s, a.id)).toEqual({ x: 2, y: 1 });
-    expect(hp(s, b.id)).toBe(4);
+    expect(hp(s, a.id)).toBe(5);
+    // Bate na borda: 3 de ataque.
+    expect(hp(s, b.id)).toBe(2);
     expect(byId(s, a.id)!.stunned).toBeGreaterThan(0);
     expect(byId(s, b.id)!.stunned).toBeGreaterThan(0);
   });
@@ -140,7 +146,8 @@ describe("★5 Supergigante", () => {
     const off = foe("fragmento", 4, 0);
     const s = runUlt(board([hero("cefeu", 2, 3, { ult: 4 }), up, side, off]), "cefeu", { x: 2, y: 3 });
     expect(at(s, up.id)).toEqual({ x: 2, y: 0 });
-    expect(hp(s, up.id)).toBe(4);
+    // Bate na borda: a colisão dói o ataque dele (3).
+    expect(hp(s, up.id)).toBe(2);
     expect(at(s, side.id)).toEqual({ x: 0, y: 3 });
     expect(at(s, off.id)).toEqual({ x: 4, y: 0 });
   });
@@ -155,7 +162,7 @@ describe("★5 Supergigante", () => {
     expect(attackBonus(s0, byId(s0, "h:corvo")!, a)).toBe(1);
   });
 
-  it("Centauro — Patas Dianteiras empurra 2 a frente e as diagonais", () => {
+  it("Centauro — Patas Dianteiras fere e empurra 2 a frente e as diagonais", () => {
     const units = [foe("fragmento", 2, 3), foe("fragmento", 1, 3), foe("fragmento", 3, 3)];
     const s = runUlt(board([hero("centauro", 2, 4, { ult: 4 }), ...units]), "centauro", { x: 2, y: 3 });
     expect(units.map((u) => at(s, u.id))).toEqual([
@@ -163,6 +170,7 @@ describe("★5 Supergigante", () => {
       { x: 1, y: 1 },
       { x: 3, y: 1 },
     ]);
+    expect(units.map((u) => hp(s, u.id))).toEqual([2, 2, 2]);
   });
 
   it("Ema — Bicada Larga alcança a segunda casa; Pernas Longas: +2 sem inimigo colado", () => {
@@ -174,12 +182,14 @@ describe("★5 Supergigante", () => {
     expect(moveBonus(close, byId(close, "h:ema")!)).toBe(0);
   });
 
-  it("Ema — Pisada empurra os colados e atordoa os inimigos", () => {
+  it("Ema — Pisada fere e atordoa os inimigos colados e empurra todos os colados", () => {
     const f = foe("fragmento", 2, 2);
     const s = runUlt(board([hero("ema", 2, 3, { ult: 4 }), hero("corvo", 1, 3), f]), "ema", { x: 2, y: 3 });
     expect(at(s, f.id)).toEqual({ x: 2, y: 1 });
     expect(byId(s, f.id)!.stunned).toBeGreaterThan(0);
+    expect(hp(s, f.id)).toBe(2);
     expect(at(s, "h:corvo")).toEqual({ x: 0, y: 3 });
+    expect(hp(s, "h:corvo")).toBe(CORVO);
     expect(byId(s, "h:corvo")!.stunned ?? 0).toBe(0);
   });
 
@@ -198,12 +208,12 @@ describe("★5 Supergigante", () => {
     expect(hp(s1, "h:corvo")).toBe(3);
   });
 
-  it("Fênix — Voo de Fogo: 2 em cada inimigo da linha e troca com o último", () => {
+  it("Fênix — Voo de Fogo: o ataque dela em cada inimigo da linha e troca com o último", () => {
     const a = foe("fragmento", 2, 4);
     const b = foe("fragmento", 2, 2);
     const s = runUlt(board([hero("fenix", 2, 5, { ult: 4 }), a, b]), "fenix", { x: 2, y: 2 });
-    expect(hp(s, a.id)).toBe(3);
-    expect(hp(s, b.id)).toBe(3);
+    expect(hp(s, a.id)).toBe(2);
+    expect(hp(s, b.id)).toBe(2);
     expect(at(s, "h:fenix")).toEqual({ x: 2, y: 2 });
     expect(at(s, b.id)).toEqual({ x: 2, y: 5 });
   });
@@ -239,13 +249,15 @@ describe("★5 Supergigante", () => {
     expect(byId(s1, "h:hidra")!.atk).toBe(3);
   });
 
-  it("Hidra — Pântano de Lerna prende os inimigos no 3×3", () => {
+  it("Hidra — Pântano de Lerna fere e prende os inimigos no 3×3", () => {
     const a = foe("fragmento", 1, 2);
     const b = foe("fragmento", 3, 4);
     const far = foe("fragmento", 0, 0);
     const s = runUlt(board([hero("hidra", 2, 3, { ult: 4 }), a, b, far]), "hidra", { x: 2, y: 3 });
     expect(byId(s, a.id)!.rooted).toBe(2);
     expect(byId(s, b.id)!.rooted).toBe(2);
+    // O ataque dela (2) em quem está no pântano.
+    expect([hp(s, a.id), hp(s, b.id), hp(s, far.id)]).toEqual([3, 3, 5]);
     expect(byId(s, far.id)!.rooted ?? 0).toBe(0);
   });
 
@@ -259,11 +271,13 @@ describe("★5 Supergigante", () => {
     expect(byId(s1, "h:lince")!.shield).toBe(0);
   });
 
-  it("Homem Velho — Chegada das Chuvas espelha uma fileira", () => {
+  it("Homem Velho — Chegada das Chuvas espelha uma fileira e fere os inimigos que trocam de lado", () => {
     const f = foe("fragmento", 0, 1);
     const s = runUlt(board([hero("homem_velho", 2, 5, { ult: 4 }), hero("corvo", 3, 1), f]), "homem_velho", { x: 2, y: 1 });
     expect(at(s, f.id)).toEqual({ x: 4, y: 1 });
     expect(at(s, "h:corvo")).toEqual({ x: 1, y: 1 });
+    expect(hp(s, f.id)).toBe(3);
+    expect(hp(s, "h:corvo")).toBe(CORVO);
   });
 
   it("Ofiúco — Antídoto cura e limpa; Serpentário: veneno de aliado dura +1", () => {
@@ -312,12 +326,13 @@ describe("★5 Supergigante", () => {
     expect(reachable(s, byId(s, "h:perseu")!, 2).has("0,3")).toBe(true);
   });
 
-  it("Perseu — Cabeça da Medusa petrifica a linha até a borda", () => {
+  it("Perseu — Cabeça da Medusa fere e petrifica a linha até a borda", () => {
     const a = foe("fragmento", 2, 3);
     const b = foe("fragmento", 2, 0);
     const off = foe("fragmento", 1, 1);
     const s = runUlt(board([hero("perseu", 2, 5, { ult: 4 }), a, b, off]), "perseu", { x: 2, y: 4 });
     for (const e of [a, b]) {
+      expect(hp(s, e.id)).toBe(2);
       expect(byId(s, e.id)!.stunned).toBeGreaterThan(0);
       expect(byId(s, e.id)!.rooted).toBe(2);
     }
@@ -362,13 +377,14 @@ describe("★5 Supergigante", () => {
     expect(ursa.shield).toBe(3);
   });
 
-  it("Ursa Maior — Grande Carro anda empurrando a fila de inimigos", () => {
+  it("Ursa Maior — Grande Carro anda empurrando a fila de inimigos e fere cada um uma vez", () => {
     const a = foe("fragmento", 2, 4);
     const b = foe("fragmento", 2, 3);
     const s = runUlt(board([hero("ursa_maior", 2, 5, { ult: 4 }), a, b]), "ursa_maior", { x: 2, y: 2 });
     expect(at(s, "h:ursa_maior")).toEqual({ x: 2, y: 2 });
     expect(at(s, a.id)).toEqual({ x: 2, y: 1 });
     expect(at(s, b.id)).toEqual({ x: 2, y: 0 });
+    expect([hp(s, a.id), hp(s, b.id)]).toEqual([3, 3]);
   });
 
   it("Ursa Menor — Norte cura e ancora; Polo Fixo protege ela e os colados", () => {
@@ -381,9 +397,10 @@ describe("★5 Supergigante", () => {
     expect(canDisplace(p, byId(p, "h:lira")!)).toBe(true);
   });
 
-  it("Ursa Menor — Eixo do Céu: por 1 rodada ninguém é deslocado", () => {
+  it("Ursa Menor — Eixo do Céu: por 1 rodada ninguém é deslocado, e os aliados curam 3", () => {
     const f = foe("fragmento", 2, 2);
-    const s = runUlt(board([hero("ursa_menor", 2, 5, { ult: 4 }), f]), "ursa_menor", { x: 2, y: 5 });
+    const s = runUlt(board([hero("ursa_menor", 2, 5, { ult: 4 }), hero("corvo", 0, 0, { hp: 1 }), f]), "ursa_menor", { x: 2, y: 5 });
+    expect(hp(s, "h:corvo")).toBe(4);
     push(ctxOf(s), byId(s, f.id)!, LEFT);
     expect(at(s, f.id)).toEqual({ x: 2, y: 2 });
     const next = enemyPhase(s);

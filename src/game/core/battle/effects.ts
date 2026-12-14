@@ -253,6 +253,11 @@ export interface PushOptions extends DisplaceOptions {
   bonus?: number;
   /** Dano extra só contra a borda (Achernar do Erídano). */
   edgeBonus?: number;
+  /**
+   * Força do impacto das ults: a colisão dói este tanto (no lugar do 1 de base) nos inimigos de
+   * `source`. Os aliados dele que entram na colisão levam só o de sempre.
+   */
+  impact?: number;
   source?: Unit;
   /** Voa em linha até bater; a colisão dói +1 por casa voada (Áries). */
   fly?: boolean;
@@ -320,9 +325,12 @@ export function push(ctx: Ctx, unit: Unit, dir: Dir, opts: PushOptions = {}): Pu
   const hit = edge || !!blocker;
   if (hit && (moved < steps || opts.fly)) {
     ctx.events.push({ t: "bump", id: unit.id, dir });
-    const collision = 1 + (opts.bonus ?? 0) + (opts.fly ? moved : 0);
-    damage(ctx, unit, collision + (edge ? (opts.edgeBonus ?? 0) : 0), { source: opts.source, via: "collision" });
-    if (blocker) damage(ctx, blocker, collision, { source: opts.source, via: "collision" });
+    const extra = (opts.bonus ?? 0) + (opts.fly ? moved : 0);
+    // O impacto da ult só pesa em quem é inimigo de quem empurra.
+    const hostile = (o: Unit) => !!opts.source && isFoe(o, opts.source);
+    const collision = (o: Unit) => (opts.impact !== undefined && hostile(o) ? opts.impact : 1) + extra;
+    damage(ctx, unit, collision(unit) + (edge ? (opts.edgeBonus ?? 0) : 0), { source: opts.source, via: "collision" });
+    if (blocker) damage(ctx, blocker, collision(blocker), { source: opts.source, via: "collision" });
   }
   return { moved, hit: hit && (moved < steps || !!opts.fly), blocker };
 }

@@ -13,6 +13,7 @@ import {
   enemyAt,
   freeCell,
   here,
+  levelBonus,
   melee,
   perpendicular,
   pickDir,
@@ -80,7 +81,11 @@ const aries = melee({
   },
 });
 
-/** Carga do Carneiro: avança em linha até a borda e arremessa para os lados os inimigos do caminho (Hamal, 5º: 1 de escudo por inimigo). */
+/**
+ * Carga do Carneiro: avança em linha até a borda e arremessa para os lados os inimigos do caminho; o
+ * arremessado voa até bater, e a colisão dói o ataque do Áries + 1 por casa voada (Hamal, 5º: 1 de
+ * escudo por inimigo).
+ */
 const ariesUlt: SkillLogic = {
   steps: 1,
   aim: "dir",
@@ -95,7 +100,7 @@ const ariesUlt: SkillLogic = {
       let other = unitAt(ctx.s, p);
       if (other && isFoe(other, u) && !thrown.has(other)) {
         thrown.add(other);
-        push(ctx, other, sideways(ctx.s, other, d), { fly: true, bonus: ram(u), source: u });
+        push(ctx, other, sideways(ctx.s, other, d), { fly: true, bonus: ram(u), impact: u.atk, source: u });
         other = unitAt(ctx.s, p);
       }
       if (other) break;
@@ -134,7 +139,7 @@ const touro = melee({
   },
 });
 
-/** Estouro da Manada: corre até a borda atravessando inimigos, que levam dano e vão para os lados (Chamukuy, 5º: e ficam atordoados). */
+/** Estouro da Manada: corre até a borda atravessando inimigos, que levam o dobro do ataque e vão para os lados (Chamukuy, 5º: e ficam atordoados). */
 const touroUlt: SkillLogic = {
   steps: 1,
   aim: "dir",
@@ -152,7 +157,7 @@ const touroUlt: SkillLogic = {
       if (other && !isFoe(other, u)) break;
       if (other && !trampled.has(other)) {
         trampled.add(other);
-        damage(ctx, other, u.atk, { source: u });
+        damage(ctx, other, 2 * u.atk, { source: u });
         if (alive(other)) {
           const [a, b] = perpendicular(d);
           const side = freeCell(s, add(p, a)) ? a : freeCell(s, add(p, b)) ? b : a;
@@ -215,8 +220,8 @@ const gemeos: SkillLogic = {
 };
 
 /**
- * Imortal Dividido: os irmãos trocam de lugar e cada um golpeia todos os inimigos colados. Alhena
- * (5º Despertar): +1 em cada golpe, e os atingidos ficam marcados.
+ * Imortal Dividido: os irmãos trocam de lugar e cada um golpeia todos os inimigos colados com o dobro
+ * do ataque. Alhena (5º Despertar): +1 em cada golpe, e os atingidos ficam marcados.
  */
 const gemeosUlt = selfCast(
   "gold",
@@ -227,7 +232,7 @@ const gemeosUlt = selfCast(
     if (aw(u, 5)) proc(ctx, u, 5);
     for (const who of [u, twin]) {
       const near = foesOf(ctx.s, u).filter((o) => isAdjacent(o, who));
-      strikeAround(ctx, who, who.atk + (aw(u, 5) ? 1 : 0));
+      strikeAround(ctx, who, 2 * who.atk + (aw(u, 5) ? 1 : 0));
       if (aw(u, 5)) for (const e of near) if (alive(e)) mark(ctx, e, who);
     }
   },
@@ -269,7 +274,7 @@ const cancer: SkillLogic = {
   },
 };
 
-/** Maré Alta: vira para o lado escolhido e puxa para colados todos os inimigos em linha à frente (Tarf, 5º: e eles levam o ataque do Câncer). */
+/** Maré Alta: vira para o lado escolhido, puxa para colados todos os inimigos em linha à frente e os belisca com o ataque (Tarf, 5º: e ficam presos). */
 const cancerUlt: SkillLogic = {
   steps: 1,
   aim: "dir",
@@ -294,9 +299,10 @@ const cancerUlt: SkillLogic = {
       if (gap > 0) push(ctx, e, opposite(d), { steps: gap, source: u });
       pulled.push(e);
     }
-    if (!aw(u, 5) || pulled.length === 0) return;
-    proc(ctx, u, 5);
     for (const e of pulled) damage(ctx, e, u.atk, { source: u });
+    const held = aw(u, 5) ? pulled.filter(alive) : [];
+    if (held.length > 0) proc(ctx, u, 5);
+    for (const e of held) root(ctx, e);
   },
 };
 
@@ -331,7 +337,7 @@ const leao = melee({
   },
 });
 
-/** Salto Real: salta até 4 casas por cima das unidades e golpeia todos os inimigos colados (Rasalas, 5º: +1, e ruge se abater). */
+/** Salto Real: salta até 4 casas por cima das unidades e golpeia com o dobro do ataque todos os inimigos colados (Rasalas, 5º: +1, e ruge se abater). */
 const leaoUlt: SkillLogic = {
   steps: 1,
   aim: "cell",
@@ -341,7 +347,7 @@ const leaoUlt: SkillLogic = {
     teleport(ctx, u, pick!);
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "gold" });
     const near = foesOf(ctx.s, u).filter((o) => isAdjacent(o, u));
-    strikeAround(ctx, u, u.atk + (aw(u, 5) ? 1 : 0));
+    strikeAround(ctx, u, 2 * u.atk + (aw(u, 5) ? 1 : 0));
     if (!aw(u, 5) || !near.some((e) => !alive(e))) return;
     proc(ctx, u, 5);
     roar(ctx, u);
@@ -533,7 +539,7 @@ const sagitario: SkillLogic = {
   },
 };
 
-/** Centro da Galáxia: 2 de dano (Nunki, 5º: 3) em todos os inimigos da linha e da coluna da casa escolhida. */
+/** Centro da Galáxia: o ataque do Sagitário (Nunki, 5º: +1) em todos os inimigos da linha e da coluna da casa escolhida. */
 const inCross = (s: BattleState, u: Unit, p: Pos) => foesOf(s, u).filter((e) => cells(e).some((c) => c.x === p.x || c.y === p.y));
 const sagitarioUlt: SkillLogic = {
   steps: 1,
@@ -547,7 +553,7 @@ const sagitarioUlt: SkillLogic = {
   resolve(ctx, u, [pick]) {
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "gold" });
     if (aw(u, 5)) proc(ctx, u, 5);
-    for (const e of inCross(ctx.s, u, pick!)) damage(ctx, e, aw(u, 5) ? 3 : 2, { source: u, via: "ranged" });
+    for (const e of inCross(ctx.s, u, pick!)) damage(ctx, e, u.atk + (aw(u, 5) ? 1 : 0), { source: u, via: "ranged" });
   },
 };
 
@@ -588,16 +594,20 @@ const capricornio: SkillLogic = {
 };
 
 /**
- * Solstício: o Sol dá meia-volta e todas as intenções inimigas giram 180° (Yen, 5º: e os aliados
- * ganham 2 de escudo). No duelo não há intenção: os heróis adversários dão meia-volta.
+ * Solstício: o Sol dá meia-volta, todas as intenções inimigas giram 180° e quem tinha intenção leva
+ * metade do ataque do Capricórnio, arredondada para cima (Yen, 5º: e os aliados ganham 2 de escudo).
+ * No duelo não há intenção: os heróis adversários dão meia-volta e levam a mesma metade.
  */
+export const solsticeBurn = (u: Unit) => Math.ceil(u.atk / 2);
 const capricornioUlt = selfCast(
   "gold",
   (ctx, u) => {
+    const turned: Unit[] = [];
     for (const intent of ctx.s.intents) {
       intent.dir = opposite(intent.dir);
       const e = byId(ctx.s, intent.unitId);
       if (e) e.facing = intent.dir;
+      if (e && !turned.includes(e)) turned.push(e);
       ctx.events.push({ t: "intent", id: intent.unitId });
     }
     if (ctx.s.pvp) {
@@ -605,8 +615,10 @@ const capricornioUlt = selfCast(
         if (e.facing === undefined) continue;
         e.facing = opposite(e.facing);
         ctx.events.push({ t: "buff", id: e.id, label: "Solstício" });
+        if (!turned.includes(e)) turned.push(e);
       }
     }
+    for (const e of turned) damage(ctx, e, solsticeBurn(u), { source: u, via: "beam" });
     if (!aw(u, 5)) return;
     proc(ctx, u, 5);
     for (const h of alliesOf(ctx.s, u)) addShield(ctx, h, 2);
@@ -660,7 +672,7 @@ const aquario: SkillLogic = {
   },
 };
 
-/** Dilúvio: todas as unidades do tabuleiro andam 1 casa na direção escolhida, com volta pela borda (Sadalmelik, 5º: e os inimigos levam 2). */
+/** Dilúvio: todas as unidades do tabuleiro andam 1 casa na direção escolhida, com volta pela borda, e os inimigos levam o ataque do Aquário (Sadalmelik, 5º: +2). */
 const aquarioUlt: SkillLogic = {
   steps: 1,
   aim: "dir",
@@ -669,9 +681,8 @@ const aquarioUlt: SkillLogic = {
   resolve(ctx, u, [pick]) {
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "gold" });
     flow(ctx, u, ctx.s.units.filter(alive), pickDir(u, pick!));
-    if (!aw(u, 5)) return;
-    proc(ctx, u, 5);
-    for (const e of foesOf(ctx.s, u)) damage(ctx, e, 2, { source: u, via: "ranged" });
+    if (aw(u, 5)) proc(ctx, u, 5);
+    for (const e of foesOf(ctx.s, u)) damage(ctx, e, u.atk + (aw(u, 5) ? 2 : 0), { source: u, via: "ranged" });
   },
 };
 
@@ -742,7 +753,7 @@ const peixes: SkillLogic = {
   },
 };
 
-/** Maré Viva: cura 4 todos os aliados e refaz o Cordão entre os dois que ela escolher (Alpherg, 5º: cura 5 e dá 1 de escudo). */
+/** Maré Viva: cura 4 (+1 a cada 10 níveis) todos os aliados e refaz o Cordão entre os dois que ela escolher (Alpherg, 5º: +1 e 1 de escudo). */
 const peixesUlt: SkillLogic = {
   steps: 2,
   aim: "cell",
@@ -757,7 +768,7 @@ const peixesUlt: SkillLogic = {
     if (aw(u, 5)) proc(ctx, u, 5);
     for (const h of alliesOf(ctx.s, u)) {
       if (h === u) continue;
-      heal(ctx, h, aw(u, 5) ? 5 : 4, { source: u });
+      heal(ctx, h, (aw(u, 5) ? 5 : 4) + levelBonus(u), { source: u });
       if (aw(u, 5)) addShield(ctx, h, 1);
     }
     tie(ctx, a, b);

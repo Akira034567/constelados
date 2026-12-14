@@ -48,7 +48,7 @@ describe("dados dos Despertares", () => {
     expect(ultCostFor("escorpiao", 3)).toBe(4);
     expect(ultCostFor("escorpiao", 4)).toBe(3);
     expect(ultCostFor("cassiopeia", 4)).toBe(3);
-    expect(ultCostFor("orion", 4)).toBe(4);
+    expect(ultCostFor("orion", 4)).toBe(3);
     expect(ultCostFor("lince", 6)).toBe(0);
     for (const id of HERO_IDS.filter((h) => AWAKENINGS[h][0]!.special && HEROES[h].ultCost > 0)) {
       expect(ultCostFor(id, 4), id).toBe(HEROES[id].ultCost - 1);
@@ -63,7 +63,7 @@ describe("dados dos Despertares", () => {
       seed: "despertar",
     }).state;
     expect(byId(s, "h:orion")!.awakening).toBe(4);
-    expect(byId(s, "h:orion")!.ultCost).toBe(4);
+    expect(byId(s, "h:orion")!.ultCost).toBe(3);
   });
 });
 
@@ -90,12 +90,12 @@ describe("Escorpião", () => {
   });
 
   it("Shaula: o Bote Final executa com 40%", () => {
-    const f = foe("buraco", 4, 0, { poison: 1, hp: 6 });
+    const f = foe("buraco", 4, 0, { poison: 1, hp: 14, maxHp: 20 });
     const { state: s, events } = applyCommand(
       board([hero("escorpiao", 0, 5, { ult: 3, awakening: 5 }), f]),
       ult("h:escorpiao", { x: 4, y: 0 }),
     );
-    // 6 − 4 = 2 ≤ 40% de 6 (2): executado. Com 30% (1) ele sobreviveria.
+    // 14 − 6 (o dobro do ataque) = 8 ≤ 40% de 20 (8): executado. Com 30% (6) ele sobreviveria.
     expect(hp(s, f.id)).toBe(0);
     expect(procs(events)).toContain(5);
   });

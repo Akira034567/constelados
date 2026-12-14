@@ -46,11 +46,12 @@ describe("★6 Nova", () => {
   });
 
   it("Áries — Carga do Carneiro: avança até a borda e arremessa os inimigos para os lados", () => {
-    const f = foe("fragmento", 2, 3);
+    const f = foe("fragmento", 2, 3, { hp: 9, maxHp: 9 });
     const s = runUlt(board([hero("aries", 2, 5, { ult: 4 }), f]), "aries", { x: 2, y: 4 });
     expect(at(s, "h:aries")).toEqual({ x: 2, y: 0 });
     expect(at(s, f.id)).toEqual({ x: 4, y: 3 });
-    expect(hp(s, f.id)).toBe(2);
+    // Voou 2 casas: o ataque do Áries (3) + 2.
+    expect(hp(s, f.id)).toBe(4);
   });
 
   it("Touro — regra quebrada: a Chifrada empurra até o Eclipse imóvel", () => {
@@ -73,14 +74,16 @@ describe("★6 Nova", () => {
     expect(byId(t, g.id)!.marked).toBeGreaterThan(0);
   });
 
-  it("Touro — Estouro da Manada atravessa inimigos, fere e joga para os lados", () => {
-    const a = foe("fragmento", 2, 3);
-    const b = foe("fragmento", 2, 1);
+  it("Touro — Estouro da Manada atravessa inimigos, fere o dobro e joga para os lados", () => {
+    const a = foe("fragmento", 2, 3, { hp: 9, maxHp: 9 });
+    const b = foe("fragmento", 2, 1, { hp: 9, maxHp: 9 });
     const s = runUlt(board([hero("touro", 2, 5, { ult: 4 }), a, b]), "touro", { x: 2, y: 4 });
     expect(at(s, "h:touro")).toEqual({ x: 2, y: 0 });
     expect(at(s, a.id)).toEqual({ x: 3, y: 3 });
     expect(at(s, b.id)).toEqual({ x: 3, y: 1 });
-    expect(hp(s, a.id)).toBe(2);
+    // O dobro do ataque (3).
+    expect([hp(s, a.id), hp(s, b.id)]).toEqual([3, 3]);
+    expect(byId(s, a.id)!.stunned ?? 0).toBe(0);
   });
 
   it("Gêmeos — regra quebrada: duas peças numa vaga, uma barra de HP", () => {
@@ -117,8 +120,8 @@ describe("★6 Nova", () => {
     const between = foe("fragmento", 2, 3);
     const s = board([hero("gemeos", 0, 3, { twin: "h:gemeos:polux" }), hero("gemeos", 4, 3, { id: "h:gemeos:polux", twin: "h:gemeos" }), between]);
     expect(takenBonus(s, between, "ranged")).toBe(1);
-    const l = foe("fragmento", 0, 4);
-    const r = foe("fragmento", 4, 4);
+    const l = foe("fragmento", 0, 4, { hp: 9, maxHp: 9 });
+    const r = foe("fragmento", 4, 4, { hp: 9, maxHp: 9 });
     const t = runUlt(
       board([hero("gemeos", 1, 4, { twin: "h:gemeos:polux", ult: 4 }), hero("gemeos", 3, 4, { id: "h:gemeos:polux", twin: "h:gemeos", ult: 4 }), l, r]),
       "gemeos",
@@ -126,8 +129,9 @@ describe("★6 Nova", () => {
     );
     expect(at(t, "h:gemeos")).toEqual({ x: 3, y: 4 });
     expect(at(t, "h:gemeos:polux")).toEqual({ x: 1, y: 4 });
-    expect(hp(t, l.id)).toBe(2);
-    expect(hp(t, r.id)).toBe(2);
+    // O dobro do ataque (3) em cada colado.
+    expect(hp(t, l.id)).toBe(3);
+    expect(hp(t, r.id)).toBe(3);
   });
 
   it("Câncer — regra quebrada: dano pela frente é zerado", () => {
@@ -155,7 +159,8 @@ describe("★6 Nova", () => {
     const tide = runUlt(board([hero("cancer", 2, 5, { ult: 4 }), near, far]), "cancer", { x: 2, y: 4 });
     expect(at(tide, near.id)).toEqual({ x: 2, y: 4 });
     expect(at(tide, far.id)).toEqual({ x: 2, y: 3 });
-    expect(hp(tide, far.id)).toBe(5);
+    // Os puxados levam o ataque do Câncer (3).
+    expect([hp(tide, near.id), hp(tide, far.id)]).toEqual([2, 2]);
     expect(byId(tide, "h:cancer")!.facing).toBe(UP);
   });
 
@@ -173,11 +178,12 @@ describe("★6 Nova", () => {
     const s = run(board([hero("leao", 2, 4), prey, near]), "leao", { x: 2, y: 3 });
     expect(hp(s, prey.id)).toBe(0);
     expect(intentDamage(s, byId(s, near.id)!)).toBe(1);
-    const a = foe("fragmento", 1, 1);
-    const b = foe("fragmento", 3, 1);
+    const a = foe("fragmento", 1, 1, { hp: 9, maxHp: 9 });
+    const b = foe("fragmento", 3, 1, { hp: 9, maxHp: 9 });
     const t = runUlt(board([hero("leao", 2, 5, { ult: 4 }), a, b]), "leao", { x: 2, y: 1 });
     expect(at(t, "h:leao")).toEqual({ x: 2, y: 1 });
-    expect([hp(t, a.id), hp(t, b.id)]).toEqual([2, 2]);
+    // O dobro do ataque (3).
+    expect([hp(t, a.id), hp(t, b.id)]).toEqual([3, 3]);
   });
 
   it("Virgem — Espiga cura 3 e dá escudo; Colheita enche 1 de carga", () => {
@@ -246,10 +252,10 @@ describe("★6 Nova", () => {
     expect(moveOptions(other, "h:flecha").size).toBe(0);
   });
 
-  it("Sagitário — Centro da Galáxia: 2 em toda a linha e a coluna escolhidas", () => {
+  it("Sagitário — Centro da Galáxia: o ataque dele em toda a linha e a coluna escolhidas", () => {
     const units = [foe("fragmento", 2, 2), foe("fragmento", 4, 2), foe("fragmento", 2, 0), foe("fragmento", 0, 0)];
     const s = runUlt(board([hero("sagitario", 0, 5, { ult: 4 }), ...units]), "sagitario", { x: 2, y: 2 });
-    expect(units.map((u) => hp(s, u.id))).toEqual([3, 3, 3, 5]);
+    expect(units.map((u) => hp(s, u.id))).toEqual([2, 2, 2, 5]);
   });
 
   it("Capricórnio — regra quebrada: alterna entre Guardião e Místico no meio da luta", () => {
@@ -272,13 +278,15 @@ describe("★6 Nova", () => {
     expect(byId(back, "h:capricornio")!.move).toBe(3);
   });
 
-  it("Capricórnio — Solstício gira 180° todas as intenções", () => {
+  it("Capricórnio — Solstício gira 180° todas as intenções e queima quem ia atacar", () => {
     const f = foe("fragmento", 2, 3);
     const s = runUlt(board([hero("capricornio", 2, 4, { form: "cabra", ult: 5 }), f], [{ unitId: f.id, kind: "strike", dir: DOWN }]), "capricornio", {
       x: 2,
       y: 4,
     });
     expect(s.intents[0]!.dir).toBe(UP);
+    // Metade do ataque (3), para cima: 2.
+    expect(hp(s, f.id)).toBe(3);
     expect(hp(enemyPhase(s), "h:capricornio")).toBe(HEROES.capricornio.stats.hp);
   });
 

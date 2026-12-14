@@ -251,7 +251,7 @@ encerra partida abandonada.
 - **Telemetria:** toda partida guarda os esquadrões, quem começou e o resultado. As views
   `pvp_herois` (escolha e vitória por herói) e `pvp_primeiro` (vitória de quem começa) saem daí.
 - **Ajuste:** só em `src/game/data/pvp.ts`, nunca nos kits (o PvE não muda).
-- **Primeira medição (14/12/2026, `--n 2000`, nível 20, sem despertar):** quem abre vence 49,8%,
+- **Primeira medição (14/12/2026, `--n 2000`, nível 20, sem despertar; feita ANTES do rework das ults, `ff0fb40` — refazer com `npm run simular -- --n 2000 --seed equilibrio`):** quem abre vence 49,8%,
   o segundo 49,1%, empate 1,1% (o corredor é o tabuleiro mais torto: 52,4% para quem abre). 75% das
   lutas acabam por eliminação, em 9,8 rodadas em média. O desequilíbrio está entre heróis: 83 de 100
   fora da faixa 45–55% (Órion 80%, Touro 76% no alto; Vela 25%, Bússola 28% embaixo) e ★6 vence 59%

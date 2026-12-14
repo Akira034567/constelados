@@ -279,7 +279,13 @@ export function skillTargets(s: BattleState, unitId: string, slot: SkillSlot, pi
   if (slot === "ult" && (u.ultCost === 0 || u.ult < u.ultCost)) return [];
   const logic = skillLogic(u, slot);
   if (!logic) return [];
-  return s.pvp ? duelTargets(s, u, slot, logic, picks) : logic.targets(s, u, picks);
+  // Só oferece a escolha que dá para levar até o fim: numa ação de vários passos, um primeiro alvo
+  // sem segundo possível (o Cordão com um aliado só) deixaria o jogador preso no meio da mira. No
+  // duelo, os passos seguintes contam só alvos que podem ser mirados (`openTargets`).
+  const next = (chosen: Pos[]): Pos[] => (s.pvp ? openTargets(s, u, logic, chosen) : logic.targets(s, u, chosen));
+  const completes = (chosen: Pos[]): boolean => chosen.length >= logic.steps || next(chosen).some((p) => completes([...chosen, p]));
+  const options = s.pvp ? duelTargets(s, u, slot, logic, picks) : logic.targets(s, u, picks);
+  return picks.length + 1 >= logic.steps ? options : options.filter((p) => completes([...picks, p]));
 }
 
 // ------------------------------------------------------------------ duelo: miras entre heróis

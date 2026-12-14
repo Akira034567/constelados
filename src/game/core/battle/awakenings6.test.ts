@@ -109,7 +109,8 @@ describe("Gêmeos", () => {
     const l = tank(0, 4);
     const r = tank(4, 4);
     const s = playUlt(board([...twins({ x: 1, y: 4 }, { x: 3, y: 4 }, { ult: 3, awakening: 5 }), l, r]), "gemeos", { x: 1, y: 4 }).state;
-    expect([hp(s, l.id), hp(s, r.id)]).toEqual([16, 16]);
+    // O dobro do ataque (3) + 1.
+    expect([hp(s, l.id), hp(s, r.id)]).toEqual([13, 13]);
     expect(byId(s, l.id)!.marked).toBeGreaterThan(0);
     expect(byId(s, r.id)!.marked).toBeGreaterThan(0);
   });
@@ -175,7 +176,8 @@ describe("Leão", () => {
     const c = tank(2, 3);
     const s = playUlt(board([hero("leao", 2, 5, { ult: 3, awakening: 5 }), prey, b, c]), "leao", { x: 2, y: 1 }).state;
     expect(hp(s, prey.id)).toBe(0);
-    expect(hp(s, b.id)).toBe(16);
+    // O dobro do ataque (3) + 1.
+    expect(hp(s, b.id)).toBe(13);
     // O Rugido (Adhafera: até 2 casas) enfraquece; o escudo vem do Algieba.
     expect(byId(s, b.id)!.weak).toBeGreaterThan(0);
     expect(byId(s, c.id)!.weak).toBeGreaterThan(0);
@@ -260,10 +262,11 @@ describe("Sagitário", () => {
     expect(byId(play(s0, "sagitario", { x: 2, y: 0 }).state, f.id)!.marked).toBeGreaterThan(0);
   });
 
-  it("Nunki: o Centro da Galáxia fere 3", () => {
+  it("Nunki: o Centro da Galáxia fere +1", () => {
     const f = tank(2, 2);
     const s = playUlt(board([hero("sagitario", 0, 5, { ult: 3, awakening: 5 }), f]), "sagitario", { x: 2, y: 2 }).state;
-    expect(hp(s, f.id)).toBe(17);
+    // O ataque dele (3) + 1.
+    expect(hp(s, f.id)).toBe(16);
   });
 });
 
@@ -330,11 +333,12 @@ describe("Aquário", () => {
     expect(hp(s, "h:corvo")).toBe(7);
   });
 
-  it("Sadalmelik: o Dilúvio fere 2 todos os inimigos", () => {
+  it("Sadalmelik: o Dilúvio fere +2 cada inimigo", () => {
     const a = tank(0, 0);
     const b = tank(4, 2);
     const s = playUlt(board([hero("aquario", 2, 5, { ult: 3, awakening: 5 }), a, b]), "aquario", { x: 2, y: 4 }).state;
-    expect([hp(s, a.id), hp(s, b.id)]).toEqual([18, 18]);
+    // O ataque dele (3) + 2.
+    expect([hp(s, a.id), hp(s, b.id)]).toEqual([15, 15]);
   });
 });
 
