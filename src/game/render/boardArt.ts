@@ -261,6 +261,29 @@ export const dangerTileTexture = (() => {
   return texture(el);
 })();
 
+/** O dano somado de uma casa em perigo ("−4"), numa plaquinha para deitar no canto da casa. */
+const dangerNumbers = new Map<number, THREE.CanvasTexture | null>();
+export function dangerNumberTexture(amount: number): THREE.CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const cached = dangerNumbers.get(amount);
+  if (cached !== undefined) return cached;
+  const [el, g] = canvas(128, 80);
+  roundRect(g, 4, 4, 120, 72, 30);
+  g.fillStyle = "rgba(48,6,20,0.9)";
+  g.fill();
+  g.lineWidth = 5;
+  g.strokeStyle = "rgba(255,120,145,0.95)";
+  g.stroke();
+  g.fillStyle = "#ffffff";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.font = `800 ${amount >= 10 ? 46 : 52}px "Outfit Variable", system-ui, sans-serif`;
+  g.fillText(`−${amount}`, 64, 43);
+  const t = texture(el);
+  dangerNumbers.set(amount, t);
+  return t;
+}
+
 /** Anel tracejado (seleção), girado no chão. */
 export const dashedRingTexture = (() => {
   if (typeof document === "undefined") return null;

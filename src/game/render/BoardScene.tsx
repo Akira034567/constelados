@@ -9,6 +9,7 @@ import {
   dirToward,
   facingOf,
   intentCells,
+  intentDamage,
   key,
   moveOptions,
   same,
@@ -17,6 +18,7 @@ import {
   threatens,
   unitAt,
   type BattleEvent,
+  type BattleState,
   type Unit,
 } from "../core/battle";
 import type { Dir, Pos } from "../core/types";
@@ -49,6 +51,7 @@ import {
   BOARD_W,
   BOARD_WALLS,
   boardTextureFor,
+  dangerNumberTexture,
   dangerTileTexture,
   dashedRingTexture,
   dotTexture,
@@ -621,9 +624,43 @@ function Highlights() {
         <Overlay key={i} cell={o.cell} tone={o.tone} lift={o.lift} />
       ))}
       {dragPath && <MovePath path={dragPath} danger={threatAt(state, hovered!)} />}
+      {state.phase === "player" && (selected?.side === "hero" || dragId) && <DangerNumbers state={state} />}
       <IntentTelegraphs queue={queue} focus={focusEnemy} />
       <PreviewTrails />
       <AimIndicator />
+    </group>
+  );
+}
+
+/**
+ * O dano somado de cada casa listrada, deitado no canto da casa (de frente para a câmera): com um
+ * herói escolhido ou sendo arrastado, o jogador vê quanto custa parar ali sem abrir nada.
+ */
+function DangerNumbers({ state }: { state: BattleState }) {
+  const sums = new Map<string, { cell: Pos; amount: number }>();
+  for (const intent of state.intents) {
+    const attacker = byId(state, intent.unitId);
+    if (!attacker || attacker.hp <= 0 || !threatens(intent.kind)) continue;
+    const amount = intentDamage(state, attacker);
+    if (amount <= 0) continue;
+    for (const cell of intentCells(state, intent)) {
+      if (!inBoard(cell)) continue;
+      const row = sums.get(key(cell));
+      if (row) row.amount += amount;
+      else sums.set(key(cell), { cell, amount });
+    }
+  }
+  return (
+    <group>
+      {[...sums.values()].map(({ cell, amount }) => {
+        const p = toWorld(cell.x, cell.y);
+        return (
+          <mesh key={key(cell)} position={[p.x + 0.2, 0.03, p.z + 0.27]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={4}>
+            <planeGeometry args={[0.52, 0.325]} />
+            <meshBasicMaterial map={dangerNumberTexture(amount)} transparent depthWrite={false} toneMapped={false} />
+          </mesh>
+        );
+      })}
     </group>
   );
 }

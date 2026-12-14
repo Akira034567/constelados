@@ -214,7 +214,9 @@ A tela responde sempre a quatro perguntas: **quem ataca, quando, quanto e onde**
   apagam com um ✓. Tocar no chip seleciona o inimigo.
 - **No tabuleiro:** as casas que vão ser atingidas ficam listradas; uma seta sai de cada inimigo
   até o alvo; o selo com o número da ordem fica sobre a vida do inimigo; o herói ameaçado mostra
-  "−N" em vermelho.
+  "−N" em vermelho. Com um herói escolhido (ou sendo arrastado), cada casa listrada ganha no canto
+  uma plaquinha com o **dano somado** de todos os ataques que caem ali ("−10" onde dois golpes de 5
+  se cruzam), para escolher onde parar sem abrir nada. É o dano do ataque, antes de armadura e escudo.
 - **Placa de vida:** barra segmentada (um traço a cada 5 de HP), escudo ◆ e veneno ☠ ao lado, e a
   **carga da ultimate em estrelas** logo abaixo, que vão se acendendo. Todas acesas: pronta.
   Prévia de dano aparece como um fantasma piscando na barra.
