@@ -5,6 +5,7 @@ import {
   ChevronRight,
   CircleHelp,
   Crown,
+  FastForward,
   Footprints,
   Hourglass,
   Info,
@@ -59,12 +60,14 @@ import {
   loadBattle,
   previewSeen,
   select,
+  setEnemySpeed,
   startAim,
   transformSelected,
   undoMove,
   updateAim,
   useBattle,
 } from "../store/battle";
+import { BATTLE_SPEEDS } from "../store/battleClock";
 import {
   battleCode,
   battleMode,
@@ -721,6 +724,8 @@ function IntentChip({ info, selected }: { info: IntentInfo; selected: boolean })
 /** Aviso rápido de quem joga agora: só o título, sem instrução (o jogador já sabe o que fazer). */
 function PhaseBanner({ phase, turn }: { phase: BattleState["phase"]; turn: number }) {
   const [shown, setShown] = useState<{ title: string; enemy: boolean } | null>(null);
+  // Na vez do Eclipse em 2× ou 3×, o aviso também sai mais cedo (os ataques começam antes).
+  const speed = useMeta((s) => s.save.settings.battleSpeed);
   useEffect(() => {
     if (phase !== "player" && phase !== "enemy") return setShown(null);
     setShown(
@@ -729,9 +734,9 @@ function PhaseBanner({ phase, turn }: { phase: BattleState["phase"]; turn: numbe
         : { title: turn === 1 ? "Que comece a luta" : `Turno ${turn}`, enemy: false },
     );
     // O aviso do inimigo sai antes: o primeiro ataque dele começa logo depois (`runEnemyPhase`).
-    const id = setTimeout(() => setShown(null), phase === "enemy" ? 560 : 950);
+    const id = setTimeout(() => setShown(null), phase === "enemy" ? 560 / speed : 950);
     return () => clearTimeout(id);
-  }, [phase, turn]);
+  }, [phase, turn]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <AnimatePresence>
       {shown && (
@@ -1402,7 +1407,35 @@ function EnemyTurnDock({ state }: { state: BattleState }) {
         </div>
       </div>
       {current && <IntentCard info={current} live />}
+      <SpeedButton />
     </div>
+  );
+}
+
+/**
+ * A velocidade da vez do Eclipse: 1×, 2× e 3×, um toque passa para a seguinte e fica guardada. Tocar
+ * no campo durante a vez do Eclipse apressa só o ataque em curso.
+ */
+function SpeedButton() {
+  const speed = useMeta((s) => s.save.settings.battleSpeed);
+  const next = BATTLE_SPEEDS[(BATTLE_SPEEDS.indexOf(speed) + 1) % BATTLE_SPEEDS.length]!;
+  return (
+    <motion.button
+      type="button"
+      whileTap={{ scale: 0.88 }}
+      onClick={() => {
+        haptic("tap");
+        sfx("tap");
+        setEnemySpeed(next);
+      }}
+      aria-label={`Velocidade da vez do Eclipse: ${speed}×. Tocar muda para ${next}×`}
+      className={`flex h-11 shrink-0 items-center gap-0.5 rounded-full px-2.5 text-[14px] font-extrabold tabular-nums ring-1 ${
+        speed > 1 ? "bg-danger/15 text-[#ffc2cd] ring-danger/40" : "well text-dim ring-white/10"
+      }`}
+    >
+      <FastForward size={15} className={speed > 1 ? "fill-current" : ""} />
+      {speed}×
+    </motion.button>
   );
 }
 

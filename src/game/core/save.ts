@@ -24,6 +24,8 @@ export interface Settings {
   reducedMotion: boolean;
   sound: boolean;
   haptics: boolean;
+  /** Velocidade das animações na vez do Eclipse (1×, 2× ou 3×). */
+  battleSpeed: 1 | 2 | 3;
 }
 
 export interface OwnedHero {
@@ -201,7 +203,7 @@ export interface SaveData {
 
 export function defaultSettings(): Settings {
   const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  return { quality: "medium", reducedMotion: reduced, sound: true, haptics: true };
+  return { quality: "medium", reducedMotion: reduced, sound: true, haptics: true, battleSpeed: 1 };
 }
 
 export function createDefaultSave(seed = randomSeed(), now = new Date()): SaveData {
@@ -462,6 +464,7 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
       reducedMotion: bool(settingsDoc.reducedMotion, base.settings.reducedMotion),
       sound: bool(settingsDoc.sound, true),
       haptics: bool(settingsDoc.haptics, true),
+      battleSpeed: settingsDoc.battleSpeed === 2 || settingsDoc.battleSpeed === 3 ? settingsDoc.battleSpeed : 1,
     },
     stats: {
       pulls: num(statsDoc.pulls, 0),

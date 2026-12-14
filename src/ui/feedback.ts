@@ -1005,7 +1005,8 @@ const IMPACT: Record<FxStyle, Sound | Cue> = {
  * Sons de uma leva de eventos da batalha, cada um agendado no instante em que a animação dele começa
  * (`at`, em `performance.now()`), para o som andar junto com a cena.
  */
-export function battleSfx(items: { at: number; event: BattleEvent }[]): void {
+/** `at` já na hora da página; `rate`: a velocidade da batalha (os passos de um movimento se aproximam). */
+export function battleSfx(items: { at: number; event: BattleEvent }[], rate = 1): void {
   if (!soundOn()) return;
   try {
     let style: FxStyle | null = null;
@@ -1015,7 +1016,7 @@ export function battleSfx(items: { at: number; event: BattleEvent }[]): void {
       switch (event.t) {
         case "move":
           // Um "toc" por casa, no pouso de cada pulinho (110 ms por casa, como a cena).
-          for (let i = 1; i < event.path.length; i++) cue("step", audioTimeOf(at + 110 * i), i === event.path.length - 1 ? 1 : 0.5);
+          for (let i = 1; i < event.path.length; i++) cue("step", audioTimeOf(at + (110 * i) / rate), i === event.path.length - 1 ? 1 : 0.5);
           break;
         case "attack":
           style = event.style;

@@ -2,6 +2,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import type * as THREE from "three";
 import { useBattle } from "../../../store/battle";
+import { battleNow, battleRate } from "../../../store/battleClock";
 import { useMeta } from "../../../store/meta";
 import { useReducedMotion } from "../quality";
 import { VfxDirector } from "./director";
@@ -29,7 +30,8 @@ export function BattleVfx() {
 
   useFrame((_, delta) => {
     const { fx, state } = useBattle.getState();
-    director.frame(fx, state, performance.now(), Math.min(delta, 0.05));
+    // No relógio da batalha: na vez do Eclipse em 2× ou 3×, os efeitos correm junto.
+    director.frame(fx, state, battleNow(), Math.min(delta, 0.05) * battleRate());
     const material = dim.material as THREE.ShaderMaterial;
     material.uniforms.uAlpha!.value = director.dim;
     dim.visible = director.dim > 0.004;

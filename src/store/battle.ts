@@ -21,7 +21,8 @@ import {
 import type { Dir, Pos } from "../game/core/types";
 import { threatOn } from "../ui/battleInfo";
 import { battleSfx, haptic, sfx, stopBattleSfx } from "../ui/feedback";
-import { finishBattle, persistBattle, type BattleReport } from "./meta";
+import { battleNow, battleRate, battleWait, HURRY_RATE, realTimeOf, setBattleRate } from "./battleClock";
+import { finishBattle, persistBattle, updateSettings, useMeta, type BattleReport } from "./meta";
 
 export interface FxItem {
   seq: number;
@@ -128,9 +129,9 @@ function gap(event: BattleEvent): number {
   }
 }
 
-/** Agenda os eventos na linha do tempo e devolve quanto tudo dura. */
+/** Agenda os eventos na linha do tempo (no relógio da batalha) e devolve quanto tudo dura. */
 function pushFx(events: BattleEvent[]): number {
-  const now = performance.now();
+  const now = battleNow();
   let t = 0;
   const items: FxItem[] = [];
   for (const event of events) {
@@ -139,14 +140,17 @@ function pushFx(events: BattleEvent[]): number {
   }
   const keep = get().fx.filter((item) => item.at > now - 2500);
   set({ fx: [...keep, ...items] });
-  // Cada som no instante em que a animação dele começa.
-  battleSfx(items);
+  // Cada som no instante em que a animação dele começa (na hora da página, no ritmo de agora).
+  battleSfx(
+    items.map((i) => ({ ...i, at: realTimeOf(i.at) })),
+    battleRate(),
+  );
   const ult = items.find(
     (i) => i.event.t === "ult" || i.event.t === "supernova",
   );
   if (ult) haptic("heavy");
   const hit = items.find((i) => i.event.t === "damage");
-  if (hit) setTimeout(() => haptic("hit"), Math.max(0, hit.at - now));
+  if (hit) setTimeout(() => haptic("hit"), Math.max(0, (hit.at - now) / battleRate()));
   return t;
 }
 
@@ -173,6 +177,7 @@ function nextReady(
 export function loadBattle(state: BattleState): void {
   session++;
   queued = null;
+  setBattleRate(1);
   set({
     state,
     selectedId: null,
@@ -213,8 +218,11 @@ function checkEnd(delay: number): void {
     preview: null,
   });
   const current = session;
-  void wait(delay + 700).then(() => {
+  void battleWait(delay)
+    .then(() => wait(700))
+    .then(() => {
     if (current !== session) return;
+    setBattleRate(1);
     const outcome = finishBattle(state);
     sfx(outcome.won ? "victory" : "defeat");
     haptic(outcome.won ? 5 : "heavy");
@@ -395,7 +403,7 @@ export function confirmSkill(): void {
   queued = null;
   const current = session;
   const duration = commit(result);
-  void wait(duration).then(() => {
+  void battleWait(duration).then(() => {
     if (current !== session || get().finished) return;
     set({ busy: false });
     // A habilidade tocada durante a animação arma agora, no herói que estiver escolhido.
@@ -548,21 +556,43 @@ export function endTurn(): void {
   void runEnemyPhase(session);
 }
 
-/** A fase inimiga anda um ataque por vez, com pausa para cada um ser lido. */
+/** A velocidade escolhida para a vez do Eclipse (1×, 2× ou 3×). */
+const enemySpeed = (): number => useMeta.getState().save.settings.battleSpeed;
+
+/**
+ * A fase inimiga anda um ataque por vez, com pausa para cada um ser lido, no ritmo escolhido (o
+ * relógio da batalha corre 1×, 2× ou 3×). Um toque no campo apressa o ataque em curso.
+ */
 async function runEnemyPhase(current: number): Promise<void> {
   set({ busy: true });
   let state = get().state;
-  // Espera o aviso "Vez do Eclipse" sair da frente do tabuleiro.
-  await wait(720);
+  // Espera o aviso "Vez do Eclipse" sair da frente do tabuleiro (ele também encurta com a velocidade).
+  await wait(720 / enemySpeed());
   while (state && state.phase === "enemy") {
     if (current !== session) return;
+    setBattleRate(enemySpeed());
     const result = advanceEnemyPhase(state);
     const duration = commit(result);
     state = result.state;
-    await wait(duration + 260);
+    await battleWait(duration + 260);
   }
-  if (current === session && !get().finished)
+  if (current !== session) return;
+  if (!get().finished) {
+    setBattleRate(1);
     set({ busy: false, selectedId: state ? nextReady(state) : null });
+  }
+}
+
+/** Toque no campo durante a vez do Eclipse: o ataque em curso anda bem mais rápido. */
+export function hurryEnemy(): void {
+  if (get().state?.phase !== "enemy" || get().finished) return;
+  if (battleRate() < HURRY_RATE) setBattleRate(HURRY_RATE);
+}
+
+/** Troca (e guarda) a velocidade da vez do Eclipse; já vale para o ataque em curso. */
+export function setEnemySpeed(speed: 1 | 2 | 3): void {
+  updateSettings({ battleSpeed: speed });
+  if (get().state?.phase === "enemy" && !get().finished && battleRate() < HURRY_RATE) setBattleRate(speed);
 }
 
 /** A casa é alvo do passo que está sendo mirado agora? */
@@ -638,6 +668,7 @@ export function setDrag(id: string | null, hovered: Pos | null = null): void {
 
 export function leaveBattle(): void {
   session++;
+  setBattleRate(1);
   stopBattleSfx();
   aimBase = null;
   queued = null;

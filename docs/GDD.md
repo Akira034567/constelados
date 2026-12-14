@@ -220,7 +220,10 @@ A tela responde sempre a quatro perguntas: **quem ataca, quando, quanto e onde**
   desfazer o passo (↶), a troca de forma do Capricórnio e, mirando, o ✕. Só a mira de dois passos
   (Gêmeos, Câncer, giro da Cassiopeia) ganha uma linha flutuante dizendo o segundo passo. Com
   inimigo: retrato, vida, números e o ataque dele em ícones (ordem, tipo, dano, rostos atingidos).
-  Na vez do Eclipse: quem ataca agora e o progresso da fila. Todos agiram: o painel vira o botão
+  Na vez do Eclipse: quem ataca agora, o progresso da fila e o botão de **velocidade** (1×, 2×, 3×;
+  um toque passa para a seguinte e ela fica guardada). Tudo da vez do Eclipse corre num relógio próprio
+  da batalha: animações, efeitos, sons e pausas aceleram juntos. Tocar no campo nessa hora apressa só
+  o ataque em curso (4×). Todos agiram: o painel vira o botão
   grande **Encerrar turno**. O aviso de turno é só o título; o passo a passo ficou na luta guiada.
   O "Vez do Eclipse" sai da tela antes do primeiro ataque inimigo, para não cobrir o efeito dele.
 - **Barra de cima:** pausa à esquerda (continuar, como jogar e sair; a luta fica salva), o turno com

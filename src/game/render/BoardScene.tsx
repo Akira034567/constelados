@@ -29,6 +29,7 @@ import {
   cancelAim,
   dragPointer,
   endAim,
+  hurryEnemy,
   inspect,
   moveSelected,
   select,
@@ -55,6 +56,7 @@ import {
   softRingTexture,
   tileTexture,
 } from "./boardArt";
+import { battleNow, battleRate } from "../../store/battleClock";
 import { boardBridge, isOverHud } from "./boardBridge";
 import { clamp, edgePush, isZoomed, maxZoom, panRange, resetBoardView, useBoardView, ZOOM_EPS } from "./boardView";
 import { EnemyFigure } from "./EnemyFigure";
@@ -253,7 +255,7 @@ function BattleCamera() {
       s.panZ = view.panZ;
     }
     const look = placeCamera(cam, s.zoom, s.panX, s.panZ);
-    const now = performance.now();
+    const now = battleNow();
     const shake = useBattle
       .getState()
       .fx.filter((f) => f.event.t === "damage" && now >= f.at && now - f.at < 180)
@@ -909,7 +911,7 @@ function UnitPiece({ unit }: { unit: Unit }) {
   useFrame((_, delta) => {
     const g = group.current;
     if (!g) return;
-    const now = performance.now();
+    const now = battleNow();
     const { fx, dragId, state } = useBattle.getState();
     const live = state?.units.find((u) => u.id === unit.id) ?? unit;
     let target = toWorld(live.x, live.y, live.size);
@@ -1211,7 +1213,7 @@ function useLabelFade(id: string, height: number, base: number) {
 function FloatingNumbers() {
   const fx = useBattle((s) => s.fx);
   const state = useBattle((s) => s.state);
-  const now = performance.now();
+  const now = battleNow();
   const items = fx.filter((f) => FLOATING.has(f.event.t) && f.at > now - 1200);
   return (
     <>
@@ -1277,7 +1279,8 @@ function floatLabel(e: BattleEvent, kind: string): { text: string; color: string
 }
 
 function FloatText({ at, text, color, big }: { at: number; text: string; color: string; big: boolean }) {
-  const delay = Math.max(0, at - performance.now());
+  const rate = battleRate();
+  const delay = Math.max(0, (at - battleNow()) / rate);
   return (
     <span
       className="block font-extrabold whitespace-nowrap"
@@ -1289,7 +1292,7 @@ function FloatText({ at, text, color, big }: { at: number; text: string; color: 
         paintOrder: "stroke fill",
         textShadow: "0 3px 10px rgba(0,0,0,0.55)",
         opacity: 0,
-        animation: `float-up 1000ms ease-out ${delay}ms forwards`,
+        animation: `float-up ${Math.round(1000 / rate)}ms ease-out ${delay}ms forwards`,
       }}
     >
       {text}
@@ -1378,6 +1381,8 @@ function InputPlane() {
     e.stopPropagation();
     const { state, mode, busy } = useBattle.getState();
     if (!state) return;
+    // Vez do Eclipse: tocar no campo apressa o ataque em curso.
+    if (state.phase === "enemy") hurryEnemy();
     const cell = toCell(e.point);
     const unit = inBoard(cell) ? unitAt(state, cell) : undefined;
     const canDrag = !busy && mode === "idle" && state.phase === "player" && unit?.side === "hero" && moveOptions(state, unit.id).size > 1;
