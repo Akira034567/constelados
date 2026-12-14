@@ -1,4 +1,5 @@
-import type { BattleEvent, BattleState } from "./types";
+import { isFoe, teamOf } from "./grid";
+import type { BattleEvent, BattleState, Unit } from "./types";
 
 /** O que uma peça fez na luta, para o resumo do fim. */
 export interface UnitTally {
@@ -30,6 +31,8 @@ export function recordTally(s: BattleState, events: BattleEvent[], actor: string
   const tally = (s.tally ??= { units: {} });
   const row = (id: string) => (tally.units[id] ??= blank());
   const unit = (id: string | null) => (id ? s.units.find((u) => u.id === id) : undefined);
+  // Do mesmo lado (no duelo, os dois lados são heróis: vale o time).
+  const sameSide = (a: Unit, b: Unit | undefined) => !!b && teamOf(a) === teamOf(b);
   let current = actor;
   for (const e of events) {
     switch (e.t) {
@@ -43,21 +46,21 @@ export function recordTally(s: BattleState, events: BattleEvent[], actor: string
         if (e.amount <= 0) break;
         row(e.id).taken += e.amount;
         const by = unit(current);
-        if (by && by.id !== e.id && by.side !== unit(e.id)?.side) row(by.id).dealt += e.amount;
+        if (by && by.id !== e.id && !sameSide(by, unit(e.id))) row(by.id).dealt += e.amount;
         break;
       }
       case "heal": {
         if (e.amount <= 0) break;
         const by = unit(current);
-        row(by && by.side === unit(e.id)?.side ? by.id : e.id).healed += e.amount;
+        row(by && sameSide(by, unit(e.id)) ? by.id : e.id).healed += e.amount;
         break;
       }
       case "death": {
         const dead = unit(e.id);
         const by = unit(current);
-        if (by && dead && by.side !== dead.side) row(by.id).kills++;
+        if (by && dead && !sameSide(by, dead)) row(by.id).kills++;
         if (dead?.side === "hero" && !tally.firstFall)
-          tally.firstFall = { id: dead.id, kind: dead.kind, turn: s.turn, by: by && by.side === "enemy" ? by.kind : null };
+          tally.firstFall = { id: dead.id, kind: dead.kind, turn: s.turn, by: by && isFoe(by, dead) ? by.kind : null };
         break;
       }
     }

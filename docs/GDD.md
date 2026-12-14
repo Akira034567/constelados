@@ -687,6 +687,6 @@ O conceito é **peças de um tabuleiro astral**.
 |---|---|
 | 0 — fatia vertical (este repo) | gacha completo, 8 heróis, 3 inimigos + chefe, expedição (hoje a Carta Celeste), PWA |
 | 1 — profundidade | ~~níveis de herói~~ (feito: nível, Ascensão Estelar, Nebulosas, Carta Celeste com 100 estágios, tabuleiros grandes com destroços (até 10×10), Elixires, tutorial), ~~Elite, Eventos, Loja de Astrolábios~~ (feito: 50 estágios Elite com Distorções, Provas do ★6 em destaque, Loja semanal, Presentes do dia e Boas-vindas), ~~banners~~ (feito: um por ★6, rotação de 14 dias e Estreia), novos heróis do [elenco de 100](ELENCO.md) |
-| 2 — conta na nuvem | Supabase: save na nuvem e puxadas validadas no servidor (Edge Function) |
+| 2 — conta na nuvem e multijogador | Supabase: o servidor é o dono do save (puxadas e lutas conferidas nele), convidado e conta vinculada, Duelo Estelar (ranqueado e amistoso), Desafio Espelhado, Arena, Expedição a dois e Raide do Eclipse. Desenho em [MULTIJOGADOR.md](MULTIJOGADOR.md) |
 | 3 — arte | modelos GLB animados, trilha sonora, dublagem curta |
 | 4 — lojas | empacotar com Capacitor para Android/iOS |

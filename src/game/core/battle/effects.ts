@@ -1,8 +1,8 @@
 import { ENEMIES, enemyStats, type EnemyKind } from "../../data/enemies";
 import { DOWN, type Dir, type Pos } from "../types";
-import { add, alive, byId, cells, enemies, face, followBody, heroes, inBounds, isAdjacent, key, slide, swapPlan, unitAt } from "./grid";
-import { afterDamage, armorOf, ashes, attackBonus, ignoresShield, immunity, onDeath, onKill, takenBonus } from "./passives";
-import { canDisplace, fieldAt, removeField, root, type DisplaceOptions } from "./status";
+import { add, alive, alliesOf, byId, cells, face, foesOf, followBody, inBounds, isAdjacent, isFoe, key, same, slide, swapPlan, unitAt } from "./grid";
+import { afterDamage, armorOf, ashes, attackBonus, ignoresShield, immunity, onDeath, onKill, pvpPenalty, takenBonus } from "./passives";
+import { canDisplace, fieldsOf, removeField, root, type DisplaceOptions } from "./status";
 import type { BattleEvent, BattleState, Unit } from "./types";
 
 /** Rascunho mutável de uma resolução: o estado (já clonado) e os eventos para a animação. */
@@ -65,7 +65,7 @@ export function damage(ctx: Ctx, target: Unit, amount: number, opts: DamageOptio
     if (immune) {
       ctx.events.push({ t: "immune", id: target.id, label: immune });
       // Casco de Espinhos (6º Despertar do Câncer): o golpe zerado pela Carapaça volta para quem atacou.
-      if (immune === "Carapaça" && aw(target, 6) && source?.side === "enemy" && alive(source)) {
+      if (immune === "Carapaça" && aw(target, 6) && source && isFoe(source, target) && alive(source)) {
         proc(ctx, target, 6);
         damage(ctx, source, amount, { source: target, via: "pure" });
       }
@@ -74,7 +74,12 @@ export function damage(ctx: Ctx, target: Unit, amount: number, opts: DamageOptio
   }
   let total = amount;
   if (!opts.shared && via !== "pure") total += takenBonus(s, target, via);
-  if (!opts.shared && source && (via === "melee" || via === "ranged" || via === "beam")) total += attackBonus(s, source, target);
+  if (!opts.shared && source && (via === "melee" || via === "ranged" || via === "beam")) {
+    total += attackBonus(s, source, target);
+    // No duelo, herói enfraquecido ou envenenado causa menos (nunca menos que 1).
+    const penalty = s.pvp && source.side === "hero" ? pvpPenalty(s, source) : 0;
+    if (penalty > 0 && total > 0) total = Math.max(1, total - penalty);
+  }
   if (total <= 0) return 0;
 
   let dealt = pierce || opts.shared ? total : Math.max(1, total - armorOf(s, target));
@@ -88,7 +93,7 @@ export function damage(ctx: Ctx, target: Unit, amount: number, opts: DamageOptio
     // Abraço da Ursa (Dubhe, 6º Despertar da Ursa Maior): o escudo dela protege primeiro os aliados colados.
     const bear =
       target.side === "hero" && target.kind !== "ursa_maior"
-        ? heroes(s).find((h) => h.kind === "ursa_maior" && aw(h, 6) && h.shield > 0 && isAdjacent(h, target))
+        ? alliesOf(s, target).find((h) => h.side === "hero" && h.kind === "ursa_maior" && aw(h, 6) && h.shield > 0 && isAdjacent(h, target))
         : undefined;
     if (bear && dealt > 0) {
       const hug = Math.min(bear.shield, dealt);
@@ -115,7 +120,7 @@ export function damage(ctx: Ctx, target: Unit, amount: number, opts: DamageOptio
   if (dealt + blocked > 0) target.hurtTurn = s.turn;
   if (partner && share > 0) {
     // Nó Firme (Fumalsamakah, 3º Despertar da Peixes): a parte que passa pelo Cordão perde 1.
-    const knot = heroes(s).find((h) => h.kind === "peixes" && aw(h, 3));
+    const knot = alliesOf(s, target).find((h) => h.side === "hero" && h.kind === "peixes" && aw(h, 3));
     if (knot) proc(ctx, knot, 3);
     damage(ctx, partner, share - (knot ? 1 : 0), { source, via, shared: true });
   }
@@ -129,7 +134,7 @@ export function damage(ctx: Ctx, target: Unit, amount: number, opts: DamageOptio
     ctx.events.push({ t: "death", id: target.id });
     if (twin && twin.hp === 0) ctx.events.push({ t: "death", id: twin.id });
     onDeath(ctx, target, source);
-    if (source && source.side === "hero" && target.side === "enemy") onKill(ctx, source, target);
+    if (source && source.side === "hero" && isFoe(source, target)) onKill(ctx, source, target);
     if (target.side === "enemy" && target.kind === "gigante") collapse(ctx, target);
   } else if (target.kind === "eclipse" && target.phase === 1 && target.hp <= target.maxHp / 2) {
     enterBossPhase2(ctx, target);
@@ -169,7 +174,7 @@ function supernova(ctx: Ctx, u: Unit): boolean {
   ctx.events.push({ t: "supernova", id: u.id, hp: u.hp });
   proc(ctx, u, 6);
   if (u.kind === "fenix") ashes(ctx, u);
-  else for (const e of enemies(ctx.s)) if (isAdjacent(e, u)) damage(ctx, e, 3, { source: u });
+  else for (const e of foesOf(ctx.s, u)) if (isAdjacent(e, u)) damage(ctx, e, 3, { source: u });
   return true;
 }
 
@@ -201,7 +206,7 @@ export function heal(ctx: Ctx, target: Unit, amount: number, opts: HealOptions =
     }
     // Serpentário Pleno (Rasalhague, 6º Despertar do Ofiúco): a cura envenena os inimigos colados no curado.
     if (healer.kind === "ofiuco" && aw(healer, 6)) {
-      const near = enemies(ctx.s).filter((e) => isAdjacent(e, target));
+      const near = foesOf(ctx.s, healer).filter((e) => isAdjacent(e, target));
       if (near.length > 0) proc(ctx, healer, 6);
       for (const e of near) applyPoison(ctx, e, 2, healer);
     }
@@ -283,7 +288,10 @@ export function push(ctx: Ctx, unit: Unit, dir: Dir, opts: PushOptions = {}): Pu
   const s = ctx.s;
   if (!alive(unit)) return { moved: 0, hit: false };
   // Estrela Polar (Polaris, 6º Despertar da Ursa Menor): inimigos não deslocam heróis.
-  const polar = unit.side === "hero" && opts.source?.side === "enemy" ? heroes(s).find((h) => h.kind === "ursa_menor" && aw(h, 6)) : undefined;
+  const polar =
+    unit.side === "hero" && opts.source && isFoe(unit, opts.source)
+      ? alliesOf(s, unit).find((h) => h.side === "hero" && h.kind === "ursa_menor" && aw(h, 6))
+      : undefined;
   if (polar) proc(ctx, polar, 6);
   if (polar || !canDisplace(s, unit, opts)) {
     ctx.events.push({ t: "bump", id: unit.id, dir });
@@ -417,10 +425,8 @@ export function scaledDamage(target: Unit, dmg: number, area: Pos[], beam: boole
 export function moveAlong(ctx: Ctx, unit: Unit, path: Pos[], opts: { carried?: boolean; grow?: boolean } = {}): void {
   let route = path;
   // Tela do Pintor: o inimigo que entra numa tela para nela.
-  if (unit.side === "enemy") {
-    const cut = route.findIndex((p, i) => i > 0 && fieldAt(ctx.s, p, "tela"));
-    if (cut > 0) route = route.slice(0, cut + 1);
-  }
+  const cut = route.findIndex((p, i) => i > 0 && telaAgainst(ctx.s, unit, p));
+  if (cut > 0) route = route.slice(0, cut + 1);
   const tip = route[route.length - 1];
   if (!tip || route.length < 2) return;
   // Quem anda fica de frente para onde deu o último passo.
@@ -441,11 +447,20 @@ export function moveAlong(ctx: Ctx, unit: Unit, path: Pos[], opts: { carried?: b
   trap(ctx, unit);
 }
 
+/** A Tela do Pintor numa casa, se armada contra a unidade (quem a pintou é adversário dela). */
+function telaAgainst(s: BattleState, unit: Unit, p: Pos) {
+  return fieldsOf(s, "tela").find((f) => {
+    if (!f.cells.some((c) => same(c, p))) return false;
+    const owner = byId(s, f.owner);
+    return owner ? isFoe(owner, unit) : unit.side === "enemy";
+  });
+}
+
 /** Tela do Pintor: o primeiro inimigo a entrar fica preso (e leva 2 com a Paleta). */
 function trap(ctx: Ctx, unit: Unit): boolean {
-  if (unit.side !== "enemy" || !alive(unit)) return false;
+  if (!alive(unit)) return false;
   const field = cells(unit)
-    .map((c) => fieldAt(ctx.s, c, "tela"))
+    .map((c) => telaAgainst(ctx.s, unit, c))
     .find((f) => f);
   if (!field) return false;
   removeField(ctx.s, field);
@@ -461,7 +476,7 @@ function trap(ctx: Ctx, unit: Unit): boolean {
  */
 export function applyPoison(ctx: Ctx, unit: Unit, turns: number, source?: Unit): void {
   if (!alive(unit)) return;
-  const serpentario = source?.side === "hero" && heroes(ctx.s).some((h) => h.kind === "ofiuco");
+  const serpentario = !!source && source.side === "hero" && alliesOf(ctx.s, source).some((h) => h.side === "hero" && h.kind === "ofiuco");
   unit.poison = Math.max(unit.poison, turns + (serpentario ? 1 : 0));
   ctx.events.push({ t: "poison", id: unit.id, turns: unit.poison });
 }

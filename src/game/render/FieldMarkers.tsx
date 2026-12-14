@@ -419,6 +419,26 @@ function NevoaMarker({ cells, world }: { cells: Pos[]; world: World }) {
   );
 }
 
+/**
+ * O Eclipse avança (morte súbita do Duelo): as casas tomadas escurecem em vermelho e pulsam. Quem
+ * terminar a rodada nelas leva dano.
+ */
+function EclipseMarker({ cells, world }: { cells: Pos[]; world: World }) {
+  const reduced = useReducedMotion();
+  const material = useMemo(() => floor(VOID, "#ff3d6e", 0.5, false), []);
+  const points = useMemo(() => cells.map((c) => world(c.x, c.y)), [cells, world]);
+  useFrame(({ clock }) => {
+    material.opacity = reduced ? 0.5 : 0.42 + 0.14 * Math.sin(clock.elapsedTime * 2.2);
+  });
+  return (
+    <group>
+      {points.map((p, i) => (
+        <mesh key={i} geometry={PLANE} material={material} renderOrder={FLOOR_ORDER} position={[p.x, 0.007, p.z]} rotation={[-Math.PI / 2, 0, 0]} scale={[0.96, 0.96, 1]} />
+      ))}
+    </group>
+  );
+}
+
 /** Os efeitos de casa no tabuleiro. O Eixo do Céu fica de fora: ele aparece em cada peça (`AxisPin`). */
 export function FieldMarkers({ fields, world }: { fields: Field[] | undefined; world: World }) {
   return (
@@ -437,6 +457,8 @@ export function FieldMarkers({ fields, world }: { fields: Field[] | undefined; w
             return <BreuMarker key={id} at={at} />;
           case "nevoa":
             return <NevoaMarker key={id} cells={f.cells} world={world} />;
+          case "eclipse":
+            return <EclipseMarker key={id} cells={f.cells} world={world} />;
           default:
             return null;
         }

@@ -1,19 +1,22 @@
 import { Rng } from "../rng";
 import { DIRS, DOWN, type Dir, type Pos } from "../types";
 import { addShield, aw, damage, moveAlong, proc, push, scaledDamage, teleport, type Ctx, type Via } from "./effects";
-import { add, alive, cells, enemies, heroes, inBounds, key, line, manhattan, neighbors, opposite, rotateCw, same, unitAt, unitsOn, reachable } from "./grid";
+import { add, alive, cells, enemies, heroes, inBounds, isAlly, isFoe, key, line, manhattan, neighbors, opposite, rotateCw, same, unitAt, unitsOn, reachable } from "./grid";
 import { markAimers, targetable } from "./passives";
 import { fieldAt, fieldsOf, hasFlag, setFlag } from "./status";
 import type { BattleState, Intent, IntentKind, Unit } from "./types";
 
-/** Peçonha: quanto o veneno tira do ataque inimigo (Girtab, 3º Despertar do Escorpião: 2). */
-export function venomWeaken(s: BattleState): number {
-  return s.units.some((h) => h.side === "hero" && h.kind === "escorpiao" && aw(h, 3)) ? 2 : 1;
+/**
+ * Peçonha: quanto o veneno tira do ataque de `u` (Girtab, 3º Despertar do Escorpião: 2). Vale o
+ * Escorpião adversário de `u`; caído também conta, como sempre contou.
+ */
+export function venomWeaken(s: BattleState, u: Unit): number {
+  return s.units.some((h) => h.side === "hero" && h.kind === "escorpiao" && aw(h, 3) && isFoe(h, u)) ? 2 : 1;
 }
 
 /** Dano que a intenção vai causar agora (o veneno do Escorpião e o Enfraquecido tiram). */
 export function intentDamage(s: BattleState, u: Unit): number {
-  return Math.max(1, u.atk - (u.poison > 0 ? venomWeaken(s) : 0) - ((u.weak ?? 0) > 0 ? 1 : 0));
+  return Math.max(1, u.atk - (u.poison > 0 ? venomWeaken(s, u) : 0) - ((u.weak ?? 0) > 0 ? 1 : 0));
 }
 
 /**
@@ -167,7 +170,7 @@ const DIR_STEP: Record<Dir, Pos> = { 0: { x: 0, y: -1 }, 1: { x: 1, y: 0 }, 2: {
  * as Escamas do Dragão reduzem o que pega o corpo.
  */
 function hit(ctx: Ctx, u: Unit, target: Unit, dmg: number, via: Via, area: Pos[]): void {
-  const needle = target.side === "enemy" && hasFlag(u, "agulha") ? 1 : 0;
+  const needle = isAlly(target, u) && hasFlag(u, "agulha") ? 1 : 0;
   const taken = scaledDamage(target, dmg + needle, area, via === "beam");
   if (taken <= 0 && dmg + needle > 0) {
     // Escamas de Ferro (Edasich, 2º Despertar do Dragão): o golpe pegou só o corpo.

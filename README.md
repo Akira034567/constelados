@@ -20,6 +20,7 @@ npm run typecheck
 npm run build
 npx playwright install chromium
 npm run test:e2e     # fluxo completo em Pixel 7 e iPhone 14 emulados
+npm run simular      # duelos IA contra IA: taxa de vitória por herói e de quem começa
 npm run icons        # regera os PNGs do app a partir de public/icons/icon.svg
 npm run portraits    # refotografa os retratos dos heróis e inimigos (public/portraits/)
 ```
@@ -41,7 +42,9 @@ próprio modelo 3D. Mudou um herói, uma roupa ou um inimigo? Rode `npm run port
 src/
   app/        casca: roteador de telas, barra inferior, tema
   ui/         componentes de interface, vibração, sons (sintetizados com Web Audio)
-  screens/    Abertura, Início, Observatório, Coleção, Herói, Esquadrão, Expedição (Carta Celeste e Nebulosas), Batalha
+  screens/    Abertura, Início, Observatório, Coleção, Herói, Esquadrão, Expedição (Carta Celeste e Nebulosas), Batalha, Arena Celeste, Partida
+  online/     conta na nuvem (Supabase), fila de ações do save, partidas em tempo real
+  server/     as rotas do servidor, puras (a Edge Function em supabase/functions/api as chama)
   game/
     core/     regras em TypeScript puro (sem React e sem three): rng, gacha, batalha, campanha, progressão, nebulosas, save
     data/     heróis, inimigos, banners, encontros, constelações, progressão, Carta Celeste, Nebulosas
@@ -51,9 +54,57 @@ src/
 
 O `core` é determinístico e serializável: cada comando da batalha devolve um estado novo e uma
 lista de eventos, que a camada 3D só anima. Por isso a prévia de qualquer ação é exata, desfazer é
-trivial, e as regras podem um dia ser validadas num servidor.
+trivial, e o servidor valida as regras rodando o mesmo código (docs/MULTIJOGADOR.md).
+
+## Servidor (multijogador)
+
+Conta na nuvem, Duelo, Arena, Desafio Espelhado e cooperativo rodam num projeto
+[Supabase](https://supabase.com) (Postgres, login, tempo real e a Edge Function `api`, que roda o
+mesmo motor do jogo). Sem as variáveis `VITE_SUPABASE_*` no build, o jogo funciona como sempre, só
+local, e os botões online não aparecem. O desenho está em [docs/MULTIJOGADOR.md](docs/MULTIJOGADOR.md).
+
+**Rodar local** (precisa do Docker):
+
+```bash
+npx supabase start          # sobe Postgres, Auth, Realtime e Functions em contêineres
+npx supabase db reset       # aplica supabase/migrations
+npm run motor               # empacota o motor para a função (supabase/functions/_shared/motor.js)
+npx supabase functions serve api
+npm run smoke:servidor      # (outro terminal) joga um duelo, uma ranqueada e uma Expedição a dois
+npx supabase status         # API_URL e ANON_KEY, para o app:
+VITE_SUPABASE_URL=<API_URL> VITE_SUPABASE_ANON_KEY=<ANON_KEY> npm run dev
+npm run robo -- CODIGO      # um adversário (ou parceiro) robô entra na sala pelo código do app
+npx supabase stop
+```
+
+No servidor local, o runtime da função soma a CPU de todos os pedidos de um worker e o recicla
+quando passa do limite ("CPU time soft limit reached", "WorkerAlreadyRetired"): de vez em quando um
+pedido volta 500/503 ou demora a primeira carga. O app tenta de novo os comandos da partida e os
+envios do Espelhado e da Arena. No Supabase de verdade o limite é por pedido (2 s de CPU), e a
+réplica mais cara (a Arena) fica perto de 0,1 s.
+
+**Pôr no ar (uma vez, pelo dono):**
+
+1. Criar o projeto no Supabase, região **South America (São Paulo)**.
+2. Authentication → Sign In / Providers: ligar **Anonymous sign-ins** e **Manual linking**; no
+   provedor **Email**, desligar **Confirm email**. Google é opcional (client id e secret do Google
+   Cloud).
+3. Authentication → URL Configuration: Site URL `https://akira034567.github.io/constelados/` e, nos
+   Redirect URLs, o mesmo endereço e os de desenvolvimento (`http://localhost:*`).
+4. No GitHub, Settings → Secrets and variables → Actions:
+   - **Variables:** `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` (Project Settings → API);
+   - **Secrets:** `SUPABASE_ACCESS_TOKEN` (Account → Access Tokens), `SUPABASE_DB_PASSWORD` (a senha
+     do banco) e `SUPABASE_PROJECT_REF` (o id do projeto, na URL do painel).
+5. Rodar o workflow **Deploy do servidor (Supabase)** (Actions → Run workflow), que aplica as
+   migrations e publica a função. Depois ele roda sozinho a cada push em `main` que mexa no servidor
+   ou no motor.
+6. Conferir no painel: a extensão `pg_cron` ligada (a migration liga) e a tarefa de limpeza agendada.
+
+O plano grátis atende bem o começo (50 mil usuários ativos por mês, banco de 500 MB), mas pausa o
+projeto depois de uma semana sem uso: abrir o jogo de vez em quando, ou o plano pago, evita isso.
 
 ## Deploy
 
 Todo push no `main` roda os testes, faz o build e publica no GitHub Pages
-(`.github/workflows/deploy.yml`).
+(`.github/workflows/deploy.yml`). Mudanças em `supabase/`, `src/server/` ou no motor também publicam o
+servidor (`.github/workflows/supabase.yml`).

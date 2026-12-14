@@ -1,29 +1,20 @@
 import { create } from "zustand";
 import { battleSummary, type BattleState, type BattleSummary } from "../game/core/battle";
-import { finishStage, startStage as beginStage, sweepStage, type SweepOutcome } from "../game/core/campaign";
-import { eliteUnlocked, finishElite, startElite as beginElite } from "../game/core/elite";
-import { finishProva, startProva as beginProva } from "../game/core/event";
-import { claimDaily, claimWelcome } from "../game/core/gifts";
-import { buyItem } from "../game/core/shop";
 import {
-  chooseStarter as applyStarter,
-  claimSparkHero,
-  performPulls,
-  setSquad as applySquad,
-  type BannerSlot,
-  type Grant,
-  type RevealedPull,
-} from "../game/core/collection";
-import { finishNebula, startNebula as beginNebula } from "../game/core/nebula";
-import {
-  ascend,
-  feedElixirs,
-  type ElixirUse,
-  type XpGain,
-} from "../game/core/progression";
+  applyAction,
+  SERVER_ONLY,
+  type AccountAction,
+  type ActionResults,
+  type FightOutcome,
+  type FightRef,
+} from "../game/core/account";
+import type { SweepOutcome } from "../game/core/campaign";
+import { eliteUnlocked } from "../game/core/elite";
+import type { BannerSlot, Grant, RevealedPull } from "../game/core/collection";
+import type { ElixirUse } from "../game/core/progression";
+import type { XpGain } from "../game/core/progression";
 import {
   createDefaultSave,
-  dropUnplayedBattle,
   importCode,
   loadSave,
   SAVE_KEY,
@@ -42,6 +33,8 @@ import type { HeroId } from "../game/data/heroes";
 import { nebulaById } from "../game/data/nebulae";
 import type { GiftReward } from "../game/data/gifts";
 import type { ShopItem } from "../game/data/shop";
+
+export type { FightRef } from "../game/core/account";
 
 function browserStorage(): SaveStorage | null {
   try {
@@ -80,19 +73,38 @@ function boot(): SaveData {
 
 const storage = typeof window === "undefined" ? null : browserStorage();
 
+/**
+ * A conta online, vista daqui: a sincronização (`src/online/sync.ts`) se registra ao entrar. Sem ela, o
+ * jogo é o local de sempre e o próprio aparelho decide tudo.
+ */
+export interface RemoteAccount {
+  /** Põe a ação na fila de saída (já aplicada aqui como previsão). */
+  enqueue(action: AccountAction): void;
+  /** Ação que só o servidor decide (invocar, recomeçar a conta): sobe a fila e espera o resultado. */
+  ask<A extends AccountAction>(action: A): Promise<ActionResults[A["t"]]>;
+  /** Grava o save desta conta no aparelho (cache para abrir rápido). */
+  cache(save: SaveData): void;
+}
+
+let remote: RemoteAccount | null = null;
+
 interface MetaStore {
   save: SaveData;
+  /** `local`: save só no aparelho. `online`: o servidor é o dono e o aparelho prevê. */
+  mode: "local" | "online";
   /** Muta uma cópia, grava e publica. Toda escrita passa por aqui. */
   update(mutate: (draft: SaveData) => void): void;
 }
 
 export const useMeta = create<MetaStore>((set, get) => ({
   save: typeof window === "undefined" ? createDefaultSave() : boot(),
+  mode: "local",
   update(mutate) {
     const draft = structuredClone(get().save);
     mutate(draft);
     draft.updatedAt = new Date().toISOString();
-    writeSave(storage, draft);
+    if (remote) remote.cache(draft);
+    else writeSave(storage, draft);
     set({ save: draft });
   },
 }));
@@ -100,176 +112,161 @@ export const useMeta = create<MetaStore>((set, get) => ({
 const update = (mutate: (draft: SaveData) => void) =>
   useMeta.getState().update(mutate);
 
+/**
+ * Aplica uma ação de conta: no modo local, o aparelho decide; online, a ação vale aqui como previsão e
+ * sobe para o servidor, que confere e manda o save que vale.
+ */
+function act<A extends AccountAction>(action: A): ActionResults[A["t"]] {
+  let out: ActionResults[A["t"]] | undefined;
+  const now = new Date();
+  update((save) => {
+    out = applyAction(save, action, remote ? { now, authority: false } : { now, authority: false, local: true });
+  });
+  remote?.enqueue(action);
+  return out as ActionResults[A["t"]];
+}
+
+/** Entrou numa conta online: o save dela passa a ser o do jogo (o local fica guardado, intocado). */
+export function attachRemote(account: RemoteAccount, save: SaveData): void {
+  remote = account;
+  useMeta.setState({ save, mode: "online" });
+}
+
+/** Saiu da conta online: volta o save local do aparelho. */
+export function detachRemote(): void {
+  remote = null;
+  const { save } = loadSave(storage);
+  useMeta.setState({ save, mode: "local" });
+}
+
+/**
+ * O save que o servidor mandou passa a valer. A luta em andamento do aparelho fica por cima quando é
+ * a mesma luta (o servidor guarda a inicial; o aparelho, a jogada até aqui).
+ */
+export function applyServerSave(server: SaveData): void {
+  const local = useMeta.getState().save;
+  const merged = structuredClone(server);
+  for (const k of ["stage", "nebula", "challenge"] as const) {
+    const mine = local[k];
+    const theirs = merged[k];
+    if (mine && theirs && sameFight(k, local, merged)) (merged as Record<typeof k, typeof mine>)[k] = { ...theirs, battle: mine.battle, played: mine.played } as never;
+  }
+  remote?.cache(merged);
+  useMeta.setState({ save: merged });
+}
+
+/** A mesma luta dos dois lados: mesmo lugar e mesmo contador (a semente sai dele). */
+function sameFight(k: "stage" | "nebula" | "challenge", a: SaveData, b: SaveData): boolean {
+  if (k === "stage") return a.stageCount === b.stageCount && a.stage?.stageIndex === b.stage?.stageIndex;
+  if (k === "nebula") return a.nebulaCount === b.nebulaCount && a.nebula?.nebulaId === b.nebula?.nebulaId;
+  return a.challengeCount === b.challengeCount && a.challenge?.kind === b.challenge?.kind;
+}
+
 // ------------------------------------------------------------------ ações
 
-/** Puxa no banner da vaga (destaque da rotação ou Estreia) como ele está agora. */
+/**
+ * Puxa no banner da vaga (destaque da rotação ou Estreia) como ele está agora. Só no modo local: online,
+ * o sorteio é do servidor (`pullRemote`).
+ */
 export function pull(count: number, slot: BannerSlot): { banner: BannerDef; results: RevealedPull[] } {
-  let outcome: { banner: BannerDef; results: RevealedPull[] } | null = null;
-  update((save) => {
-    outcome = performPulls(save, slot, count);
-  });
-  return outcome!;
+  if (remote) throw new Error("online, a invocação é do servidor");
+  return act({ t: "pull", slot, count });
 }
+
+/** Online: pede a invocação ao servidor e espera o resultado (o save que volta já traz os heróis). */
+export function pullRemote(count: number, slot: BannerSlot): Promise<{ banner: BannerDef; results: RevealedPull[] }> {
+  if (!remote) return Promise.resolve(pull(count, slot));
+  return remote.ask({ t: "pull", slot, count });
+}
+
+/** Está numa conta online (a invocação espera o servidor). */
+export const isOnline = () => remote !== null;
 
 /** Troca a Faísca do banner em destaque pelo ★6 dele. */
 export function claimSpark(): Grant {
-  let grant: Grant | null = null;
-  update((save) => {
-    grant = claimSparkHero(save);
-  });
-  return grant!;
+  return act({ t: "claimSpark" });
 }
 
 /** A conta escolhe a Estreia (ou troca, enquanto não puxou nela). */
 export function chooseStarter(bannerId: HeroId): void {
-  update((save) => applyStarter(save, bannerId));
+  act({ t: "chooseStarter", bannerId });
 }
 
 /** Troca a formação. Vale a partir da próxima luta. */
 export function setSquad(squad: Squad): void {
-  update((save) => applySquad(save, squad));
+  act({ t: "setSquad", squad });
 }
 
 /** Ascensão Estelar de um herói. */
 export function ascendHero(heroId: HeroId): number {
-  let level = 0;
-  update((save) => {
-    level = ascend(save, heroId);
-  });
-  return level;
+  return act({ t: "ascend", heroId });
 }
 
-/** Gasta Elixires para levar o herói ao nível `target`. */
+/** Gasta Elixires até o nível `target` (ou até onde eles pagam). */
 export function levelUpHero(heroId: HeroId, target: number): ElixirUse {
-  let use: ElixirUse | null = null;
-  update((save) => {
-    use = feedElixirs(save, heroId, target);
-  });
-  return use!;
+  return act({ t: "levelUp", heroId, target });
 }
 
 /** Compra um item da Loja de Astrolábios. */
 export function buyShopItem(itemId: string): { item: ShopItem; grant: Grant | null } {
-  let result: { item: ShopItem; grant: Grant | null } | null = null;
-  update((save) => {
-    result = buyItem(save, itemId);
-  });
-  return result!;
+  return act({ t: "buy", itemId });
 }
 
-/** Recebe o presente de hoje do Login diário. */
+/** Presente do dia. */
 export function claimDailyGift(): GiftReward {
-  let reward: GiftReward | null = null;
-  update((save) => {
-    reward = claimDaily(save);
-  });
-  return reward!;
+  return act({ t: "claimDaily" });
 }
 
-/** Recebe o presente de hoje das Boas-vindas; o último pede o ★6 escolhido. */
+/** Boas-vindas do dia (no 7º, o ★6 escolhido). */
 export function claimWelcomeGift(pick?: HeroId): { reward: GiftReward; day: number; grant: Grant | null } {
-  let result: { reward: GiftReward; day: number; grant: Grant | null } | null = null;
-  update((save) => {
-    result = claimWelcome(save, new Date(), pick);
-  });
-  return result!;
+  return act({ t: "claimWelcome", pick });
 }
 
 export function updateSettings(patch: Partial<Settings>): void {
-  update((save) => Object.assign(save.settings, patch));
+  act({ t: "settings", patch });
 }
-
-// ------------------------------------------------------------------ tutorial e dicas
 
 export function completeTutorial(step: keyof TutorialFlags): void {
   if (useMeta.getState().save.tutorial[step]) return;
-  update((save) => {
-    save.tutorial[step] = true;
-  });
+  act({ t: "tutorial", step });
 }
 
-/** Pula o tutorial inteiro (a abertura oferece). */
 export function skipTutorial(): void {
-  update((save) => {
-    save.tutorial = { intro: true, battle: true, level: true };
-  });
+  act({ t: "skipTutorial" });
 }
 
-/** Ajustes → "Rever o tutorial": tudo volta como numa conta nova. */
 export function replayTutorial(): void {
-  update((save) => {
-    save.tutorial = { intro: false, battle: false, level: false };
-    save.flags.tips = [];
-  });
+  act({ t: "replayTutorial" });
 }
 
 export function dismissTip(id: string): void {
   if (useMeta.getState().save.flags.tips.includes(id)) return;
-  update((save) => {
-    save.flags.tips = [...save.flags.tips, id];
-  });
+  act({ t: "tip", id });
 }
 
-// ------------------------------------------------------------------ lutas
-
-/** Varre um estágio de 3 estrelas `times` vezes (até o limite do dia). */
+/** Varredura de um estágio de 3 estrelas. */
 export function sweep(index: number, times = 1): SweepOutcome {
-  let outcome: SweepOutcome | null = null;
-  update((save) => {
-    outcome = sweepStage(save, index, times);
-  });
-  return outcome!;
+  return act({ t: "sweep", index, times });
 }
 
-/** Entra num estágio da Carta Celeste e devolve a luta para a tela carregar. */
 export function startStage(index: number): BattleState {
-  let battle: BattleState | null = null;
-  update((save) => {
-    battle = beginStage(save, index);
-  });
-  return battle!;
+  return startFight({ mode: "stage", index });
 }
 
-/** Entra num estágio Elite e devolve a luta para a tela carregar. */
 export function startElite(index: number): BattleState {
-  let battle: BattleState | null = null;
-  update((save) => {
-    battle = beginElite(save, index);
-  });
-  return battle!;
+  return startFight({ mode: "elite", index });
 }
 
-/** Entra numa Prova do Evento de agora e devolve a luta para a tela carregar. */
 export function startProva(index: number): BattleState {
-  let battle: BattleState | null = null;
-  update((save) => {
-    battle = beginProva(save, index);
-  });
-  return battle!;
+  return startFight({ mode: "event", prova: index });
 }
 
 /** De onde vem a luta: Carta Celeste, Nebulosa, Elite ou Prova do Evento. */
 export type BattleMode = "stage" | "nebula" | "elite" | "event";
 
-/** Uma luta para entrar (o "Próximo" e o "Lutar de novo" do resultado). */
-export type FightRef =
-  | { mode: "stage"; index: number }
-  | { mode: "nebula"; id: string }
-  | { mode: "elite"; index: number }
-  | { mode: "event"; prova: number };
-
 /** Entra na luta indicada. */
 export function startFight(ref: FightRef): BattleState {
-  switch (ref.mode) {
-    case "stage":
-      return startStage(ref.index);
-    case "nebula":
-      return startNebula(ref.id);
-    case "elite":
-      return startElite(ref.index);
-    case "event":
-      return startProva(ref.prova);
-  }
+  return act({ t: "startFight", ref });
 }
 
 /** "Elite I-3". */
@@ -293,7 +290,7 @@ export function persistBattle(battle: BattleState): void {
 /** Saiu da luta sem ter feito nada: ela não fica salva (ver `dropUnplayedBattle`). */
 export function dropUnplayed(): void {
   const { nebula, stage, challenge } = useMeta.getState().save;
-  if ((nebula && !nebula.played) || (stage && !stage.played) || (challenge && !challenge.played)) update(dropUnplayedBattle);
+  if ((nebula && !nebula.played) || (stage && !stage.played) || (challenge && !challenge.played)) act({ t: "dropUnplayed" });
 }
 
 /** O que a tela de resultado mostra, venha a luta de onde vier. */
@@ -372,11 +369,12 @@ export function finishBattle(battle: BattleState): BattleReport {
   let report: BattleReport | null = null;
   const heroesUp = battle.units.filter((u) => u.side === "hero").every((u) => u.hp > 0);
   const base = { fragments: 0, dust: 0, elixirs: 0, astrolabes: 0, milestones: [], bossCleared: false, unlocked: null, again: null, next: null, rules: null, stars: 0, newStars: [], summary: battleSummary(battle) };
-  update((save) => {
-    if (save.nebula) {
-      const nebulaId = save.nebula.nebulaId;
-      const result = finishNebula(save, battle);
-      if (result.won) save.stats.battlesWon++;
+  // A luta que vale é a refeita no servidor (online, ele confere pelo registro e manda o save certo).
+  const outcome: FightOutcome = act({ t: "finishFight", log: battle.log ?? [], final: battle });
+  const save = useMeta.getState().save;
+  (() => {
+    if (outcome.mode === "nebula") {
+      const { nebulaId, result } = outcome;
       report = {
         ...base,
         mode: "nebula",
@@ -392,8 +390,8 @@ export function finishBattle(battle: BattleState): BattleReport {
       return;
     }
     const goalMet = battle.phase === "won" && battle.turn <= battle.turnGoal;
-    if (save.challenge?.kind === "elite") {
-      const result = finishElite(save, battle);
+    if (outcome.mode === "elite") {
+      const result = outcome.result;
       const { stage, won } = result;
       const following = ELITE_STAGES[stage.index + 1];
       report = {
@@ -415,8 +413,8 @@ export function finishBattle(battle: BattleState): BattleReport {
       };
       return;
     }
-    if (save.challenge?.kind === "event") {
-      const result = finishProva(save, battle);
+    if (outcome.mode === "event") {
+      const result = outcome.result;
       const { prova, won } = result;
       const following = result.event.provas[prova.index + 1];
       report = {
@@ -442,7 +440,7 @@ export function finishBattle(battle: BattleState): BattleReport {
       };
       return;
     }
-    const result = finishStage(save, battle);
+    const result = outcome.result;
     const next = result.stage.index + 1;
     const nextStage = next < STAGES.length && next <= save.campaign.cleared ? STAGES[next]! : null;
     report = {
@@ -462,33 +460,35 @@ export function finishBattle(battle: BattleState): BattleReport {
       again: { mode: "stage", index: result.stage.index },
       next: result.won && nextStage ? { mode: "stage", index: nextStage.index, label: `${nextStage.code} · ${nextStage.name}` } : null,
     };
-  });
+  })();
   return report!;
 }
 
 /** Entra numa Nebulosa e devolve a luta para a tela carregar. */
 export function startNebula(nebulaId: string): BattleState {
-  let battle: BattleState | null = null;
-  update((save) => {
-    battle = beginNebula(save, nebulaId);
-  });
-  return battle!;
+  return startFight({ mode: "nebula", id: nebulaId });
 }
 
-/** Desiste da luta em andamento (não custa nada, também não rende nada). */
+/** Sai da luta em andamento (de qualquer modo), sem prêmio. */
 export function abandonBattle(): void {
-  update((save) => {
-    save.nebula = null;
-    save.stage = null;
-    save.challenge = null;
-  });
+  act({ t: "abandonFight" });
 }
 
+/** Troca o save pelo de um código de exportação. Só no modo local (a conta online é do servidor). */
 export function importSave(code: string): void {
+  if (remote) throw new Error("conta online não importa código");
   const imported = importCode(code);
   update((save) => Object.assign(save, imported));
 }
 
-export function resetSave(): void {
+/** Recomeça do zero. Online, quem recomeça é o servidor (o save novo volta na resposta). */
+export async function resetSave(): Promise<void> {
+  if (remote) {
+    await remote.ask({ t: "reset" });
+    return;
+  }
   update((save) => Object.assign(save, createDefaultSave(undefined)));
 }
+
+/** Ações que o app online não aplica sozinho (ver `SERVER_ONLY`). */
+export const serverOnly = (action: AccountAction) => SERVER_ONLY.has(action.t);

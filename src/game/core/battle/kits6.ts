@@ -1,7 +1,7 @@
 import { DIRS, type Dir, type Pos } from "../types";
 import { addShield, aw, damage, freeAround, heal, moveAlong, proc, push, setHp, shiftAll, swap, teleport, type Ctx } from "./effects";
 import { intentDamage } from "./enemyAi";
-import { add, alive, byId, cells, enemies, followBody, heroes, inBounds, isAdjacent, key, line, manhattan, opposite, reachable, same, unitAt, unitsOn } from "./grid";
+import { add, alive, alliesOf, byId, cells, foesOf, followBody, inBounds, isAdjacent, isAlly, isFoe, key, line, manhattan, opposite, reachable, same, unitAt, unitsOn } from "./grid";
 import { lasso } from "./kits5";
 import {
   adjacentEnemyCells,
@@ -44,7 +44,7 @@ function sideways(s: BattleState, u: Unit, d: Dir): Dir {
 
 /** Fere todos os inimigos colados na unidade (cada golpe do próprio herói). */
 function strikeAround(ctx: Ctx, u: Unit, amount = u.atk): void {
-  for (const e of enemies(ctx.s).filter((o) => isAdjacent(o, u))) damage(ctx, e, amount, { source: u });
+  for (const e of foesOf(ctx.s, u).filter((o) => isAdjacent(o, u))) damage(ctx, e, amount, { source: u });
 }
 
 // ------------------------------------------------------------------ Áries
@@ -74,7 +74,7 @@ const aries = melee({
         stun(ctx, flier);
       }
       const next = r.blocker;
-      flier = aw(u, 6) && next && next.side === "enemy" && alive(next) ? next : undefined;
+      flier = aw(u, 6) && next && isFoe(next, u) && alive(next) ? next : undefined;
       if (flier && !flown.has(flier)) proc(ctx, u, 6);
     }
   },
@@ -93,7 +93,7 @@ const ariesUlt: SkillLogic = {
     const thrown = new Set<Unit>();
     for (const p of line(ctx.s, here(u), d)) {
       let other = unitAt(ctx.s, p);
-      if (other?.side === "enemy" && !thrown.has(other)) {
+      if (other && isFoe(other, u) && !thrown.has(other)) {
         thrown.add(other);
         push(ctx, other, sideways(ctx.s, other, d), { fly: true, bonus: ram(u), source: u });
         other = unitAt(ctx.s, p);
@@ -149,7 +149,7 @@ const touroUlt: SkillLogic = {
     let stop = 0;
     for (const p of line(s, here(u), d)) {
       const other = unitAt(s, p);
-      if (other && other.side !== "enemy") break;
+      if (other && !isFoe(other, u)) break;
       if (other && !trampled.has(other)) {
         trampled.add(other);
         damage(ctx, other, u.atk, { source: u });
@@ -198,13 +198,13 @@ const gemeos: SkillLogic = {
   resolve(ctx, u, [first, second]) {
     const twin = brother(ctx.s, u);
     const strike = (who: Unit, p: Pos) => {
-      const target = enemyAt(ctx.s, p);
+      const target = enemyAt(ctx.s, p, u);
       if (!target || !alive(who)) return;
       attackFx(ctx, who, p, "melee");
       damage(ctx, target, who.atk, { source: who });
     };
-    const a = enemyAt(ctx.s, first!);
-    const b = twin ? enemyAt(ctx.s, second!) : undefined;
+    const a = enemyAt(ctx.s, first!, u);
+    const b = twin ? enemyAt(ctx.s, second!, u) : undefined;
     strike(u, first!);
     if (twin) strike(twin, second!);
     if (aw(u, 2) && a && a === b && alive(a)) {
@@ -226,7 +226,7 @@ const gemeosUlt = selfCast(
     swap(ctx, u, twin);
     if (aw(u, 5)) proc(ctx, u, 5);
     for (const who of [u, twin]) {
-      const near = enemies(ctx.s).filter((o) => isAdjacent(o, who));
+      const near = foesOf(ctx.s, u).filter((o) => isAdjacent(o, who));
       strikeAround(ctx, who, who.atk + (aw(u, 5) ? 1 : 0));
       if (aw(u, 5)) for (const e of near) if (alive(e)) mark(ctx, e, who);
     }
@@ -250,13 +250,13 @@ const cancer: SkillLogic = {
   style: "melee",
   targets(s, u, picks) {
     if (picks.length === 0) return adjacentEnemyCells(s, u);
-    const first = enemyAt(s, picks[0]!);
-    const others = adjacentEnemyCells(s, u).filter((p) => enemyAt(s, p) !== first);
+    const first = enemyAt(s, picks[0]!, u);
+    const others = adjacentEnemyCells(s, u).filter((p) => enemyAt(s, p, u) !== first);
     return others.length > 0 ? others : [here(u)];
   },
   resolve(ctx, u, picks) {
-    const targets = [...new Set(picks.map((p) => enemyAt(ctx.s, p)).filter((e): e is Unit => !!e))];
-    for (const p of picks) if (enemyAt(ctx.s, p)) attackFx(ctx, u, p, "melee");
+    const targets = [...new Set(picks.map((p) => enemyAt(ctx.s, p, u)).filter((e): e is Unit => !!e))];
+    for (const p of picks) if (enemyAt(ctx.s, p, u)) attackFx(ctx, u, p, "melee");
     const both = aw(u, 2) && targets.length === 1;
     if (both) proc(ctx, u, 2);
     for (const e of targets) {
@@ -288,7 +288,7 @@ const cancerUlt: SkillLogic = {
       const e = unitAt(s, ray[i]!);
       if (!e || seen.has(e)) continue;
       seen.add(e);
-      if (e.side !== "enemy") continue;
+      if (!isFoe(e, u)) continue;
       let gap = 0;
       for (let j = i - 1; j >= 0 && !unitAt(s, ray[j]!); j--) gap++;
       if (gap > 0) push(ctx, e, opposite(d), { steps: gap, source: u });
@@ -308,7 +308,7 @@ const cancerUlt: SkillLogic = {
  */
 function roar(ctx: Ctx, u: Unit): void {
   ctx.events.push({ t: "buff", id: u.id, label: "Rugido" });
-  const near = enemies(ctx.s).filter((o) => (aw(u, 1) ? distance(o, here(u)) <= 2 : isAdjacent(o, u)));
+  const near = foesOf(ctx.s, u).filter((o) => (aw(u, 1) ? distance(o, here(u)) <= 2 : isAdjacent(o, u)));
   if (near.some((o) => !isAdjacent(o, u))) proc(ctx, u, 1);
   if (aw(u, 6) && near.length > 0) proc(ctx, u, 6);
   for (const e of near) {
@@ -340,7 +340,7 @@ const leaoUlt: SkillLogic = {
   resolve(ctx, u, [pick]) {
     teleport(ctx, u, pick!);
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "gold" });
-    const near = enemies(ctx.s).filter((o) => isAdjacent(o, u));
+    const near = foesOf(ctx.s, u).filter((o) => isAdjacent(o, u));
     strikeAround(ctx, u, u.atk + (aw(u, 5) ? 1 : 0));
     if (!aw(u, 5) || !near.some((e) => !alive(e))) return;
     proc(ctx, u, 5);
@@ -350,8 +350,8 @@ const leaoUlt: SkillLogic = {
 
 // ------------------------------------------------------------------ Virgem
 
-/** Heróis caídos (uma casa por herói; os Gêmeos voltam juntos). */
-const fallen = (s: BattleState) => s.units.filter((h) => h.side === "hero" && !alive(h) && !h.id.endsWith(":polux"));
+/** Heróis caídos do time de `u` (uma casa por herói; os Gêmeos voltam juntos). */
+const fallen = (s: BattleState, u: Unit) => s.units.filter((h) => h.side === "hero" && isAlly(h, u) && !alive(h) && !h.id.endsWith(":polux"));
 
 /** Põe um herói caído de pé numa casa, limpo de estados, sem ação neste turno. */
 function raise(ctx: Ctx, h: Unit, at: Pos, hp: number): void {
@@ -378,7 +378,7 @@ function raiseWithTwin(ctx: Ctx, u: Unit, h: Unit, at: Pos, hp: number): void {
 }
 
 /** Covas onde a Semente (Spica, 6º Despertar) ergue alguém: a casa onde caiu, livre, a até 3 casas. */
-const graves = (s: BattleState, u: Unit) => (aw(u, 6) ? fallen(s).filter((h) => freeCell(s, here(h)) && manhattan(here(h), here(u)) <= 3) : []);
+const graves = (s: BattleState, u: Unit) => (aw(u, 6) ? fallen(s, u).filter((h) => freeCell(s, here(h)) && manhattan(here(h), here(u)) <= 3) : []);
 
 /**
  * Espiga: cura 3 um aliado a até 3 e dá 1 de escudo (a Colheita enche 1 de carga, em `heal`).
@@ -398,7 +398,7 @@ const virgem: SkillLogic = {
       raiseWithTwin(ctx, u, grave, pick!, 3);
       return;
     }
-    const ally = allyAt(ctx.s, pick!);
+    const ally = allyAt(ctx.s, pick!, u);
     if (!ally) return;
     if (manhattan(pick!, here(u)) > 3) proc(ctx, u, 1);
     heal(ctx, ally, 3, { source: u });
@@ -415,11 +415,11 @@ const virgemUlt: SkillLogic = {
   targets(s, u, picks) {
     const spots = DIRS.map((d) => add(u, d)).filter((p) => freeCell(s, p));
     if (spots.length === 0) return [];
-    if (picks.length === 0) return [...new Map(fallen(s).map((h) => [key(h), here(h)])).values()];
+    if (picks.length === 0) return [...new Map(fallen(s, u).map((h) => [key(h), here(h)])).values()];
     return spots;
   },
   resolve(ctx, u, [grave, spot]) {
-    const h = fallen(ctx.s).find((f) => same(f, grave!));
+    const h = fallen(ctx.s, u).find((f) => same(f, grave!));
     if (!h) return;
     if (aw(u, 5)) proc(ctx, u, 5);
     raiseWithTwin(ctx, u, h, spot!, aw(u, 5) ? h.maxHp : Math.ceil(h.maxHp / 2));
@@ -431,20 +431,22 @@ const virgemUlt: SkillLogic = {
 /**
  * Prato da Balança: um aliado a até 3 ganha escudo igual ao dano da intenção de um inimigo. Brachium
  * (1º Despertar): a até 4. Zubenelhakrabi (2º): +1 de escudo. Zubenelgenubi (3º): o inimigo pesado
- * fica enfraquecido. Equilíbrio (6º): o inimigo leva o mesmo valor em dano.
+ * fica enfraquecido. Equilíbrio (6º): o inimigo leva o mesmo valor em dano. No duelo não há
+ * intenção: pesa-se qualquer herói adversário de pé, pelo ataque dele (`intentDamage`).
  */
 const libra: SkillLogic = {
   steps: 2,
   aim: "cell",
   style: "magic",
   targets(s, u, picks) {
-    if (s.intents.length === 0) return [];
+    if (!s.pvp && s.intents.length === 0) return [];
     if (picks.length === 0) return alliesWithin(s, u, aw(u, 1) ? 4 : 3).map(here);
+    if (s.pvp) return foesOf(s, u).filter((e) => e.side === "hero").map(here);
     return s.intents.map((i) => byId(s, i.unitId)).filter((e): e is Unit => !!e && alive(e)).map(here);
   },
   resolve(ctx, u, [first, second]) {
-    const ally = allyAt(ctx.s, first!);
-    const foe = enemyAt(ctx.s, second!);
+    const ally = allyAt(ctx.s, first!, u);
+    const foe = enemyAt(ctx.s, second!, u);
     if (!ally || !foe) return;
     attackFx(ctx, u, first!, "magic");
     if (manhattan(first!, here(u)) > 3) proc(ctx, u, 1);
@@ -490,7 +492,7 @@ const libraUlt: SkillLogic = {
     setHp(ctx, b, Math.round(pa * b.maxHp));
     if (!aw(u, 5)) return;
     for (const o of [a, b]) {
-      if (o.side !== "enemy" || !alive(o) || o.hp > Math.floor(o.maxHp * 0.25)) continue;
+      if (!isFoe(o, u) || !alive(o) || o.hp > Math.floor(o.maxHp * 0.25)) continue;
       proc(ctx, u, 5);
       damage(ctx, o, o.hp, { source: u, pierce: true });
     }
@@ -509,9 +511,9 @@ const sagitario: SkillLogic = {
   steps: 1,
   aim: "cell",
   style: "shot",
-  targets: (s, u) => DIRS.flatMap((d) => arc(u).map((k) => add(u, d, k))).filter((p) => inBounds(s, p) && enemyAt(s, p)),
+  targets: (s, u) => DIRS.flatMap((d) => arc(u).map((k) => add(u, d, k))).filter((p) => inBounds(s, p) && enemyAt(s, p, u)),
   resolve(ctx, u, [pick]) {
-    const target = enemyAt(ctx.s, pick!);
+    const target = enemyAt(ctx.s, pick!, u);
     if (!target) return;
     const marked = isMarked(target);
     attackFx(ctx, u, pick!, "shot");
@@ -532,20 +534,20 @@ const sagitario: SkillLogic = {
 };
 
 /** Centro da Galáxia: 2 de dano (Nunki, 5º: 3) em todos os inimigos da linha e da coluna da casa escolhida. */
-const inCross = (s: BattleState, p: Pos) => enemies(s).filter((e) => cells(e).some((c) => c.x === p.x || c.y === p.y));
+const inCross = (s: BattleState, u: Unit, p: Pos) => foesOf(s, u).filter((e) => cells(e).some((c) => c.x === p.x || c.y === p.y));
 const sagitarioUlt: SkillLogic = {
   steps: 1,
   aim: "cell",
   style: "gold",
-  targets(s) {
+  targets(s, u) {
     const out: Pos[] = [];
-    for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (inBounds(s, { x, y }) && inCross(s, { x, y }).length > 0) out.push({ x, y });
+    for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (inBounds(s, { x, y }) && inCross(s, u, { x, y }).length > 0) out.push({ x, y });
     return out;
   },
   resolve(ctx, u, [pick]) {
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "gold" });
     if (aw(u, 5)) proc(ctx, u, 5);
-    for (const e of inCross(ctx.s, pick!)) damage(ctx, e, aw(u, 5) ? 3 : 2, { source: u, via: "ranged" });
+    for (const e of inCross(ctx.s, u, pick!)) damage(ctx, e, aw(u, 5) ? 3 : 2, { source: u, via: "ranged" });
   },
 };
 
@@ -558,7 +560,7 @@ const coice: SkillLogic = {
   style: "melee",
   targets: adjacentEnemyCells,
   resolve(ctx, u, [pick]) {
-    const target = enemyAt(ctx.s, pick!);
+    const target = enemyAt(ctx.s, pick!, u);
     if (!target) return;
     attackFx(ctx, u, pick!, "melee");
     const r = push(ctx, target, pickDir(u, pick!), { steps: 2, bonus: aw(u, 1) ? 1 : 0, source: u });
@@ -585,7 +587,10 @@ const capricornio: SkillLogic = {
   resolve: (ctx, u, picks) => byForm(u).resolve(ctx, u, picks),
 };
 
-/** Solstício: o Sol dá meia-volta e todas as intenções inimigas giram 180° (Yen, 5º: e os aliados ganham 2 de escudo). */
+/**
+ * Solstício: o Sol dá meia-volta e todas as intenções inimigas giram 180° (Yen, 5º: e os aliados
+ * ganham 2 de escudo). No duelo não há intenção: os heróis adversários dão meia-volta.
+ */
 const capricornioUlt = selfCast(
   "gold",
   (ctx, u) => {
@@ -595,11 +600,18 @@ const capricornioUlt = selfCast(
       if (e) e.facing = intent.dir;
       ctx.events.push({ t: "intent", id: intent.unitId });
     }
+    if (ctx.s.pvp) {
+      for (const e of foesOf(ctx.s, u)) {
+        if (e.facing === undefined) continue;
+        e.facing = opposite(e.facing);
+        ctx.events.push({ t: "buff", id: e.id, label: "Solstício" });
+      }
+    }
     if (!aw(u, 5)) return;
     proc(ctx, u, 5);
-    for (const h of heroes(ctx.s)) addShield(ctx, h, 2);
+    for (const h of alliesOf(ctx.s, u)) addShield(ctx, h, 2);
   },
-  (s) => s.intents.length > 0,
+  (s) => !!s.pvp || s.intents.length > 0,
 );
 
 // ------------------------------------------------------------------ Aquário
@@ -612,7 +624,7 @@ function flow(ctx: Ctx, u: Unit, units: Unit[], d: Dir): void {
   const before = new Map(units.map((o) => [o, here(o)]));
   shiftAll(ctx, units, d, { wrap: true, source: u });
   if (!aw(u, 6)) return;
-  const wrapped = units.filter((o) => o.side === "enemy" && alive(o) && manhattan(before.get(o)!, here(o)) > 1);
+  const wrapped = units.filter((o) => isFoe(o, u) && alive(o) && manhattan(before.get(o)!, here(o)) > 1);
   if (wrapped.length > 0) proc(ctx, u, 6);
   for (const e of wrapped) damage(ctx, e, 3, { source: u, via: "pure" });
 }
@@ -631,15 +643,15 @@ const aquario: SkillLogic = {
     const ray = shotLine(ctx.s, here(u), d);
     ctx.events.push({ t: "beam", from: here(u), to: ray[ray.length - 1]!, style: "beam" });
     const hit = unitsOn(ctx.s, ray);
-    if (aw(u, 3) && hit.some((o) => o.side === "enemy")) proc(ctx, u, 3);
+    if (aw(u, 3) && hit.some((o) => isFoe(o, u))) proc(ctx, u, 3);
     for (const o of hit) {
-      if (o.side === "enemy") {
+      if (isFoe(o, u)) {
         damage(ctx, o, u.atk + (aw(u, 3) ? 1 : 0), { source: u, via: "ranged" });
         if (aw(u, 1) && alive(o)) {
           proc(ctx, u, 1);
           weaken(ctx, o);
         }
-      } else if (o.side === "hero" && aw(u, 2)) {
+      } else if (isAlly(o, u) && aw(u, 2)) {
         proc(ctx, u, 2);
         heal(ctx, o, 2, { source: u });
       }
@@ -659,7 +671,7 @@ const aquarioUlt: SkillLogic = {
     flow(ctx, u, ctx.s.units.filter(alive), pickDir(u, pick!));
     if (!aw(u, 5)) return;
     proc(ctx, u, 5);
-    for (const e of enemies(ctx.s)) damage(ctx, e, 2, { source: u, via: "ranged" });
+    for (const e of foesOf(ctx.s, u)) damage(ctx, e, 2, { source: u, via: "ranged" });
   },
 };
 
@@ -672,8 +684,8 @@ function cut(s: BattleState, a: Unit): void {
   if (b && b.cord === a.id) b.cord = undefined;
 }
 
-/** Cordões de pé (um por par). */
-const cords = (s: BattleState) => s.units.filter((h) => alive(h) && h.cord && h.id < h.cord).length;
+/** Cordões de pé do time de `u` (um por par). */
+const cords = (s: BattleState, u: Unit) => s.units.filter((h) => alive(h) && isAlly(h, u) && h.cord && h.id < h.cord).length;
 
 /** Rodada em que o Cordão da unidade foi feito (só a Peixes amarra, uma vez por turno). */
 const cordAge = (h: Unit) => Number(h.flags?.find((f) => f.startsWith("nó@"))?.slice(3) ?? 0);
@@ -685,12 +697,12 @@ const cordAge = (h: Unit) => Number(h.flags?.find((f) => f.startsWith("nó@"))?.
  */
 function untie(s: BattleState, u: Unit, a: Unit, b: Unit): void {
   if (!aw(u, 6)) {
-    for (const h of s.units) if (h.cord) h.cord = undefined;
+    for (const h of s.units) if (h.cord && isAlly(h, u)) h.cord = undefined;
     return;
   }
   cut(s, a);
   cut(s, b);
-  const pairs = s.units.filter((h) => h.cord && h.id < h.cord);
+  const pairs = s.units.filter((h) => isAlly(h, u) && h.cord && h.id < h.cord);
   if (pairs.length >= 2) cut(s, pairs.sort((x, y) => cordAge(x) - cordAge(y))[0]!);
 }
 function tie(ctx: Ctx, a: Unit, b: Unit): void {
@@ -702,9 +714,9 @@ function tie(ctx: Ctx, a: Unit, b: Unit): void {
 }
 
 /** Dois aliados distintos (Castor e Pólux contam como um). */
-function pairTargets(options: Unit[], s: BattleState, picks: Pos[]): Pos[] {
+function pairTargets(options: Unit[], s: BattleState, u: Unit, picks: Pos[]): Pos[] {
   if (picks.length === 0) return options.map(here);
-  const first = allyAt(s, picks[0]!);
+  const first = allyAt(s, picks[0]!, u);
   return options.filter((o) => o !== first && o.id !== first?.twin).map(here);
 }
 
@@ -713,10 +725,10 @@ const peixes: SkillLogic = {
   steps: 2,
   aim: "cell",
   style: "magic",
-  targets: (s, u, picks) => pairTargets(alliesWithin(s, u, aw(u, 1) ? 4 : 3), s, picks),
+  targets: (s, u, picks) => pairTargets(alliesWithin(s, u, aw(u, 1) ? 4 : 3), s, u, picks),
   resolve(ctx, u, [first, second]) {
-    const a = allyAt(ctx.s, first!);
-    const b = allyAt(ctx.s, second!);
+    const a = allyAt(ctx.s, first!, u);
+    const b = allyAt(ctx.s, second!, u);
     if (!a || !b) return;
     attackFx(ctx, u, first!, "magic");
     attackFx(ctx, u, second!, "magic");
@@ -726,7 +738,7 @@ const peixes: SkillLogic = {
     heal(ctx, a, aw(u, 2) ? 3 : 2, { source: u });
     heal(ctx, b, aw(u, 2) ? 3 : 2, { source: u });
     tie(ctx, a, b);
-    if (cords(ctx.s) >= 2) proc(ctx, u, 6);
+    if (cords(ctx.s, u) >= 2) proc(ctx, u, 6);
   },
 };
 
@@ -735,21 +747,21 @@ const peixesUlt: SkillLogic = {
   steps: 2,
   aim: "cell",
   style: "gold",
-  targets: (s, u, picks) => pairTargets(heroes(s).filter((h) => h !== u), s, picks),
+  targets: (s, u, picks) => pairTargets(alliesOf(s, u).filter((h) => h !== u), s, u, picks),
   resolve(ctx, u, [first, second]) {
-    const a = allyAt(ctx.s, first!);
-    const b = allyAt(ctx.s, second!);
+    const a = allyAt(ctx.s, first!, u);
+    const b = allyAt(ctx.s, second!, u);
     if (!a || !b) return;
     ctx.events.push({ t: "attack", id: u.id, to: here(u), style: "gold" });
     untie(ctx.s, u, a, b);
     if (aw(u, 5)) proc(ctx, u, 5);
-    for (const h of heroes(ctx.s)) {
+    for (const h of alliesOf(ctx.s, u)) {
       if (h === u) continue;
       heal(ctx, h, aw(u, 5) ? 5 : 4, { source: u });
       if (aw(u, 5)) addShield(ctx, h, 1);
     }
     tie(ctx, a, b);
-    if (cords(ctx.s) >= 2) proc(ctx, u, 6);
+    if (cords(ctx.s, u) >= 2) proc(ctx, u, 6);
   },
 };
 
@@ -763,9 +775,9 @@ const peixesUlt: SkillLogic = {
 const cruzeiro = selfCast("magic", (ctx, u) => {
   const reach = aw(u, 1) ? 2 : 1;
   const allies = DIRS.flatMap((d) => line(ctx.s, here(u), d, reach))
-    .map((p) => allyAt(ctx.s, p))
+    .map((p) => allyAt(ctx.s, p, u))
     .filter((a): a is Unit => !!a);
-  if (aw(u, 1) && DIRS.some((d) => line(ctx.s, here(u), d, 2).slice(1).some((p) => allyAt(ctx.s, p)))) proc(ctx, u, 1);
+  if (aw(u, 1) && DIRS.some((d) => line(ctx.s, here(u), d, 2).slice(1).some((p) => allyAt(ctx.s, p, u)))) proc(ctx, u, 1);
   if (aw(u, 2)) proc(ctx, u, 2);
   if (aw(u, 6)) proc(ctx, u, 6);
   for (const who of [u, ...new Set(allies)]) {
@@ -774,17 +786,28 @@ const cruzeiro = selfCast("magic", (ctx, u) => {
   }
 });
 
-/** Cruzeiro: cancela todas as intenções inimigas desta rodada (Acrux, 5º: e os aliados ganham 2 de escudo). */
+/**
+ * Cruzeiro: cancela todas as intenções inimigas desta rodada (Acrux, 5º: e os aliados ganham 2 de
+ * escudo). No duelo, os heróis adversários que ainda não agiram perdem a ação desta rodada (ainda
+ * podem andar).
+ */
 const cruzeiroUlt = selfCast(
   "gold",
   (ctx, u) => {
     for (const intent of ctx.s.intents) ctx.events.push({ t: "stun", id: intent.unitId });
     ctx.s.intents = [];
+    if (ctx.s.pvp) {
+      for (const e of foesOf(ctx.s, u)) {
+        if (e.side !== "hero" || e.acted) continue;
+        e.acted = true;
+        ctx.events.push({ t: "stun", id: e.id });
+      }
+    }
     if (!aw(u, 5)) return;
     proc(ctx, u, 5);
-    for (const h of heroes(ctx.s)) addShield(ctx, h, 2);
+    for (const h of alliesOf(ctx.s, u)) addShield(ctx, h, 2);
   },
-  (s) => s.intents.length > 0,
+  (s) => !!s.pvp || s.intents.length > 0,
 );
 
 // ------------------------------------------------------------------ Dragão
@@ -811,14 +834,14 @@ interface Slither {
 const coils = (parts: Pos[], e: Unit) => parts.filter((part) => cells(e).some((c) => manhattan(c, part) === 1)).length;
 
 /** Quanto um aperto rende: a soma do multiplicador de cada inimigo colado (`coilFactor`). */
-const squeezeValue = (s: BattleState, parts: Pos[]) => enemies(s).reduce((sum, e) => sum + coilFactor(coils(parts, e)), 0);
+const squeezeValue = (s: BattleState, u: Unit, parts: Pos[]) => foesOf(s, u).reduce((sum, e) => sum + coilFactor(coils(parts, e)), 0);
 
 /** Para cada casa aonde a cabeça chega, o jeito que aperta mais (no empate, o mais curto). */
-function bestRoutes(s: BattleState, options: Slither[]): Map<string, Slither & { value: number }> {
+function bestRoutes(s: BattleState, u: Unit, options: Slither[]): Map<string, Slither & { value: number }> {
   const best = new Map<string, Slither & { value: number }>();
   for (const option of options) {
     const k = key(option.head[option.head.length - 1]!);
-    const value = squeezeValue(s, option.parts);
+    const value = squeezeValue(s, u, option.parts);
     const old = best.get(k);
     if (!old || value > old.value || (value === old.value && option.head.length < old.head.length)) best.set(k, { ...option, value });
   }
@@ -833,7 +856,7 @@ function bestRoutes(s: BattleState, options: Slither[]): Map<string, Slither & {
  */
 function squeeze(ctx: Ctx, u: Unit, style: "magic" | "gold", bonus = 0): void {
   const parts = cells(u);
-  const coiled = enemies(ctx.s)
+  const coiled = foesOf(ctx.s, u)
     .filter(alive)
     .map((e) => ({ e, n: coils(parts, e) }))
     .filter(({ n }) => n > 0);
@@ -861,7 +884,7 @@ const dragao: SkillLogic = {
   steps: 1,
   aim: "cell",
   style: "magic",
-  targets: (s, u) => (squeezeValue(s, cells(u)) > 0 ? [{ x: u.x, y: u.y }] : []),
+  targets: (s, u) => (squeezeValue(s, u, cells(u)) > 0 ? [{ x: u.x, y: u.y }] : []),
   resolve(ctx, u) {
     squeeze(ctx, u, "magic");
   },
@@ -906,10 +929,10 @@ const dragaoUlt: SkillLogic = {
   steps: 1,
   aim: "cell",
   style: "gold",
-  targets: (s, u) => [...bestRoutes(s, thubanOptions(s, u)).values()].map(({ head }) => head[head.length - 1]!),
+  targets: (s, u) => [...bestRoutes(s, u, thubanOptions(s, u)).values()].map(({ head }) => head[head.length - 1]!),
   resolve(ctx, u, [pick]) {
     const grow = canGrow(u);
-    const best = bestRoutes(ctx.s, thubanOptions(ctx.s, u)).get(key(pick!));
+    const best = bestRoutes(ctx.s, u, thubanOptions(ctx.s, u)).get(key(pick!));
     if (!best) return;
     moveAlong(ctx, u, best.head, { carried: true, grow });
     if (grow) {

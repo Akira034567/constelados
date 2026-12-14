@@ -9,6 +9,14 @@ declare global {
       core?: typeof import("../game/core/battle");
       meta?: typeof import("../store/meta");
       nav?: typeof import("../app/nav").useNav;
+      /** A conta e as partidas online (testes do multijogador). */
+      online?: {
+        live: typeof import("../online/live");
+        match: typeof import("../online/match");
+        modes: typeof import("../online/modes");
+        session: typeof import("../online/session");
+        solo: typeof import("../online/solo");
+      };
       /** Só no dev: encena um resultado do Observatório e congela o relógio (screenshots da cinemática). */
       summon?: Record<string, unknown>;
     };

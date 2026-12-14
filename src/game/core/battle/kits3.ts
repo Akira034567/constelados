@@ -50,9 +50,9 @@ export const KITS3 = {
       steps: 1,
       aim: "dir",
       style: "magic",
-      targets: (s, u) => neighbors(s, u).filter((p) => allyAt(s, p)),
+      targets: (s, u) => neighbors(s, u).filter((p) => allyAt(s, p, u)),
       resolve(ctx, u, [pick]) {
-        const ally = allyAt(ctx.s, pick!);
+        const ally = allyAt(ctx.s, pick!, u);
         if (!ally) return;
         attackFx(ctx, u, pick!, "magic");
         heal(ctx, ally, 2, { source: u });

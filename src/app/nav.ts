@@ -1,7 +1,21 @@
 import { create } from "zustand";
 import type { HeroId } from "../game/data/heroes";
 
-export type Screen = "home" | "squad" | "observatory" | "collection" | "hero" | "expedition" | "nebulae" | "event" | "shop" | "battle";
+export type Screen =
+  | "home"
+  | "squad"
+  | "observatory"
+  | "collection"
+  | "hero"
+  | "expedition"
+  | "nebulae"
+  | "event"
+  | "shop"
+  | "battle"
+  /** Hub online: Duelo, Desafio Espelhado, Arena, cooperativo e ranking. */
+  | "arena"
+  /** Partida online (Duelo, Desafio Espelhado, Arena, cooperativo). */
+  | "match";
 
 /** Telas da barra inferior (as outras são "dentro" de alguma delas). */
 export const TAB_SCREENS: Screen[] = ["home", "squad", "observatory", "collection", "expedition"];

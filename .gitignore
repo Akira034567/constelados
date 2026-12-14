@@ -10,3 +10,6 @@ playwright-report
 *.tsbuildinfo
 .DS_Store
 Thumbs.db
+
+# Pacote do motor para a função do Supabase (npm run motor)
+supabase/functions/_shared/motor.js

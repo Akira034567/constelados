@@ -16,7 +16,11 @@
     "preview": "vite preview",
     "icons": "node scripts/make-icons.mjs",
     "portraits": "node scripts/render-portraits.mjs",
-    "nebulae": "node scripts/render-nebulae.mjs"
+    "nebulae": "node scripts/render-nebulae.mjs",
+    "motor": "node scripts/build-motor.mjs",
+    "smoke:servidor": "node scripts/smoke-servidor.mjs",
+    "robo": "node scripts/robo-duelo.mjs",
+    "simular": "node scripts/simular.mjs"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.3.1",
@@ -30,6 +34,7 @@
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "@react-three/postprocessing": "^3.2.2",
+    "@supabase/supabase-js": "^2.120.0",
     "lucide-react": "^1.89.0",
     "motion": "^12.43.0",
     "react": "~19.3.1",
@@ -50,6 +55,7 @@
     "@vitejs/plugin-react": "^5.2.0",
     "meshoptimizer": "^1.3.0",
     "sharp": "^0.35.6",
+    "supabase": "^3.6.0",
     "tailwindcss": "^4.3.5",
     "typescript": "~5.9.3",
     "vite": "^7.3.8",

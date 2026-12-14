@@ -64,6 +64,7 @@ export function SettingsSheet({
   onClose(): void;
 }) {
   const save = useMeta((s) => s.save);
+  const online = useMeta((s) => s.mode === "online");
   const { settings } = save;
   const [code, setCode] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -168,7 +169,7 @@ export function SettingsSheet({
             </Button>
             <Button
               className="w-full text-[13px]"
-              disabled={!code.trim()}
+              disabled={!code.trim() || online}
               onClick={() => {
                 try {
                   importSave(code);
@@ -184,7 +185,8 @@ export function SettingsSheet({
           </div>
           <textarea
             className="interactive well h-20 w-full resize-none rounded-[16px] p-3 font-mono text-xs text-star outline-none placeholder:text-faint focus:ring-2 focus:ring-gold/50"
-            placeholder="Cole aqui um código de conta para importar"
+            placeholder={online ? "A conta online não importa código" : "Cole aqui um código de conta para importar"}
+            disabled={online}
             value={code}
             onChange={(e) => setCode(e.target.value)}
             style={{ userSelect: "text" }}
@@ -198,9 +200,11 @@ export function SettingsSheet({
             sound={confirmReset ? "error" : "tap"}
             onClick={() => {
               if (!confirmReset) return setConfirmReset(true);
-              resetSave();
               setConfirmReset(false);
-              setMessage("Conta apagada. Um céu novo começa.");
+              resetSave().then(
+                () => setMessage("Conta apagada. Um céu novo começa."),
+                () => setMessage("Sem conexão com o servidor: a conta não foi apagada."),
+              );
             }}
           >
             <Trash2 size={16} />{" "}

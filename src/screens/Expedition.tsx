@@ -40,6 +40,7 @@ import { Sheet } from "../ui/Sheet";
 import { Tip } from "../ui/Tip";
 import { TopBar } from "../ui/TopBar";
 import { FightPreview } from "./FightPreview";
+import { PlayTogether } from "./PlayTogether";
 import "./meta.css";
 import { NebulaList } from "./Nebulae";
 
@@ -993,7 +994,14 @@ function StagePreview({
       lockedLabel="Vença o estágio anterior"
       start={() => startStage(stage.index)}
       onClose={onClose}
-      footer={won && <SweepBar stage={stage} stars={stars} />}
+      footer={
+        won && (
+          <>
+            <SweepBar stage={stage} stars={stars} />
+            <PlayTogether fight={{ mode: "stage", index: stage.index }} className="mt-2" />
+          </>
+        )
+      }
     />
   );
 }

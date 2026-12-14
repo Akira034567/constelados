@@ -6,6 +6,7 @@ import {
   Settings,
   Store,
   Swords,
+  UserRound,
 } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
@@ -31,7 +32,10 @@ import { timeLeft, useNow } from "../ui/time";
 import { TopBar } from "../ui/TopBar";
 import { setExpeditionView } from "./Expedition";
 import { giftsWaiting, GiftsSheet } from "./GiftsSheet";
+import { AccountSheet } from "./AccountSheet";
 import { SettingsSheet } from "./SettingsSheet";
+import { onlineConfigured } from "../online/config";
+import { useOnline } from "../online/session";
 
 /** O dia em que os Presentes já abriram sozinhos (uma vez por dia, por sessão). */
 let giftsShownOn = -1;
@@ -40,6 +44,7 @@ export function Home() {
   const go = useNav((s) => s.go);
   const save = useMeta((s) => s.save);
   const [settings, setSettings] = useState(false);
+  const [account, setAccount] = useState(false);
   const [gifts, setGifts] = useState(false);
   const ongoing = ongoingBattle(save);
   const ongoingLabel = useOngoingLabel();
@@ -78,9 +83,12 @@ export function Home() {
     <>
       <TopBar
         right={
-          <IconButton aria-label="Ajustes" onClick={() => setSettings(true)}>
-            <Settings size={18} />
-          </IconButton>
+          <>
+            {onlineConfigured && <AccountButton onClick={() => setAccount(true)} />}
+            <IconButton aria-label="Ajustes" onClick={() => setSettings(true)}>
+              <Settings size={18} />
+            </IconButton>
+          </>
         }
       />
       <div className="px-5 pt-1 text-center">
@@ -209,6 +217,7 @@ export function Home() {
         </div>
       </div>
       <SettingsSheet open={settings} onClose={() => setSettings(false)} />
+      {onlineConfigured && <AccountSheet open={account} onClose={() => setAccount(false)} />}
       <GiftsSheet open={gifts} onClose={() => setGifts(false)} />
     </>
   );
@@ -229,7 +238,7 @@ function SideRail({ onGifts }: { onGifts(): void }) {
   const welcome = useMeta((s) => s.save.welcome);
   const waiting = giftsWaiting({ daily, welcome }, now);
   const stars = eventStars(eventProgress({ event: stored }, event));
-  const open = (screen: "event" | "shop") => {
+  const open = (screen: "event" | "shop" | "arena") => {
     haptic("tap");
     sfx("tap");
     go(screen);
@@ -286,6 +295,20 @@ function SideRail({ onGifts }: { onGifts(): void }) {
         <span className="mt-1 text-[10.5px] font-bold text-star drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">Loja</span>
         <Astrolabes value={astrolabes} size={10} className="text-[9.5px] text-dim drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]" />
       </motion.button>
+      {onlineConfigured && (
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.92 }}
+          onClick={() => open("arena")}
+          className="interactive flex flex-col items-center"
+          aria-label="Arena Celeste: duelos e jogo em conjunto"
+        >
+          <span className="glass grid size-[52px] place-items-center rounded-full ring-1 ring-danger/40 shadow-[0_0_16px_rgba(255,107,107,0.25)]">
+            <Swords size={22} className="text-[#ff9b9b]" />
+          </span>
+          <span className="mt-1 text-[10.5px] font-bold text-star drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">Arena</span>
+        </motion.button>
+      )}
     </div>
   );
 }
@@ -296,4 +319,23 @@ function activeFamilies(squad: string[]) {
   return [...counts.entries()]
     .filter(([, n]) => n >= 2)
     .map(([f]) => f) as (keyof typeof FAMILY_BONUS)[];
+}
+
+/** Avatar da conta online no topo (ou o ícone de entrar, no modo local). */
+function AccountButton({ onClick }: { onClick(): void }) {
+  const phase = useOnline((s) => s.phase);
+  const avatar = useOnline((s) => s.profile?.avatar ?? null);
+  const pending = useOnline((s) => s.sync.kind === "offline");
+  return (
+    <motion.button type="button" whileTap={{ scale: 0.92 }} onClick={onClick} className="interactive relative" aria-label={phase === "on" ? "Sua conta" : "Jogar online"}>
+      {phase === "on" && avatar ? (
+        <Portrait heroId={avatar} framing="bust" className="size-9 rounded-full ring-1 ring-gold/60" />
+      ) : (
+        <span className="glass grid size-9 place-items-center rounded-full">
+          <UserRound size={18} className={phase === "on" ? "text-gold" : "text-dim"} />
+        </span>
+      )}
+      {pending && <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-gold ring-2 ring-ink-950" />}
+    </motion.button>
+  );
 }

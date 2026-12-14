@@ -16,6 +16,7 @@ import { OngoingBattle } from "../ui/OngoingBattle";
 import { EnemyPortrait, Portrait } from "../ui/Portrait";
 import { Tip } from "../ui/Tip";
 import { TopBar } from "../ui/TopBar";
+import { PlayTogether } from "./PlayTogether";
 
 /** A arte de cada Nebulosa (pintada por `scripts/render-nebulae.mjs`), em retrato 2:3. */
 export const nebulaArtUrl = (id: string) => `${import.meta.env.BASE_URL}nebulae/${id}.webp`;
@@ -361,7 +362,10 @@ function CarouselCard({ view, active, onEnter, disabled }: { view: NebulaView; a
               <FoeRow view={view} />
               <Rewards nebula={nebula} className="mt-2.5 border-t border-star/[0.07] pt-2.5 short:mt-2 short:pt-2" />
             </div>
-            <EnterButton view={view} onEnter={onEnter} disabled={disabled} className="mt-3 h-14 text-[17px] short:mt-2 short:h-12" />
+            <div className="mt-3 flex gap-2 short:mt-2">
+              <EnterButton view={view} onEnter={onEnter} disabled={disabled} className="h-14 text-[17px] short:h-12" />
+              {view.won && <PlayTogether fight={{ mode: "nebula", id: nebula.id }} compact className="h-14 w-14 shrink-0 short:h-12 short:w-12" />}
+            </div>
           </>
         ) : (
           <div className="glass mt-3 flex items-center gap-3 rounded-[18px] p-3">

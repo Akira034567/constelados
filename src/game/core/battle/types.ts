@@ -80,6 +80,22 @@ export interface Unit {
   cord?: string;
   /** Quem criou a peça (o bloco do Escultor). */
   owner?: string;
+
+  // ---- multijogador (ausentes no PvE de um jogador)
+  /**
+   * Duelo: o time da peça (0 embaixo, 1 em cima, no referencial absoluto). Ausente: herói é o time 0
+   * e inimigo o 1 (`teamOf`). A aliança é sempre relacional (`isAlly`, `isFoe`): `side` só diz que peça é.
+   */
+  team?: 0 | 1;
+  /** Cooperativo: quem comanda a peça (0 = anfitrião, 1 = convidado). */
+  player?: 0 | 1;
+  /**
+   * Duelo: provocado por esta peça (Provocação do Lince, Cão de Guarda...). Na próxima ativação, se
+   * agir, a habilidade tem de alcançá-la quando houver um alvo válido que alcance.
+   */
+  taunted?: string;
+  /** Duelo: quem usou habilidade que alcançou a peça nesta rodada (Olho de Aldebaran, Arcturo...). */
+  aimedBy?: string[];
 }
 
 /**
@@ -148,6 +164,28 @@ export interface BattleState {
   walls?: Pos[];
   /** O que cada peça fez até aqui (dano, cura, abates) e o primeiro herói a cair. Ausente: nada ainda. */
   tally?: BattleTally;
+  /**
+   * Os comandos do jogador desde o começo, na ordem (`applyCommand` anexa). Com a luta inicial, refaz
+   * a luta inteira (`replayBattle`): é o que o servidor confere antes de pagar. Ausente: nenhum ainda.
+   */
+  log?: Command[];
+  /**
+   * Duelo (PvP): as regras que no PvE falam da intenção do inimigo valem entre heróis (tabela em
+   * `pvp/rules.ts`), e o fim da luta é do duelo, não daqui. Ausente: PvE.
+   */
+  pvp?: PvpBattle;
+  /**
+   * O estado está girado 180° (a vista do time 1 no duelo, `duelView`). As consultas e os comandos do
+   * motor aceitam e devolvem coordenadas dele; por dentro, o motor resolve no referencial absoluto.
+   */
+  flipped?: boolean;
+  /** Raide: os dois Eclipses Gêmeos. O que cair sozinho volta com metade do HP no fim da rodada. */
+  twinEclipses?: [string, string];
+}
+
+export interface PvpBattle {
+  /** A peça em ativação (o Castor, nos Gêmeos), ou null entre ativações. */
+  active: string | null;
 }
 
 export interface EnemyBoost {
@@ -161,7 +199,8 @@ export interface EnemyBoost {
   move?: number;
 }
 
-export type FieldKind = "breu" | "nevoa" | "fonte" | "tela" | "eixo";
+/** `eclipse`: as casas que o Eclipse tomou na morte súbita do duelo (`power`: o dano no fim da rodada). */
+export type FieldKind = "breu" | "nevoa" | "fonte" | "tela" | "eixo" | "eclipse";
 
 /** Efeito numa área do tabuleiro. `turns`: rodadas restantes (desconta no fim de cada rodada). */
 export interface Field {

@@ -1,11 +1,11 @@
 import { create } from "zustand";
-import { starterOpen, type BannerSlot, type RevealedPull } from "../game/core/collection";
+import { pullCost, starterLeft, starterOpen, type BannerSlot, type RevealedPull } from "../game/core/collection";
 import type { Rarity } from "../game/core/types";
 import { CONSTELLATIONS } from "../game/data/constellations";
 import { HEROES, type HeroId } from "../game/data/heroes";
 import * as synth from "../ui/audio";
 import { haptic, sfx } from "../ui/feedback";
-import { pull, useMeta } from "./meta";
+import { isOnline, pull, pullRemote, useMeta } from "./meta";
 
 /**
  * A cinemática do Observatório. O sorteio acontece no toque do botão (e já fica salvo); daqui em
@@ -39,6 +39,10 @@ interface SummonStore {
   phaseStartedAt: number;
   /** A estrela cadente da ★5 começa azul e vira ouro no meio do voo. */
   fakeOut: boolean;
+  /** Online: o resultado ainda está vindo do servidor (o telescópio já sobe). */
+  pending: boolean;
+  /** Soltou o telescópio antes do resultado chegar: dispara assim que chegar. */
+  launchQueued: boolean;
 }
 
 export const useSummon = create<SummonStore>(() => ({
@@ -51,6 +55,8 @@ export const useSummon = create<SummonStore>(() => ({
   aim: 0,
   phaseStartedAt: 0,
   fakeOut: false,
+  pending: false,
+  launchQueued: false,
 }));
 
 const set = useSummon.setState;
@@ -189,26 +195,63 @@ function fakeOutFor(results: RevealedPull[]): boolean {
  * não refaz o sorteio. A animação só conta o que já aconteceu.
  */
 export function startSummon(count: number): boolean {
+  if (get().pending) return false;
+  // A Estreia acabou (ou nunca abriu nesta conta): a vaga volta para o destaque.
+  if (get().slot === "starter" && !starterOpen(useMeta.getState().save)) set({ slot: "featured" });
+  if (isOnline()) return startRemoteSummon(count);
   let results: RevealedPull[];
   let bannerName: string;
   try {
-    // A Estreia acabou (ou nunca abriu nesta conta): a vaga volta para o destaque.
-    if (get().slot === "starter" && !starterOpen(useMeta.getState().save)) set({ slot: "featured" });
     ({ results, banner: { name: bannerName } } = pull(count, get().slot));
   } catch {
-    sfx("error");
-    haptic("hit");
+    failSummon();
     return false;
   }
   synth.unlockSynth();
   clearSchedule();
-  // Na 1x, revela sempre. Na 10x, só ★5+ e novos ganham o show completo, do menor para o maior.
+  set({ phase: "aim", ...revealPlan(results, count), bannerName, aim: 0, phaseStartedAt: performance.now(), pending: false, launchQueued: false });
+  return true;
+}
+
+/** Na 1x, revela sempre. Na 10x, só ★5+ e novos ganham o show completo, do menor para o maior. */
+function revealPlan(results: RevealedPull[], count: number) {
   const queue = results
     .map((r, i) => ({ r, i }))
     .filter(({ r }) => count === 1 || r.rarity >= 5 || r.kind === "new")
     .sort((a, b) => a.r.rarity - b.r.rarity)
     .map(({ i }) => i);
-  set({ phase: "aim", results, bannerName, queue, cursor: 0, aim: 0, phaseStartedAt: performance.now(), fakeOut: fakeOutFor(results) });
+  return { results, queue, cursor: 0, fakeOut: fakeOutFor(results) };
+}
+
+function failSummon(): void {
+  sfx("error");
+  haptic("hit");
+}
+
+/**
+ * Online, o sorteio é do servidor: o telescópio já sobe enquanto o resultado vem (a resposta chega bem
+ * antes do arrasto acabar). Soltar antes dela só dispara quando ela chega. Falhou: volta ao Observatório.
+ */
+function startRemoteSummon(count: number): boolean {
+  const save = useMeta.getState().save;
+  if (save.fragments < pullCost(count) || (get().slot === "starter" && count > starterLeft(save))) {
+    failSummon();
+    return false;
+  }
+  synth.unlockSynth();
+  clearSchedule();
+  set({ phase: "aim", results: [], queue: [], cursor: 0, bannerName: "", aim: 0, phaseStartedAt: performance.now(), fakeOut: false, pending: true, launchQueued: false });
+  pullRemote(count, get().slot).then(
+    ({ results, banner }) => {
+      if (!get().pending) return;
+      set({ ...revealPlan(results, count), bannerName: banner.name, pending: false });
+      if (get().launchQueued) launch();
+    },
+    () => {
+      set({ phase: "idle", pending: false, launchQueued: false, results: [], queue: [] });
+      failSummon();
+    },
+  );
   return true;
 }
 
@@ -233,6 +276,10 @@ export function setAim(aim: number): void {
 
 export function launch(): void {
   if (get().phase !== "aim") return;
+  if (get().pending) {
+    set({ launchQueued: true, aim: 1 });
+    return;
+  }
   const { results, fakeOut } = get();
   const rarity = maxRarity(results);
   const reduced = reducedMotion();

@@ -70,6 +70,7 @@ import { useReducedMotion } from "./quality";
 import { GEO, glow, toon } from "./toon";
 import { BattleVfx } from "./vfx/BattleVfx";
 import { vfxBridge } from "./vfx/bridge";
+import { controls, isHostile, isMine } from "./viewer";
 
 // O tamanho do tabuleiro (BOARD_W × BOARD_H) muda com a luta: as contas abaixo leem na hora.
 /** Centro da casa no mundo. Unidades 2×2 ficam no centro da pegada. */
@@ -593,7 +594,7 @@ function Highlights() {
 
   const overlays: { cell: Pos; tone: Tone; lift: number }[] = [];
   const selected = selectedId ? state.units.find((u) => u.id === selectedId) : undefined;
-  const focusEnemy = selected?.side === "enemy" ? selected.id : null;
+  const focusEnemy = selected && isHostile(selected) ? selected.id : null;
   const queue = intentQueue(state);
 
   for (const info of queue) {
@@ -602,7 +603,7 @@ function Highlights() {
     const focus = info.unit.id === focusEnemy || info.current;
     for (const cell of intentCells(state, info.intent)) overlays.push({ cell, tone: focus ? "dangerFocus" : "danger", lift: focus ? 0.003 : 0 });
   }
-  if (selected?.side === "hero" && state.phase === "player") {
+  if (selected && controls(selected) && state.phase === "player") {
     if (mode === "idle") {
       for (const path of moveOptions(state, selected.id).values()) {
         const tip = path[path.length - 1]!;
@@ -624,7 +625,7 @@ function Highlights() {
         <Overlay key={i} cell={o.cell} tone={o.tone} lift={o.lift} />
       ))}
       {dragPath && <MovePath path={dragPath} danger={threatAt(state, hovered!)} />}
-      {state.phase === "player" && (selected?.side === "hero" || dragId) && <DangerNumbers state={state} />}
+      {state.phase === "player" && (controls(selected) || dragId) && <DangerNumbers state={state} />}
       <IntentTelegraphs queue={queue} focus={focusEnemy} />
       <PreviewTrails />
       <AimIndicator />
@@ -1024,7 +1025,7 @@ function FloorRing({ unit }: { unit: Unit }) {
     const { state, selectedId } = useBattle.getState();
     const live = state?.units.find((u) => u.id === unit.id);
     const selected = selectedId === unit.id && !!live && live.hp > 0;
-    const ready = !!live && live.side === "hero" && live.hp > 0 && !live.acted && state?.phase === "player";
+    const ready = !!live && controls(live) && live.hp > 0 && !live.acted && state?.phase === "player";
     const t = clock.elapsedTime;
     if (ring.current) {
       ring.current.visible = selected;
@@ -1038,8 +1039,8 @@ function FloorRing({ unit }: { unit: Unit }) {
   const s = unit.size === 2 ? 2.1 : 1.02;
   return (
     <group position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-      <mesh ref={ring} geometry={GEO.plane} material={unit.side === "hero" ? RING_SELECT : RING_SELECT_ENEMY} renderOrder={5} scale={s} visible={false} />
-      {unit.side === "hero" && <mesh ref={halo} geometry={GEO.plane} material={RING_READY.clone()} renderOrder={4} scale={s * 0.98} visible={false} />}
+      <mesh ref={ring} geometry={GEO.plane} material={isMine(unit) ? RING_SELECT : RING_SELECT_ENEMY} renderOrder={5} scale={s} visible={false} />
+      {isMine(unit) && <mesh ref={halo} geometry={GEO.plane} material={RING_READY.clone()} renderOrder={4} scale={s * 0.98} visible={false} />}
     </group>
   );
 }
@@ -1260,6 +1261,8 @@ function UnitLabel({ unit }: { unit: Unit }) {
   const info = state && unit.side === "enemy" ? intentQueue(state).find((i) => i.unit.id === unit.id && !i.done) : undefined;
   const forecast = state && playerTurn ? owlForecast(state, live) : null;
   const isHero = live.side === "hero";
+  // No Duelo, o herói do rival tem a marca de inimigo (vida em vermelho).
+  const ally = isMine(live);
   const acted = isHero && playerTurn && live.acted;
   const height = live.size === 2 ? 2.05 : isHero ? 1.62 : 1.32;
   // Quem já agiu fica mais apagado; por cima de um efeito tocando, some quase de todo.
@@ -1282,15 +1285,15 @@ function UnitLabel({ unit }: { unit: Unit }) {
             {predictedHp <= 0 ? "✕ derrota" : predictedHp > live.hp ? `+${predictedHp - live.hp}` : `−${live.hp - predictedHp}`}
           </span>
         ) : (
-          threat > 0 && isHero && <span className="rounded-full bg-danger px-1.5 text-[10px] leading-4 font-extrabold text-white shadow">−{threat}</span>
+          threat > 0 && ally && <span className="rounded-full bg-danger px-1.5 text-[10px] leading-4 font-extrabold text-white shadow">−{threat}</span>
         )}
         <div className="flex items-center gap-1 rounded-full bg-ink-950/80 py-[2px] pr-1.5 pl-1 shadow-[0_2px_8px_rgba(0,0,0,0.5)] ring-1 ring-white/10">
           {acted ? (
             <Check size={10} strokeWidth={3.2} className="text-dim" />
           ) : (
-            <span className={`min-w-[12px] text-right text-[10px] leading-none font-extrabold tabular-nums ${isHero ? "text-star" : "text-[#ffc2cd]"}`}>{live.hp}</span>
+            <span className={`min-w-[12px] text-right text-[10px] leading-none font-extrabold tabular-nums ${ally ? "text-star" : "text-[#ffc2cd]"}`}>{live.hp}</span>
           )}
-          <HpBar hp={live.hp} max={live.maxHp} predicted={predictedHp} tone={isHero ? "hero" : "enemy"} />
+          <HpBar hp={live.hp} max={live.maxHp} predicted={predictedHp} tone={ally ? "hero" : "enemy"} />
           {live.shield > 0 && <span className="text-[9px] leading-none font-extrabold text-cyan">◆{live.shield}</span>}
           {live.poison > 0 && <span className="text-[9px] leading-none font-extrabold text-[#9cf26b]">☠{live.poison}</span>}
           {statuses.map((st) => (
@@ -1544,7 +1547,7 @@ function InputPlane() {
     if (state.phase === "enemy") hurryEnemy();
     const cell = toCell(e.point);
     const unit = inBoard(cell) ? unitAt(state, cell) : undefined;
-    const canDrag = !busy && mode === "idle" && state.phase === "player" && unit?.side === "hero" && moveOptions(state, unit.id).size > 1;
+    const canDrag = !busy && mode === "idle" && state.phase === "player" && !!unit && controls(unit) && moveOptions(state, unit.id).size > 1;
     const aimable = !busy && state.phase === "player" && (mode === "target" || mode === "confirm");
     (e.target as unknown as Element | null)?.setPointerCapture?.(e.pointerId);
     gesture.current = {

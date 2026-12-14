@@ -1,17 +1,18 @@
 import type { HeroId } from "../../data/heroes";
-import { DIRS, DOWN, LEFT, RIGHT, type Dir, type Pos } from "../types";
+import { DIRS, DOWN, LEFT, RIGHT, UP, type Dir, type Pos } from "../types";
 import { addShield, applyPoison, aw, damage, heal, moveAlong, proc, push, swap, teleport, venomTurns, type Ctx } from "./effects";
 import {
   add,
   alive,
   cells,
-  dirTo,
-  dirToward,
-  enemies,
+  alliesOf,
   facingOf,
-  heroes,
+  foesOf,
+  forwardOf,
   inBounds,
   isAdjacent,
+  isAlly,
+  isFoe,
   line,
   living,
   manhattan,
@@ -26,9 +27,8 @@ import { KITS3 } from "./kits3";
 import { KITS4 } from "./kits4";
 import { KITS5 } from "./kits5";
 import { KITS6 } from "./kits6";
-import { AIMED } from "./enemyAi";
-import { canDisplace } from "./status";
-import { adjacentEnemyCells, enemyAt, here, pickDir, shotTargets, type Kit, type SkillLogic } from "./skillkit";
+import { canDisplace, stun } from "./status";
+import { adjacentEnemyCells, enemyAt, here, pickDir, shotTargets, taunt as provoke, type Kit, type SkillLogic } from "./skillkit";
 import type { BattleState, Unit } from "./types";
 
 export type { Kit, SkillLogic } from "./skillkit";
@@ -45,21 +45,18 @@ function dashPlan(s: BattleState, u: Unit, d: Dir) {
     path.push(n);
   }
   const ahead = add(p, d);
-  const hit = inBounds(s, ahead) ? enemyAt(s, ahead) : undefined;
+  const hit = inBounds(s, ahead) ? enemyAt(s, ahead, u) : undefined;
   if (path.length === 1 && !hit) return null;
   return { path, hit, target: hit ? ahead : p };
 }
 
 /** Provocar: inimigos colados no Lince viram a mira para ele. */
 function taunt(ctx: Ctx, u: Unit) {
-  for (const e of enemies(ctx.s)) {
-    if (!isAdjacent(e, u)) continue;
-    const intent = ctx.s.intents.find((i) => i.unitId === e.id);
-    if (!intent || !AIMED.has(intent.kind)) continue;
-    intent.dir = dirTo(here(e), here(u)) ?? dirToward(here(e), here(u));
-    e.facing = intent.dir;
-    ctx.events.push({ t: "taunt", id: e.id, by: u.id });
-  }
+  provoke(
+    ctx,
+    u,
+    foesOf(ctx.s, u).filter((e) => isAdjacent(e, u)),
+  );
 }
 
 const lince: SkillLogic = {
@@ -89,7 +86,7 @@ const flecha: SkillLogic = {
   style: "shot",
   targets: (s, u) => shotTargets(s, u, 4),
   resolve(ctx, u, [pick]) {
-    const target = enemyAt(ctx.s, pick!);
+    const target = enemyAt(ctx.s, pick!, u);
     if (!target) return;
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "shot" });
     ctx.events.push({ t: "beam", from: here(u), to: pick!, style: "shot" });
@@ -105,7 +102,7 @@ const corvo: SkillLogic = {
   style: "melee",
   targets: (s, u) => adjacentEnemyCells(s, u),
   resolve(ctx, u, [pick]) {
-    const target = enemyAt(ctx.s, pick!);
+    const target = enemyAt(ctx.s, pick!, u);
     if (!target) return;
     const isolated = living(ctx.s).every((o) => o === target || o === u || !isAdjacent(o, target));
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "melee" });
@@ -122,10 +119,10 @@ const lira: SkillLogic = {
   steps: 1,
   aim: "cell",
   style: "magic",
-  targets: (s, u) => heroes(s).filter((h) => manhattan(here(h), here(u)) <= 3).map(here),
+  targets: (s, u) => alliesOf(s, u).filter((h) => manhattan(here(h), here(u)) <= 3).map(here),
   resolve(ctx, u, [pick]) {
     const ally = unitAt(ctx.s, pick!);
-    if (!ally || ally.side !== "hero") return;
+    if (!ally || !isAlly(ally, u)) return;
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "magic" });
     heal(ctx, ally, liraHeal(u));
     // Ressonância: quem ainda não agiu ganha uma casa a mais neste turno.
@@ -150,7 +147,7 @@ const cisne: SkillLogic = {
       (entry): entry is { d: Dir; unit: Unit } => !!entry.unit,
     );
     for (const { d, unit } of around) {
-      if (unit.side === "enemy") damage(ctx, unit, u.atk, { source: u });
+      if (isFoe(unit, u)) damage(ctx, unit, u.atk, { source: u });
       if (alive(unit)) push(ctx, unit, d, { bonus: 1, source: u });
     }
   },
@@ -164,7 +161,7 @@ const escorpiao: SkillLogic = {
   style: "melee",
   targets: (s, u) => adjacentEnemyCells(s, u),
   resolve(ctx, u, [pick]) {
-    const target = enemyAt(ctx.s, pick!);
+    const target = enemyAt(ctx.s, pick!, u);
     if (!target) return;
     const d = pickDir(u, pick!);
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "melee" });
@@ -176,7 +173,7 @@ const escorpiao: SkillLogic = {
     if (inBounds(ctx.s, behind) && !unitAt(ctx.s, behind)) moveAlong(ctx, u, [here(u), pick!, behind]);
     // Dschubba (2º Despertar): de onde pousou, pica mais um. Prefere quem ainda não está envenenado.
     if (aw(u, 2)) {
-      const extra = enemies(ctx.s)
+      const extra = foesOf(ctx.s, u)
         .filter((e) => e !== target && isAdjacent(e, u))
         .sort((a, b) => Number(a.poison > 0) - Number(b.poison > 0) || a.hp - b.hp)[0];
       if (extra) {
@@ -192,11 +189,11 @@ const escorpiaoUlt: SkillLogic = {
   aim: "cell",
   style: "dark",
   targets: (s, u) =>
-    enemies(s)
+    foesOf(s, u)
       .filter((e) => e.poison > 0 && (isAdjacent(e, u) || neighbors(s, e).some((p) => !unitAt(s, p))))
       .flatMap(cells),
   resolve(ctx, u, [pick]) {
-    const target = enemyAt(ctx.s, pick!);
+    const target = enemyAt(ctx.s, pick!, u);
     if (!target) return;
     if (!isAdjacent(target, u)) {
       const landing = neighbors(ctx.s, target)
@@ -224,7 +221,7 @@ const swappable = (s: BattleState, u: Unit) => living(s).filter((o) => canDispla
 /** Espelho: inimigo que ela tira do lugar leva 1 de dano (Ruchbah, 3º Despertar: 2). */
 function mirror(ctx: Ctx, u: Unit, moved: Unit[]) {
   const amount = aw(u, 3) ? 2 : 1;
-  for (const unit of moved) if (unit.side === "enemy") damage(ctx, unit, amount, { source: u });
+  for (const unit of moved) if (isFoe(unit, u)) damage(ctx, unit, amount, { source: u });
 }
 
 const cassiopeia: SkillLogic = {
@@ -247,7 +244,7 @@ const cassiopeia: SkillLogic = {
     if (aw(u, 1) && [first!, second!].some((p) => manhattan(p, here(u)) > 3)) proc(ctx, u, 1);
     swap(ctx, a, b);
     // Segin (2º Despertar): aliados trocados ganham escudo.
-    const allies = [a, b].filter((unit) => unit.side === "hero");
+    const allies = [a, b].filter((unit) => isAlly(unit, u));
     if (aw(u, 2) && allies.length > 0) {
       proc(ctx, u, 2);
       for (const ally of allies) addShield(ctx, ally, 1);
@@ -278,17 +275,23 @@ function throneCenters(s: BattleState, u: Unit): Pos[] {
   return out;
 }
 
+/** Espelha uma casa em volta do centro (a vista do time de cima, girada 180°). */
+const across = (center: Pos, p: Pos): Pos => ({ x: 2 * center.x - p.x, y: 2 * center.y - p.y });
+
 /**
  * Coroa Completa: o sentido é escolhido apontando para onde vai a casa de CIMA do centro. Direita é
- * horário, esquerda é anti-horário, baixo é meia-volta.
+ * horário, esquerda é anti-horário, baixo é meia-volta. "Cima" é a frente do time (`forwardOf`): para
+ * o time de cima do duelo, a tela dele está girada 180°, e as casas giram junto.
  */
-export function throneSenses(center: Pos): Pos[] {
-  return [add(center, RIGHT), add(center, LEFT), add(center, DOWN)];
+export function throneSenses(center: Pos, forward: Dir = UP): Pos[] {
+  const senses = [add(center, RIGHT), add(center, LEFT), add(center, DOWN)];
+  return forward === UP ? senses : senses.map((p) => across(center, p));
 }
 
-export function throneTurns(center: Pos, sense: Pos): 1 | 2 | 3 {
-  if (sense.x > center.x) return 1;
-  if (sense.x < center.x) return 3;
+export function throneTurns(center: Pos, sense: Pos, forward: Dir = UP): 1 | 2 | 3 {
+  const seen = forward === UP ? sense : across(center, sense);
+  if (seen.x > center.x) return 1;
+  if (seen.x < center.x) return 3;
   return 2;
 }
 
@@ -313,13 +316,18 @@ function rotateArea(ctx: Ctx, u: Unit, center: Pos, turns: 1 | 2 | 3) {
     const intent = ctx.s.intents.find((i) => i.unitId === unit.id);
     if (intent) intent.dir = ((intent.dir + turns) % 4) as Dir;
   }
-  // Shedar (5º Despertar): quem gira fica tonto e perde o ataque deste turno.
+  // Shedar (5º Despertar): quem gira fica tonto e perde o ataque deste turno. No duelo, os heróis
+  // adversários girados ficam atordoados.
   if (aw(u, 5)) {
-    const dazed = moved.filter((m) => m.side === "enemy" && ctx.s.intents.some((i) => i.unitId === m.id));
+    const pvp = !!ctx.s.pvp;
+    const dazed = moved.filter((m) => isFoe(m, u) && (pvp ? m.side === "hero" : ctx.s.intents.some((i) => i.unitId === m.id)));
     if (dazed.length > 0) {
       proc(ctx, u, 5);
-      ctx.s.intents = ctx.s.intents.filter((i) => !dazed.some((m) => m.id === i.unitId));
-      for (const m of dazed) ctx.events.push({ t: "stun", id: m.id });
+      if (pvp) for (const m of dazed) stun(ctx, m);
+      else {
+        ctx.s.intents = ctx.s.intents.filter((i) => !dazed.some((m) => m.id === i.unitId));
+        for (const m of dazed) ctx.events.push({ t: "stun", id: m.id });
+      }
     }
   }
   mirror(ctx, u, moved);
@@ -331,9 +339,9 @@ function throne(full: boolean): SkillLogic {
     steps: full ? 2 : 1,
     aim: "cell",
     style: "gold",
-    targets: (s, u, picks) => (picks.length === 0 ? throneCenters(s, u) : throneSenses(picks[0]!)),
+    targets: (s, u, picks) => (picks.length === 0 ? throneCenters(s, u) : throneSenses(picks[0]!, forwardOf(u))),
     resolve(ctx, u, [center, sense]) {
-      const turns = sense ? throneTurns(center!, sense) : 1;
+      const turns = sense ? throneTurns(center!, sense, forwardOf(u)) : 1;
       if (full && turns !== 1) proc(ctx, u, 6);
       rotateArea(ctx, u, center!, turns);
     },
@@ -352,7 +360,7 @@ function orionShot(ctx: Ctx, u: Unit, target: Unit, amount: number) {
   if (alive(target) || !aw(u, 5)) return;
   const from = here(target);
   const distance = (e: Unit) => Math.min(...cells(e).map((c) => manhattan(c, from)));
-  const next = enemies(ctx.s).sort((a, b) => distance(a) - distance(b) || a.hp - b.hp)[0];
+  const next = foesOf(ctx.s, u).sort((a, b) => distance(a) - distance(b) || a.hp - b.hp)[0];
   if (!next) return;
   proc(ctx, u, 5);
   ctx.events.push({ t: "beam", from, to: here(next), style: "gold" });
@@ -364,7 +372,7 @@ const orion: SkillLogic = {
   aim: "dir",
   style: "gold",
   targets: (s, u) =>
-    DIRS.map((d) => line(s, here(u), d, 5).find((p) => enemyAt(s, p))).filter((p): p is Pos => !!p),
+    DIRS.map((d) => line(s, here(u), d, 5).find((p) => enemyAt(s, p, u))).filter((p): p is Pos => !!p),
   resolve(ctx, u, [pick]) {
     const d = pickDir(u, pick!);
     const ray = line(ctx.s, here(u), d, 5);
@@ -372,15 +380,15 @@ const orion: SkillLogic = {
     ctx.events.push({ t: "beam", from: here(u), to: ray[ray.length - 1]!, style: "gold" });
     // Perfurante e seletivo: atravessa aliados sem feri-los.
     const crossed = unitsOn(ctx.s, ray);
-    for (const target of crossed) if (target.side === "enemy") orionShot(ctx, u, target, u.atk);
+    for (const target of crossed) if (isFoe(target, u)) orionShot(ctx, u, target, u.atk);
     // Bellatrix (1º Despertar): a luz protege os aliados que atravessa.
-    const allies = crossed.filter((t) => t.side === "hero" && alive(t));
+    const allies = crossed.filter((t) => isAlly(t, u) && alive(t));
     if (aw(u, 1) && allies.length > 0) {
       proc(ctx, u, 1);
       for (const ally of allies) addShield(ctx, ally, 1);
     }
     // Mintaka (3º Despertar): o último inimigo atravessado é empurrado.
-    const last = crossed.filter((t) => t.side === "enemy" && alive(t)).at(-1);
+    const last = crossed.filter((t) => isFoe(t, u) && alive(t)).at(-1);
     if (aw(u, 3) && last) {
       proc(ctx, u, 3);
       push(ctx, last, d, { source: u });
@@ -392,10 +400,10 @@ const orionUlt: SkillLogic = {
   steps: 3,
   aim: "cell",
   style: "gold",
-  targets: (s) => enemies(s).flatMap(cells),
+  targets: (s, u) => foesOf(s, u).flatMap(cells),
   resolve(ctx, u, picks) {
     for (const pick of picks) {
-      const target = enemyAt(ctx.s, pick);
+      const target = enemyAt(ctx.s, pick, u);
       // Um alvo que já caiu nos tiros anteriores desperdiça o tiro (a prévia mostra isso).
       if (!target) continue;
       ctx.events.push({ t: "beam", from: here(u), to: pick, style: "gold" });

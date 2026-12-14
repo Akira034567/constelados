@@ -1,6 +1,8 @@
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect } from "react";
+import { ArenaHub } from "../screens/ArenaHub";
 import { Battle } from "../screens/Battle";
+import { MatchScreen } from "../screens/MatchScreen";
 import { Collection } from "../screens/Collection";
 import { EventScreen } from "../screens/Event";
 import { Expedition } from "../screens/Expedition";
@@ -35,6 +37,8 @@ const SCREENS: Record<Screen, () => React.ReactNode> = {
   event: EventScreen,
   shop: Shop,
   battle: Battle,
+  arena: ArenaHub,
+  match: MatchScreen,
 };
 
 /** Uma tela quebrou: o resto do app (céu, barra de baixo, save) continua de pé. */
@@ -66,7 +70,7 @@ export function Shell() {
   const reduced = useMeta((s) => s.save.settings.reducedMotion);
   const intro = useMeta((s) => !s.save.tutorial.intro);
   const Current = SCREENS[screen];
-  const showNav = screen !== "battle" && screen !== "hero" && !summoning;
+  const showNav = screen !== "battle" && screen !== "match" && screen !== "hero" && !summoning;
 
   useEffect(() => {
     document.documentElement.classList.toggle("reduce-motion", reduced);
@@ -84,7 +88,7 @@ export function Shell() {
 
   useEffect(() => {
     const target = new URLSearchParams(location.search).get("screen");
-    if (target && target in SCREENS && target !== "hero" && target !== "battle")
+    if (target && target in SCREENS && target !== "hero" && target !== "battle" && target !== "match")
       useNav.getState().go(target as Screen);
   }, []);
 

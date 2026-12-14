@@ -14,9 +14,51 @@ export const rotateCw = (d: Dir): Dir => ((d + 1) % 4) as Dir;
 
 export const alive = (u: Unit) => u.hp > 0;
 export const living = (s: BattleState) => s.units.filter(alive);
+/** Peças de herói vivas (as que têm kit), de qualquer time. Para "aliado de quem age", `alliesOf`. */
 export const heroes = (s: BattleState) => s.units.filter((u) => alive(u) && u.side === "hero");
+/** Eclipsados vivos (as peças com IA de inimigo). Para "inimigo de quem age", `foesOf`. */
 export const enemies = (s: BattleState) => s.units.filter((u) => alive(u) && u.side === "enemy");
 export const byId = (s: BattleState, id: string) => s.units.find((u) => u.id === id);
+
+// ------------------------------------------------------------------ aliança
+
+/** Time de uma peça: −1 para quem não luta por ninguém (o bloco do Escultor). */
+export type Team = -1 | 0 | 1;
+
+/** O time da peça: no duelo, `team`; no PvE, herói é o 0 e inimigo o 1; o neutro é de ninguém. */
+export const teamOf = (u: Unit): Team => u.team ?? (u.side === "hero" ? 0 : u.side === "enemy" ? 1 : -1);
+
+/** Do mesmo time (uma peça é aliada de si mesma). O neutro não é aliado de ninguém. */
+export function isAlly(a: Unit, b: Unit): boolean {
+  const t = teamOf(a);
+  return t !== -1 && t === teamOf(b);
+}
+
+/** De times opostos. O neutro não é inimigo de ninguém. */
+export function isFoe(a: Unit, b: Unit): boolean {
+  const ta = teamOf(a);
+  const tb = teamOf(b);
+  return ta !== -1 && tb !== -1 && ta !== tb;
+}
+
+/** Aliados vivos de `u`, ele incluído (no PvE, para um herói, é `heroes`). */
+export const alliesOf = (s: BattleState, u: Unit) => s.units.filter((o) => alive(o) && isAlly(o, u));
+
+/** Inimigos vivos de `u` (no PvE, para um herói, é `enemies`). */
+export const foesOf = (s: BattleState, u: Unit) => s.units.filter((o) => alive(o) && isFoe(o, u));
+
+/** Peças de herói vivas de um time (o esquadrão daquele lado). */
+export const squadOf = (s: BattleState, team: 0 | 1) => s.units.filter((u) => alive(u) && u.side === "hero" && teamOf(u) === team);
+
+/**
+ * A frente do time da peça, no referencial absoluto: o time 0 (embaixo) joga para cima; o time 1
+ * (em cima, no duelo), para baixo. É o "para cima" das passivas (Rastro da Popa, a casa de cima do
+ * Trono...).
+ */
+export const forwardOf = (u: Unit): Dir => (teamOf(u) === 1 ? 2 : 0);
+
+/** A fileira de trás do lado da peça (Altitude e Ninho Alto da Águia). */
+export const backRowOf = (s: BattleState, u: Unit) => (teamOf(u) === 1 ? 0 : s.h - 1);
 
 /** Casas ocupadas pela unidade (o chefe 2×2 ocupa quatro; o Dragão, a cabeça e o corpo). */
 export function cells(u: Pos & { size: number; body?: Pos[] }): Pos[] {
@@ -94,8 +136,8 @@ export function snapDir(from: Pos, point: { x: number; y: number }, deadZone = 0
   return dy > 0 ? 2 : 0;
 }
 
-/** Unidade que fecha a passagem de inimigos nas casas coladas nela (Portão do Cérbero). */
-const gatekeepers = (s: BattleState) => s.units.filter((o) => alive(o) && o.side === "hero" && o.kind === "cerbero");
+/** Quem fecha a passagem de `u` nas casas coladas nele: o Cérbero inimigo (Portão). */
+const gatekeepers = (s: BattleState, u: Unit) => s.units.filter((o) => alive(o) && o.side === "hero" && o.kind === "cerbero" && isFoe(o, u));
 
 /**
  * Casas alcançáveis andando até `range` passos ortogonais. Atravessa aliados, nunca para em casa
@@ -112,7 +154,7 @@ export function reachable(s: BattleState, u: Unit, range: number): Map<string, P
   if ((u.rooted ?? 0) > 0) return paths;
   const frontier: Pos[][] = [[start]];
   const flies = u.side === "hero" && (u.kind === "perseu" || (u.kind === "pegaso" && (u.awakening ?? 0) >= 6));
-  const gates = u.side === "enemy" ? gatekeepers(s) : [];
+  const gates = gatekeepers(s, u);
   const gated = (p: Pos) => gates.some((g) => cells(g).some((c) => manhattan(c, p) === 1));
   while (frontier.length) {
     const path = frontier.shift()!;
@@ -123,7 +165,7 @@ export function reachable(s: BattleState, u: Unit, range: number): Map<string, P
       const n = add(tip, d);
       if (!inBounds(s, n) || paths.has(key(n))) continue;
       const other = unitAt(s, n);
-      if (other && other !== u && other.side !== u.side && !flies) continue;
+      if (other && other !== u && !isAlly(other, u) && !flies) continue;
       const next = [...path, n];
       paths.set(key(n), next);
       frontier.push(next);

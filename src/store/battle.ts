@@ -18,6 +18,7 @@ import {
   type BattleState,
   type SkillSlot,
   type StepResult,
+  type Command,
 } from "../game/core/battle";
 import type { Dir, Pos } from "../game/core/types";
 import { boardBridge } from "../game/render/boardBridge";
@@ -25,6 +26,7 @@ import { threatOn } from "../ui/battleInfo";
 import { battleSfx, haptic, sfx, stopBattleSfx } from "../ui/feedback";
 import { battleNow, battleRate, battleWait, clearSlow, HURRY_RATE, realTimeOf, setBattleRate, slowWindow } from "./battleClock";
 import { finishBattle, persistBattle, updateSettings, useMeta, type BattleReport } from "./meta";
+import { controls, isHostile, isMine } from "../game/render/viewer";
 
 export interface FxItem {
   seq: number;
@@ -49,8 +51,48 @@ export interface Aim {
   final: boolean;
 }
 
+/**
+ * A luta online (Duelo, cooperativo, Desafio Espelhado): quem decide como cada comando vale, o que é
+ * "encerrar", o desfazer e o fim. Sem driver, a luta é a do PvE, como sempre. A partida online
+ * (`src/online/live.ts`) instala o driver antes de `loadBattle` e o tira ao sair.
+ */
+export interface BattleDriver {
+  /** Aplica um comando do jogador (nas casas da vista) e devolve o passo, na vista. Lança se não vale. */
+  command?(cmd: Command): StepResult;
+  /** O botão de encerrar (Duelo: concluir ou passar; cooperativo: pronto). `null`: nada a fazer. */
+  endTurn?(): StepResult | null;
+  /** Desfaz pelo motor (o Duelo volta ao começo da ativação). Sem isto, o desfazer é local. */
+  undo?(): StepResult | null;
+  /** Grava a luta no save (só o PvE grava). */
+  persist: boolean;
+  /** A luta acabou no motor: o driver mostra o resultado (no lugar de `finishBattle`). */
+  finish?(state: BattleState): void;
+  /** A animação da vez do Eclipse acabou (o cooperativo aplica o que chegou nesse meio tempo). */
+  settled?(): void;
+}
+
+/** O que a interface da luta mostra de diferente no online (reativo, na loja). */
+export interface OnlineHud {
+  /** Rótulo pequeno na barra de cima ("Duelo", "Expedição a dois"). */
+  title: string;
+  /** "Turno" ou "Rodada". */
+  turnWord: string;
+  /** O botão de encerrar: texto, se vale agora e se é a hora certa (dourado). `null`: some. */
+  end: { label: string; enabled: boolean; gold: boolean } | null;
+  /** A frase do painel sem ninguém na mão ("Vez do adversário"). */
+  idle: string;
+  /** O botão de sair da pausa. */
+  leave: { label: string; run(): void };
+  /** O desfazer é local (movimentos) ou não existe. */
+  undo: boolean;
+  /** A luta é a do PvE (Desafio Espelhado): o encerrar e o painel são os de sempre. */
+  pve?: boolean;
+}
+
 interface BattleStore {
   state: BattleState | null;
+  /** A luta é online: a interface troca os rótulos e o fluxo de saída. */
+  online: OnlineHud | null;
   selectedId: string | null;
   mode: Mode;
   slot: SkillSlot;
@@ -71,6 +113,7 @@ interface BattleStore {
 
 export const useBattle = create<BattleStore>(() => ({
   state: null,
+  online: null,
   selectedId: null,
   mode: "idle",
   slot: "skill",
@@ -95,6 +138,33 @@ export const dragPointer = { x: 0, z: 0 };
 
 let seq = 0;
 let session = 0;
+let driver: BattleDriver | null = null;
+
+/** Instala (ou tira) o driver da luta online e o que a interface mostra dele. */
+export function setDriver(next: BattleDriver | null, hud: OnlineHud | null = null): void {
+  driver = next;
+  set({ online: next ? hud : null });
+}
+
+/** Atualiza o que a interface mostra da luta online (a vez mudou, o parceiro ficou pronto...). */
+export function setOnlineHud(hud: OnlineHud): void {
+  if (driver) set({ online: hud });
+}
+
+/** Comando do jogador: pelo driver no online, direto no motor no PvE. */
+function run(state: BattleState, cmd: Command): StepResult | null {
+  if (!driver?.command) return applyCommand(state, cmd);
+  try {
+    return driver.command(cmd);
+  } catch {
+    sfx("error");
+    return null;
+  }
+}
+
+const persist = (state: BattleState) => {
+  if (!driver || driver.persist) persistBattle(state);
+};
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Ritmo de cada tipo de evento: quanto o próximo espera para começar. */
@@ -140,7 +210,7 @@ const FINALE = { before: 200, after: 320, rate: 0.35 };
  * que a câmera terminou de voltar (o resultado só abre depois), ou 0 sem inimigo caindo.
  */
 function markFinale(items: FxItem[], state: BattleState): number {
-  const last = [...items].reverse().find((i) => i.event.t === "death" && byId(state, i.event.id)?.side === "enemy");
+  const last = [...items].reverse().find((i) => i.event.t === "death" && isHostile(byId(state, i.event.id)));
   if (!last || last.event.t !== "death") return 0;
   const u = byId(state, last.event.id);
   if (!u) return 0;
@@ -199,7 +269,7 @@ function nextReady(
   after: string | null = null,
 ): string | null {
   if (state.phase !== "player") return null;
-  const team = state.units.filter((u) => u.side === "hero");
+  const team = state.units.filter((u) => controls(u));
   const start = after ? team.findIndex((u) => u.id === after) + 1 : 0;
   for (let k = 0; k < team.length; k++) {
     const u = team[(start + k) % team.length]!;
@@ -241,7 +311,7 @@ function commit(result: StepResult, opts: { keepUndo?: boolean } = {}): number {
   const won = result.state.phase === "won" && !get().finished;
   const duration = pushFx(result.events, won ? result.state : null);
   set((s) => ({ state: result.state, undo: opts.keepUndo ? s.undo : [] }));
-  if (result.state.phase === "player") persistBattle(result.state);
+  if (result.state.phase === "player") persist(result.state);
   checkEnd(duration);
   return duration;
 }
@@ -264,6 +334,11 @@ function checkEnd(delay: number): void {
     if (current !== session) return;
     setBattleRate(1);
     clearSlow();
+    if (driver) {
+      set({ busy: false });
+      driver.finish?.(state);
+      return;
+    }
     const outcome = finishBattle(state);
     sfx(outcome.won ? "victory" : "defeat");
     haptic(outcome.won ? 5 : "heavy");
@@ -295,23 +370,27 @@ export function select(id: string | null): void {
 export function moveSelected(to: Pos): boolean {
   const { state, selectedId, busy } = get();
   if (!state || !selectedId || busy) return false;
+  if (!controls(byId(state, selectedId))) return false;
   if (!moveOptions(state, selectedId).has(key(to))) return false;
   const before = state;
-  commit(applyCommand(state, { type: "move", unitId: selectedId, to }), {
-    keepUndo: true,
-  });
-  set((s) => ({ undo: [...s.undo, before] }));
+  const result = run(state, { type: "move", unitId: selectedId, to });
+  if (!result) return false;
+  commit(result, { keepUndo: true });
+  // No online, o desfazer é do motor (Duelo) ou não existe (cooperativo): o `before` só acende o botão.
+  if (!driver || driver.undo) set((s) => ({ undo: [...s.undo, before] }));
   return true;
 }
 
 /** Duas Naturezas (Capricórnio): troca de forma sem gastar a ação; dá para desfazer como um passo. */
 export function transformSelected(): void {
   const { state, selectedId, busy } = get();
-  if (!state || !selectedId || busy || !canTransform(state, selectedId)) return;
+  if (!state || !selectedId || busy || !controls(byId(state, selectedId)) || !canTransform(state, selectedId)) return;
   const before = state;
   set({ mode: "idle", picks: [], preview: null });
-  commit(applyCommand(state, { type: "transform", unitId: selectedId }), { keepUndo: true });
-  set((s) => ({ undo: [...s.undo, before] }));
+  const result = run(state, { type: "transform", unitId: selectedId });
+  if (!result) return;
+  commit(result, { keepUndo: true });
+  if (!driver || driver.undo) set((s) => ({ undo: [...s.undo, before] }));
   sfx("select");
   haptic("select");
 }
@@ -345,10 +424,11 @@ function score(before: BattleState, after: BattleState): number {
     if (b.hp <= 0) continue;
     const a = after.units.find((u) => u.id === b.id);
     const hp = a ? Math.max(0, a.hp) : 0;
-    if (b.side === "enemy") {
+    const mine = isMine(b);
+    if (isHostile(b)) {
       total += Math.max(0, b.hp - hp) + Math.max(0, b.shield - (a?.shield ?? 0)) * 0.5;
       if (hp <= 0) total += 4;
-    } else if (b.side === "hero") {
+    } else if (mine) {
       total += Math.max(0, hp - b.hp) * 0.9 - Math.max(0, b.hp - hp) * 1.5;
       total += Math.max(0, (a?.shield ?? 0) - b.shield) * 0.6;
       total += threatOn(before, b.id) - (a && hp > 0 ? threatOn(after, b.id) : 0);
@@ -390,6 +470,7 @@ export function beginSkill(slot: SkillSlot): void {
     return;
   }
   queued = null;
+  if (!controls(byId(state, selectedId))) return;
   const targets = skillTargets(state, selectedId, slot);
   if (targets.length === 0) return;
   set({ mode: "target", slot, picks: [], preview: null });
@@ -434,12 +515,13 @@ function pick(p: Pos): void {
 export function confirmSkill(): void {
   const { state, selectedId, slot, picks, mode, busy } = get();
   if (!state || !selectedId || mode !== "confirm" || busy) return;
-  const result = applyCommand(state, {
+  const result = run(state, {
     type: "skill",
     unitId: selectedId,
     slot,
     picks,
   });
+  if (!result) return cancelSkill();
   set({ mode: "idle", picks: [], preview: null, busy: true });
   queued = null;
   const current = session;
@@ -574,6 +656,19 @@ export function undoMove(): void {
   const { undo, busy } = get();
   const previous = undo[undo.length - 1];
   if (!previous || busy) return;
+  if (driver?.undo) {
+    let result: StepResult | null = null;
+    try {
+      result = driver.undo();
+    } catch {
+      result = null;
+    }
+    set({ undo: [], mode: "idle", picks: [], preview: null });
+    if (!result) return sfx("error");
+    set({ state: result.state, fx: [] });
+    sfx("tap");
+    return;
+  }
   set({
     state: previous,
     undo: undo.slice(0, -1),
@@ -582,7 +677,7 @@ export function undoMove(): void {
     preview: null,
     fx: [],
   });
-  persistBattle(previous);
+  persist(previous);
   sfx("tap");
 }
 
@@ -590,9 +685,23 @@ export function endTurn(): void {
   const { state, busy } = get();
   if (!state || state.phase !== "player" || busy) return;
   queued = null;
+  if (driver?.endTurn) {
+    let result: StepResult | null = null;
+    try {
+      result = driver.endTurn();
+    } catch {
+      result = null;
+    }
+    if (!result) return sfx("error");
+    set({ selectedId: null, mode: "idle", picks: [], preview: null, undo: [] });
+    commit(result);
+    if (result.state.phase === "enemy") void runEnemyPhase(session);
+    else set({ selectedId: nextReady(result.state) });
+    return;
+  }
   set({ selectedId: null, mode: "idle", picks: [], preview: null, undo: [] });
   // Encerrar o turno já é jogar: a luta fica salva mesmo que o app feche na vez dos inimigos.
-  persistBattle(state);
+  persist(state);
   commit(applyCommand(state, { type: "endTurn" }));
   void runEnemyPhase(session);
 }
@@ -644,6 +753,49 @@ async function runEnemyPhase(current: number): Promise<void> {
     setBattleRate(1);
     set({ busy: false, selectedId: state ? nextReady(state) : null });
   }
+  driver?.settled?.();
+}
+
+/** Quanto falta, no ritmo da luta, para a fila de animações terminar (0: nada animando). */
+export function fxPending(): number {
+  const now = battleNow();
+  return get().fx.reduce((left, item) => Math.max(left, item.at + gap(item.event) - now), 0);
+}
+
+/** A vez do Eclipse está sendo animada (o cooperativo segura o que chega até ela acabar). */
+export const animatingEnemy = (): boolean => get().state?.phase === "enemy" && !get().finished;
+
+/**
+ * Um passo que veio de fora (o adversário, o parceiro, o servidor): anima e segue. A seleção e a
+ * mira do jogador ficam, se ainda valem.
+ */
+export function applyRemote(result: StepResult): void {
+  if (!get().state) return;
+  const { selectedId, mode, slot, picks } = get();
+  commit(result, { keepUndo: true });
+  const next = result.state;
+  const still = selectedId ? byId(next, selectedId) : undefined;
+  if (!still || still.hp <= 0 || (controls(still) === false && isMine(still))) {
+    aimBase = null;
+    set({ selectedId: nextReady(next), mode: "idle", picks: [], preview: null, aim: null });
+  } else if (mode === "confirm" && selectedId) {
+    // A prévia era do tabuleiro de antes: refaz no de agora, ou desiste da mira.
+    try {
+      set({ preview: applyCommand(next, { type: "skill", unitId: selectedId, slot, picks }) });
+    } catch {
+      set({ mode: "idle", picks: [], preview: null });
+    }
+  }
+  if (next.phase === "enemy" && !get().busy && !get().finished) void runEnemyPhase(session);
+  else if (!get().selectedId && next.phase === "player") set({ selectedId: nextReady(next) });
+}
+
+/** Troca a luta sem animar (o app refez a partida do canal, depois de um desencontro). */
+export function replaceBattle(state: BattleState): void {
+  if (!get().state) return;
+  aimBase = null;
+  queued = null;
+  set({ state, undo: [], mode: "idle", picks: [], preview: null, aim: null, selectedId: nextReady(state) });
 }
 
 /** Toque no campo durante a vez do Eclipse: o ataque em curso anda bem mais rápido. */
@@ -675,7 +827,7 @@ export function tapCell(p: Pos): void {
   const unit = unitAt(state, p);
   if (busy || state.phase !== "player") {
     // Ainda animando: tocar num herói já o deixa escolhido para quando a animação acabar.
-    if (state.phase === "player" && !get().finished && unit?.side === "hero" && unit.hp > 0 && unit.id !== selectedId) select(unit.id);
+    if (state.phase === "player" && !get().finished && unit && controls(unit) && unit.hp > 0 && unit.id !== selectedId) select(unit.id);
     return;
   }
   if (mode === "target" || mode === "confirm") {
@@ -687,17 +839,17 @@ export function tapCell(p: Pos): void {
     if (isTarget(p)) return pick(p);
     // Fora dos alvos: no meio de uma mira de vários passos, só avisa; senão desiste (ou troca de herói).
     if (mode === "target" && picks.length > 0) return sfx("error");
-    if (unit?.side === "hero" && unit.id !== selectedId) return select(unit.id);
+    if (unit && controls(unit) && unit.id !== selectedId) return select(unit.id);
     sfx("back");
     return cancelSkill();
   }
   // O Dragão selecionado também anda para as casas do próprio corpo (o corpo vai para trás dele).
   if (unit && unit.id === selectedId && !same(unit, p) && moveSelected(p)) return;
-  if (unit && unit.side === "hero") return select(unit.id);
+  if (unit && controls(unit)) return select(unit.id);
   if (selectedId && moveSelected(p)) return;
   // Inimigo ao alcance da habilidade do herói escolhido: toque arma e mostra a prévia nele; o
   // segundo toque usa. Fora do alcance, o toque mostra o inimigo no painel.
-  if (unit?.side === "enemy" && selectedId && aimAt("skill", p)) return;
+  if (isHostile(unit) && selectedId && aimAt("skill", p)) return;
   if (unit) return select(unit.id);
   select(null);
 }
@@ -707,7 +859,7 @@ function aimAt(slot: SkillSlot, p: Pos): boolean {
   const { state, selectedId } = get();
   if (!state || !selectedId) return false;
   const unit = byId(state, selectedId);
-  if (!unit || unit.side !== "hero" || skillLogic(unit, slot)?.steps !== 1) return false;
+  if (!unit || !controls(unit) || skillLogic(unit, slot)?.steps !== 1) return false;
   if (!skillTargets(state, selectedId, slot).some((o) => same(o, p))) return false;
   set({ mode: "target", slot, picks: [], preview: null });
   pick(p);

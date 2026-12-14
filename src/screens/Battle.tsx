@@ -1,6 +1,7 @@
 import {
   Anchor,
   Box,
+  Flag,
   Check,
   ChevronRight,
   CircleHelp,
@@ -107,6 +108,8 @@ import { Sheet } from "../ui/Sheet";
 import { Tip } from "../ui/Tip";
 import { KIND_COLOR, SkillIcon } from "../ui/SkillIcon";
 import { setCampaignTrack, setExpeditionView } from "./Expedition";
+import { LiveHud, PartnerChip } from "./LiveHud";
+import { controls, isMine } from "../game/render/viewer";
 
 /** Nome da peça; cada irmão dos Gêmeos pelo nome dele. */
 const unitHeroName = (u: Unit) => {
@@ -164,6 +167,7 @@ const LEAVE_LABEL: Record<BattleMode, string> = {
 export function Battle() {
   const state = useBattle((s) => s.state);
   const outcome = useBattle((s) => s.outcome);
+  const online = useBattle((s) => !!s.online);
   const go = useNav((s) => s.go);
   const [help, setHelp] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -173,7 +177,7 @@ export function Battle() {
 
   // Sem luta carregada (recarregou a página na tela de batalha): volta ao mapa.
   useEffect(() => {
-    if (!state && !outcome) goHome(battleMode(useMeta.getState().save), go, true);
+    if (!state && !outcome && !useBattle.getState().online) goHome(battleMode(useMeta.getState().save), go, true);
   }, [state, outcome, go]);
 
   // Quanto a interface cobre em cima e embaixo: a câmera enquadra o tabuleiro no vão livre.
@@ -214,6 +218,7 @@ export function Battle() {
             <Coach key="coach" step={coach} state={state} />
           )}
         </AnimatePresence>
+        {online && <PartnerChip />}
         {!coach && !outcome && state.w >= 9 && <PinchTip />}
       </div>
       <PhaseBanner phase={state.phase} turn={state.turn} />
@@ -233,6 +238,7 @@ export function Battle() {
         }}
       />
       <HelpSheet open={help} onClose={() => setHelp(false)} />
+      {online && <LiveHud />}
       {/* O resultado vai por prop: na animação de saída (Próximo, Repetir) a loja já está sem ele. */}
       <AnimatePresence>{outcome && <ResultOverlay outcome={outcome} />}</AnimatePresence>
     </>
@@ -261,7 +267,8 @@ function useCoachStep(state: BattleState | null): CoachStep | null {
   );
   const mode = useBattle((s) => s.mode);
   const moved = useBattle((s) => s.undo.length > 0);
-  if (!guided || !state) return null;
+  const online = useBattle((s) => !!s.online);
+  if (!guided || !state || online) return null;
   if (state.phase === "enemy") return state.turn === 1 ? "enemy" : null;
   if (state.phase !== "player") return null;
   const team = heroes(state);
@@ -289,7 +296,7 @@ const COACH: Record<CoachStep, { title: string; text: (hero: string) => string }
 function Coach({ step, state }: { step: CoachStep; state: BattleState }) {
   const selectedId = useBattle((s) => s.selectedId);
   const hero = state.units.find(
-    (u) => u.id === selectedId && u.side === "hero",
+    (u) => u.id === selectedId && isMine(u),
   );
   const info = COACH[step];
 
@@ -601,7 +608,9 @@ function TurnGoal({ turn, goal }: { turn: number; goal: number }) {
  * que entrega a vez ao Eclipse não fica onde o polegar descansa.
  */
 function BattleTopBar({ state, onPause }: { state: BattleState; onPause(): void }) {
-  const label = useMeta((s) => battleCode(s.save));
+  const code = useMeta((s) => battleCode(s.save));
+  const online = useBattle((s) => s.online);
+  const label = online ? online.title : code;
   return (
     // Em tela estreita (iPhone SE) tudo aperta um pouco, para a meta de turnos caber ao lado do turno.
     <header className="safe-top flex items-center gap-2 px-3 max-[360px]:gap-1.5 max-[360px]:px-2">
@@ -610,11 +619,13 @@ function BattleTopBar({ state, onPause }: { state: BattleState; onPause(): void 
       </RoundButton>
       <div className="glass flex h-11 min-w-0 items-center gap-2.5 rounded-full px-3.5 max-[360px]:gap-1.5 max-[360px]:px-2.5">
         {label && <span className="shrink-0 text-[10.5px] font-bold whitespace-nowrap text-faint tabular-nums max-[360px]:hidden">{label}</span>}
-        <span className="display shrink-0 text-[18px] leading-none whitespace-nowrap text-star max-[360px]:text-[16px]">Turno {state.turn}</span>
+        <span className="display shrink-0 text-[18px] leading-none whitespace-nowrap text-star max-[360px]:text-[16px]">
+          {online?.turnWord ?? "Turno"} {state.turn}
+        </span>
         <TurnGoal turn={state.turn} goal={state.turnGoal} />
       </div>
       <div className="flex-1" />
-      <EndTurnButton state={state} />
+      {online && !online.pve ? <OnlineEndButton /> : <EndTurnButton state={state} />}
     </header>
   );
 }
@@ -689,6 +700,33 @@ function EndTurnButton({ state }: { state: BattleState }) {
           )}
         </>
       )}
+    </motion.button>
+  );
+}
+
+/** O encerrar da luta online: Concluir / Passar no Duelo, Pronto no cooperativo. */
+function OnlineEndButton() {
+  const busy = useBattle((s) => s.busy);
+  const end = useBattle((s) => s.online?.end ?? null);
+  if (!end) return null;
+  const off = !end.enabled || busy;
+  return (
+    <motion.button
+      type="button"
+      layout
+      transition={{ type: "spring", stiffness: 600, damping: 38 }}
+      whileTap={off ? undefined : { scale: 0.93 }}
+      disabled={off}
+      onClick={() => {
+        if (off) return;
+        haptic("select");
+        sfx("confirm");
+        endTurn();
+      }}
+      className={`flex h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-extrabold whitespace-nowrap disabled:opacity-40 ${end.gold ? "btn-gold" : "glass text-star"}`}
+    >
+      <Hourglass size={15} className={end.gold ? "" : "text-gold"} />
+      {end.label}
     </motion.button>
   );
 }
@@ -790,7 +828,7 @@ function PhaseBanner({ phase, turn }: { phase: BattleState["phase"]; turn: numbe
 function BottomHud({ state, coach }: { state: BattleState; coach: CoachStep | null }) {
   const selectedId = useBattle((s) => s.selectedId);
   // Os Gêmeos são duas peças e um cartão só: o de Pólux fica de fora.
-  const team = state.units.filter((u) => u.side === "hero" && !u.id.endsWith(":polux"));
+  const team = state.units.filter((u) => isMine(u) && !u.id.endsWith(":polux"));
   const playerTurn = state.phase === "player";
   const selected = selectedId ? state.units.find((u) => u.id === selectedId && u.hp > 0) : undefined;
 
@@ -812,6 +850,7 @@ function BottomHud({ state, coach }: { state: BattleState; coach: CoachStep | nu
  * dele. Vez do Eclipse: o ataque em curso. Todos agiram: o Encerrar grande.
  */
 function ActionDock({ state, selected, coach }: { state: BattleState; selected: Unit | undefined; coach: CoachStep | null }) {
+  const online = useBattle((s) => s.online);
   const playerTurn = state.phase === "player";
   const ready = heroes(state).filter((h) => !h.acted).length;
   const [peek, setPeek] = useState<SkillSlot | null>(null);
@@ -843,16 +882,16 @@ function ActionDock({ state, selected, coach }: { state: BattleState; selected: 
     key = `h:${selected.id}`;
     body = <HeroDock state={state} unit={selected} coach={coach} onPeek={setPeek} />;
   } else {
-    const allDone = playerTurn && ready === 0;
-    key = allDone ? "done" : "none";
+    const allDone = online && !online.pve ? !!online.end?.gold : playerTurn && ready === 0;
+    key = allDone ? "done" : `none:${online?.idle ?? ""}`;
     body = <IdleDock allDone={allDone} />;
   }
-  const peekUnit = peek && selected?.side === "hero" ? selected : null;
+  const peekUnit = peek && selected && controls(selected) ? selected : null;
 
   return (
     <div className="relative">
       <AnimatePresence>{peekUnit && peek && <SkillPeek key={peek} unit={peekUnit} slot={peek} />}</AnimatePresence>
-      {selected?.side === "hero" && !peek && <StepHint unit={selected} />}
+      {selected && controls(selected) && !peek && <StepHint unit={selected} />}
       <div className="dock relative h-[94px] overflow-hidden rounded-[22px] short:h-[84px]">
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.div
@@ -875,6 +914,26 @@ function ActionDock({ state, selected, coach }: { state: BattleState; selected: 
 function IdleDock({ allDone }: { allDone: boolean }) {
   const busy = useBattle((s) => s.busy);
   const undoCount = useBattle((s) => s.undo.length);
+  const online = useBattle((s) => s.online);
+  if (allDone && online?.end && !online.pve)
+    return (
+      <div className="flex h-full items-center gap-2.5 px-2.5">
+        {undoCount > 0 && online.undo && (
+          <RoundButton label="Desfazer" onClick={undoMove} disabled={busy}>
+            <Undo2 size={18} />
+          </RoundButton>
+        )}
+        <Button variant="gold" sound="confirm" disabled={busy || !online.end.enabled} onClick={endTurn} className="sheen h-[64px] flex-1 !rounded-[18px] text-[18px] short:h-[58px]">
+          <Hourglass size={19} /> {online.end.label}
+        </Button>
+      </div>
+    );
+  if (online && !online.pve)
+    return (
+      <div className="flex h-full items-center justify-center gap-2 text-[13px] font-semibold text-dim">
+        <Pointer size={15} className="text-gold" /> {online.idle}
+      </div>
+    );
   if (allDone)
     return (
       <div className="flex h-full items-center gap-2.5 px-2.5">
@@ -919,7 +978,8 @@ function HeroDock({
   const picks = useBattle((s) => s.picks);
   const undoCount = useBattle((s) => s.undo.length);
   const def = HEROES[unit.kind as HeroId];
-  const playerTurn = state.phase === "player";
+  // No online, a vez é de quem comanda a peça (o herói do rival, ou um já ativado, só se olha).
+  const playerTurn = state.phase === "player" && controls(unit);
   const armed = mode !== "idle" ? slot : null;
   const steps = armed ? (skillLogic(unit, armed)?.steps ?? 1) : 1;
   const goat = (unit.form ?? "cabra") === "cabra";
@@ -1773,8 +1833,14 @@ function HelpSheet({ open, onClose }: { open: boolean; onClose(): void }) {
 /** Pausa: continuar, como jogar e sair (a luta fica salva). Sair não fica mais a um toque do polegar. */
 function PauseSheet({ open, onClose, onHelp }: { open: boolean; onClose(): void; onHelp(): void }) {
   const mode = useMeta((s) => battleMode(s.save));
-  const label = useMeta((s) => battleCode(s.save));
+  const code = useMeta((s) => battleCode(s.save));
+  const online = useBattle((s) => s.online);
+  const label = online ? online.title : code;
   const leave = useLeave();
+  const [sure, setSure] = useState(false);
+  useEffect(() => {
+    if (!open) setSure(false);
+  }, [open]);
   return (
     <Sheet open={open} onClose={onClose} title={label ? `Pausa · ${label}` : "Pausa"} maxHeight={0.6}>
       <div className="grid gap-2 pb-1">
@@ -1785,19 +1851,36 @@ function PauseSheet({ open, onClose, onHelp }: { open: boolean; onClose(): void;
           <Button variant="glass" className="text-[14px]" onClick={onHelp}>
             <CircleHelp size={17} /> Como jogar
           </Button>
-          <Button
-            variant="glass"
-            className="text-[14px]"
-            sound="back"
-            onClick={() => {
-              onClose();
-              leave(mode);
-            }}
-          >
-            <MapIcon size={16} /> {LEAVE_LABEL[mode]}
-          </Button>
+          {online ? (
+            <Button
+              variant="glass"
+              className={`text-[14px] ${sure ? "!bg-danger !text-white" : ""}`}
+              sound="back"
+              onClick={() => {
+                if (!sure) return setSure(true);
+                onClose();
+                online.leave.run();
+              }}
+            >
+              <Flag size={16} /> {sure ? "Confirmar" : online.leave.label}
+            </Button>
+          ) : (
+            <Button
+              variant="glass"
+              className="text-[14px]"
+              sound="back"
+              onClick={() => {
+                onClose();
+                leave(mode);
+              }}
+            >
+              <MapIcon size={16} /> {LEAVE_LABEL[mode]}
+            </Button>
+          )}
         </div>
-        <p className="mt-1 text-center text-[11.5px] text-faint">A luta fica salva para continuar depois.</p>
+        <p className="mt-1 text-center text-[11.5px] text-faint">
+          {online ? "A partida segue no servidor: o relógio não para na pausa." : "A luta fica salva para continuar depois."}
+        </p>
       </div>
     </Sheet>
   );

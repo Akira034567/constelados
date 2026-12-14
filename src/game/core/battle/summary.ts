@@ -1,3 +1,4 @@
+import { teamOf } from "./grid";
 import type { BattleState, Unit } from "./types";
 
 /** A linha de um herói no resumo do fim da luta (os Gêmeos numa linha só). */
@@ -29,11 +30,14 @@ const avgLevel = (units: Unit[]) =>
 /** Peso de um herói na luta: dano e cura valem o mesmo, e cada abate vale um golpe a mais. */
 const weight = (h: HeroSummary) => h.dealt + h.healed + h.kills * 3;
 
-/** O resumo do fim da luta, a partir do placar. Nulo para luta salva antes do placar existir. */
-export function battleSummary(s: BattleState): BattleSummary | null {
+/**
+ * O resumo do fim da luta, a partir do placar. Nulo para luta salva antes do placar existir. `team`:
+ * no duelo, o resumo de um dos times (os heróis do outro fazem o papel dos inimigos).
+ */
+export function battleSummary(s: BattleState, team?: 0 | 1): BattleSummary | null {
   const tally = s.tally;
   if (!tally) return null;
-  const pieces = s.units.filter((u) => u.side === "hero");
+  const pieces = s.units.filter((u) => u.side === "hero" && (team === undefined || teamOf(u) === team));
   const heroes: HeroSummary[] = [];
   for (const u of pieces) {
     // O Pólux soma na linha do Castor: na carta e na barra de HP, os dois são um herói só.
@@ -56,7 +60,10 @@ export function battleSummary(s: BattleState): BattleSummary | null {
   }, null);
   const fallen = tally.firstFall;
   const fallKind = fallen ? s.units.find((u) => u.id === fallen.id)?.kind ?? fallen.kind : null;
-  const enemies = s.units.filter((u) => u.side === "enemy");
+  const enemies =
+    team === undefined
+      ? s.units.filter((u) => u.side === "enemy")
+      : s.units.filter((u) => u.side === "hero" && teamOf(u) !== team && !u.id.endsWith(":polux"));
   return {
     heroes,
     mvp: best?.id ?? null,

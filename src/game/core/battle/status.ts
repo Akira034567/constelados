@@ -1,6 +1,6 @@
 import type { Pos } from "../types";
 import type { Ctx } from "./effects";
-import { alive, cells, isAdjacent, key, manhattan } from "./grid";
+import { alive, byId, cells, isAdjacent, isAlly, isFoe, key, manhattan } from "./grid";
 import type { BattleState, Field, FieldKind, Unit } from "./types";
 
 /**
@@ -59,6 +59,9 @@ export function stun(ctx: Ctx, u: Unit): void {
   } else {
     u.stunned = 2;
   }
+  // No duelo, os Gêmeos são um herói só: as duas peças perdem a ação juntas.
+  const twin = s.pvp && u.twin ? byId(s, u.twin) : undefined;
+  if (twin && alive(twin)) twin.stunned = u.stunned;
   ctx.events.push({ t: "stun", id: u.id });
   ctx.events.push({ t: "status", id: u.id, status: "stunned", turns: u.stunned });
 }
@@ -121,9 +124,9 @@ export function canDisplace(s: BattleState, u: Unit, opts: DisplaceOptions = {})
   if (opts.swap && u.size > 1) return false;
   if (u.side === "hero") {
     if (u.kind === "ave_do_paraiso") return false;
-    if (u.kind === "compasso" && s.units.some((e) => alive(e) && e.side === "enemy" && isAdjacent(e, u))) return false;
+    if (u.kind === "compasso" && s.units.some((e) => alive(e) && isFoe(e, u) && isAdjacent(e, u))) return false;
     // Polo Fixo: a Ursa Menor e os aliados colados nela.
-    const polar = s.units.filter((o) => alive(o) && o.side === "hero" && o.kind === "ursa_menor");
+    const polar = s.units.filter((o) => alive(o) && o.side === "hero" && o.kind === "ursa_menor" && isAlly(o, u));
     if (polar.some((p) => p === u || isAdjacent(p, u))) return false;
   }
   return true;

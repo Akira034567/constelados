@@ -1,0 +1,37 @@
+import type { HeroId } from "./heroes";
+
+/**
+ * Ajuste fino do duelo (PvP). Por ora tudo neutro: os números entram quando o duelo for jogado e
+ * medido. Aplicado uma vez, ao montar o duelo (`createDuel`); o PvE não lê nada daqui.
+ */
+
+/** Multiplicador geral do HP no duelo (lutas mais longas ou mais curtas). */
+export const PVP_HP_MULTIPLIER = 1;
+
+/** Ajuste de um herói no duelo. */
+export interface PvpTuning {
+  /** Multiplica o HP (depois do geral). */
+  hp: number;
+  /** Soma no ataque. */
+  atk: number;
+  /** Soma no custo do ultimate (que nunca fica abaixo de 1, nem aparece em quem não tem). */
+  ultCost: number;
+}
+
+export const PVP_NEUTRAL: PvpTuning = { hp: 1, atk: 0, ultCost: 0 };
+
+/** Ajustes por herói. Quem não está aqui joga com o `PVP_NEUTRAL`. */
+export const PVP_TUNING: Partial<Record<HeroId, PvpTuning>> = {};
+
+export const pvpTuning = (id: HeroId): PvpTuning => PVP_TUNING[id] ?? PVP_NEUTRAL;
+
+/** Rodada em que o Eclipse começa a avançar sobre o tabuleiro (morte súbita). */
+export const ECLIPSE_START = 6;
+/** Rodada final: sem eliminação, vence quem tiver mais HP (em %). */
+export const DUEL_ROUNDS = 12;
+/** Tempos esgotados seguidos que dão a derrota. */
+export const DUEL_TIMEOUTS = 3;
+
+/** Relógio do duelo: cada ativação tem 25 s; o que passa disso sai da reserva do time (90 s). */
+export const DUEL_ACTIVATION_MS = 25_000;
+export const DUEL_RESERVE_MS = 90_000;
