@@ -96,11 +96,15 @@ for (const version of VERSIONS) {
   await doc.transform(
     dedup(),
     prune(),
-    textureCompress({ encoder: sharp, targetFormat: "webp", resize: color, slots: /^(baseColor|emissive)/, quality: 88 }),
+    // Cor em q82: 12% menor que em q88, e a diferença não aparece nos retratos (40 a 44 dB).
+    textureCompress({ encoder: sharp, targetFormat: "webp", resize: color, slots: /^(baseColor|emissive)/, quality: 82 }),
     textureCompress({ encoder: sharp, targetFormat: "webp", resize: maps, slots: /^(metallicRoughness|occlusion)/, quality: 88 }),
-    // Relevo com perda baixa: artefato de compressão no mapa de normais vira brilho errado.
+    // Relevo com perda baixa: artefato de compressão no mapa de normais vira brilho errado (em q85, o
+    // brilho das escamas do Dragão já mudava).
     textureCompress({ encoder: sharp, targetFormat: "webp", resize: maps, slots: /^normal/, quality: 95 }),
-    meshopt({ encoder: MeshoptEncoder, level: "medium" }),
+    // "high": as normais dos vértices vão em 8 bits com o filtro octaédrico do meshopt. A geometria é a
+    // maior parte do arquivo de perto, e assim ela fica 28% menor sem mudar a imagem (50 a 55 dB).
+    meshopt({ encoder: MeshoptEncoder, level: "high" }),
   );
   const file = resolve(out, `${id}-${version.suffix}.glb`);
   await io.write(file, doc);

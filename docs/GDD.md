@@ -586,13 +586,22 @@ O conceito é **peças de um tabuleiro astral**.
   milhões de triângulos), que entra **parado, sem esqueleto nem animação**, na pose do modelo.
   `scripts/reduce-hero.mjs` tira duas versões do mesmo original sem mudar a aparência:
   - **perto** (ficha, zoom, Observatório): 200 mil triângulos, cor em 2048 e relevo e metal em 1024,
-    cerca de 3,6 MB;
+    cerca de 2,7 MB;
   - **tabuleiro** (batalha e início, onde a peça é pequena): 30 mil, cor em 1024 e relevo e metal em
-    512, cerca de 0,9 MB.
+    512, cerca de 0,7 MB.
 
   Só a cor fica no tamanho cheio: é ela que tem o detalhe. O relevo destes modelos é quase liso e
   o metal e a rugosidade mudam devagar; no tamanho da cor eles não mudavam a imagem e gastavam
   dois terços da memória de vídeo do herói.
+
+  **Compressão dos arquivos** (o padrão dos scripts; vale para todo modelo novo): a cor vai em WebP
+  q82, o relevo em q95 e o metal e a rugosidade em q88; a malha vai com meshopt no nível "high",
+  que guarda as normais dos vértices em 8 bits (filtro octaédrico). Os Eclipsados saem de
+  `scripts/reduce-enemy.mjs` com a mesma regra: cor em 1024 e relevo e metal em 512 (cerca de
+  320 KB cada). Medido em retratos antes e depois: a malha cai 28% sem mudar a imagem (50 a 55 dB);
+  a cor em q82 cai 12% e fica entre 40 e 44 dB. O relevo abaixo de q95 já mudava o brilho das
+  escamas, e AVIF (metade do tamanho) apagava o brilho fino da cor, por isso ficaram de fora. A
+  geometria é cerca de 60% de cada arquivo perto; o resto é textura.
 
   **Protótipo, desligado por padrão:** `?texturas=comprimidas` (fica gravado no aparelho;
   `?texturas=normais` desliga) comprime as texturas dos heróis na placa de vídeo ao carregar, com o

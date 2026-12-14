@@ -12,9 +12,9 @@
  * - `--corte`: além do aro chato no chão (sai sozinho), apaga tudo abaixo dessa fração da altura,
  *   para pedestais grudados no corpo (Espectro, Quasar).
  *
- * Sai `public/models/enemies/<tipo>.glb` (ou na pasta de `--saida`), com texturas de 1024 em WebP e
- * material de dupla face: os modelos vindos de arte 2D são cascas abertas atrás (o Cometa é uma
- * placa sem espessura).
+ * Sai `public/models/enemies/<tipo>.glb` (ou na pasta de `--saida`), com a cor em 1024 e o relevo e
+ * o metal em 512, em WebP (a mesma regra dos heróis: só a cor tem o detalhe), e material de dupla
+ * face: os modelos vindos de arte 2D são cascas abertas atrás (o Cometa é uma placa sem espessura).
  * Depois: registrar em `src/game/render/enemyModels.ts` e refazer os retratos (`npm run portraits`).
  */
 import { mkdirSync, statSync } from "node:fs";
@@ -40,7 +40,9 @@ if (!src || !kind) {
   process.exit(1);
 }
 const target = Number(trianglesArg ?? 800);
-const TEXTURE = 1024;
+/** Lado da textura de cor; o relevo e o metal/rugosidade ficam com a metade. */
+const COLOR = 1024;
+const MAPS = COLOR / 2;
 
 await Promise.all([MeshoptSimplifier.ready, MeshoptEncoder.ready]);
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ "meshopt.encoder": MeshoptEncoder });
@@ -158,9 +160,11 @@ for (const material of doc.getRoot().listMaterials()) material.setDoubleSided(tr
 await doc.transform(
   dedup(),
   prune(),
-  textureCompress({ encoder: sharp, targetFormat: "webp", resize: [TEXTURE, TEXTURE], slots: /^(baseColor|metallicRoughness|emissive|occlusion)/, quality: 88 }),
-  textureCompress({ encoder: sharp, targetFormat: "webp", resize: [TEXTURE, TEXTURE], slots: /^normal/, quality: 95 }),
-  meshopt({ encoder: MeshoptEncoder, level: "medium" }),
+  textureCompress({ encoder: sharp, targetFormat: "webp", resize: [COLOR, COLOR], slots: /^(baseColor|emissive)/, quality: 82 }),
+  textureCompress({ encoder: sharp, targetFormat: "webp", resize: [MAPS, MAPS], slots: /^(metallicRoughness|occlusion)/, quality: 88 }),
+  textureCompress({ encoder: sharp, targetFormat: "webp", resize: [MAPS, MAPS], slots: /^normal/, quality: 95 }),
+  // "high": normais dos vértices em 8 bits com o filtro octaédrico (ver `reduce-hero.mjs`).
+  meshopt({ encoder: MeshoptEncoder, level: "high" }),
 );
 mkdirSync(outDir, { recursive: true });
 const file = resolve(outDir, `${kind}.glb`);
