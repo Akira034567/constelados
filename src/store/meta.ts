@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { BattleState } from "../game/core/battle";
+import { battleSummary, type BattleState, type BattleSummary } from "../game/core/battle";
 import { finishStage, startStage as beginStage } from "../game/core/campaign";
 import { eliteUnlocked, finishElite, startElite as beginElite } from "../game/core/elite";
 import { finishProva, startProva as beginProva } from "../game/core/event";
@@ -314,6 +314,8 @@ export interface BattleReport {
   again: FightRef | null;
   /** A próxima luta que dá para jogar (o botão "Próximo"). */
   next: (FightRef & { label: string }) | null;
+  /** Quem fez o quê na luta (dano, cura, quem caiu primeiro). Nulo em luta salva antes do placar. */
+  summary: BattleSummary | null;
 }
 
 /** De qual modo é a luta guardada. */
@@ -360,7 +362,7 @@ const milestoneLabel = (m: Milestone) =>
 export function finishBattle(battle: BattleState): BattleReport {
   let report: BattleReport | null = null;
   const heroesUp = battle.units.filter((u) => u.side === "hero").every((u) => u.hp > 0);
-  const base = { fragments: 0, dust: 0, elixirs: 0, astrolabes: 0, milestones: [], bossCleared: false, unlocked: null, again: null, next: null, rules: null, stars: 0, newStars: [] };
+  const base = { fragments: 0, dust: 0, elixirs: 0, astrolabes: 0, milestones: [], bossCleared: false, unlocked: null, again: null, next: null, rules: null, stars: 0, newStars: [], summary: battleSummary(battle) };
   update((save) => {
     if (save.nebula) {
       const nebulaId = save.nebula.nebulaId;

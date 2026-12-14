@@ -38,6 +38,7 @@ import {
   skillLogic,
   threatens,
   type BattleState,
+  type BattleSummary,
   type SkillSlot,
   type Unit,
 } from "../game/core/battle";
@@ -1982,15 +1983,15 @@ function ResultOverlay({ outcome }: { outcome: BattleReport }) {
               )}
             </motion.div>
           )}
+        {!won && <DefeatAdvice summary={outcome.summary} nebula={nebula} />}
         {outcome.xp.length > 0 && (
           <XpList gains={outcome.xp} delay={rules ? 1.6 : 0.5} />
         )}
-        {!won && (
-          <p className="mt-4 max-w-xs text-[13px] leading-snug text-dim">
-            {nebula
-              ? "Derrota aqui não custa nada."
-              : "Evolua os heróis com Elixires (ficha → Evoluir) ou troque a formação, e tente de novo."}
-          </p>
+        {outcome.summary && outcome.summary.heroes.length > 0 && (
+          <SummaryPanel
+            summary={outcome.summary}
+            delay={won ? (rules ? 1.8 : 0.7) : 0.4}
+          />
         )}
 
         <div className="mt-6 flex w-full max-w-xs shrink-0 flex-col gap-2">
@@ -2034,6 +2035,125 @@ function ResultOverlay({ outcome }: { outcome: BattleReport }) {
           </div>
         </div>
       </div>
+    </motion.div>
+  );
+}
+
+/** "o Pulsar", "a Lente": o artigo de cada inimigo, para a frase da derrota. */
+const FEMININE_ENEMIES = new Set<string>(["lente", "ana_branca", "labareda", "gigante"]);
+const enemyWithArticle = (kind: string) =>
+  `${FEMININE_ENEMIES.has(kind) ? "pela" : "pelo"} ${ENEMIES[kind as EnemyKind]?.name ?? kind}`;
+
+/**
+ * O que deu errado e o que fazer: quem caiu primeiro (e quando, e por quem), e uma dica pela
+ * distância de nível — se o time está atrás, Elixires; se está no nível, posição e formação.
+ */
+function DefeatAdvice({
+  summary,
+  nebula,
+}: {
+  summary: BattleSummary | null;
+  nebula: boolean;
+}) {
+  const fall = summary?.fall;
+  const gap = summary?.levelGap ?? 0;
+  const cause = fall
+    ? `${HEROES[fall.kind as HeroId]?.name ?? fall.kind} caiu primeiro, no turno ${fall.turn}${fall.by ? `, ${enemyWithArticle(fall.by)}` : ""}.`
+    : null;
+  const levels = Math.round(gap);
+  const tip = nebula
+    ? "Derrota aqui não custa nada."
+    : !summary
+      ? "Evolua os heróis com Elixires (ficha → Evoluir) ou troque a formação, e tente de novo."
+      : gap > 4
+        ? `Os inimigos estão ${levels} níveis acima do time: evolua os heróis com Elixires (ficha → Evoluir) antes de tentar de novo.`
+        : gap > 1
+          ? `Os inimigos estão ${levels} níveis acima: um ou dois níveis a mais com Elixires já mudam a luta.`
+          : "O time tem o nível da luta: fique fora das casas listradas, onde o Eclipse vai bater, ou troque a formação.";
+  return (
+    <div className="mt-4 max-w-xs text-[13px] leading-snug">
+      {cause && (
+        <p className="flex items-start justify-center gap-1.5 font-semibold text-[#ff9db0]">
+          <Skull size={14} className="mt-[2px] shrink-0" /> {cause}
+        </p>
+      )}
+      <p className={`text-dim ${cause ? "mt-1" : ""}`}>{tip}</p>
+    </div>
+  );
+}
+
+/** Quem fez o quê: dano causado, sofrido e cura de cada herói, com a coroa para quem mais pesou. */
+function SummaryPanel({
+  summary,
+  delay,
+}: {
+  summary: BattleSummary;
+  delay: number;
+}) {
+  const healing = summary.heroes.some((h) => h.healed > 0);
+  const crown = summary.heroes.length > 1 ? summary.mvp : null;
+  const cols = healing ? "grid-cols-[1fr_44px_44px_44px]" : "grid-cols-[1fr_48px_48px]";
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay }}
+      className="panel mt-3 w-full max-w-xs rounded-[22px] px-3 py-2.5"
+      data-testid="battle-summary"
+    >
+      <div className={`grid ${cols} items-end gap-x-1 px-1 text-[9.5px] font-bold tracking-wide text-faint uppercase`}>
+        <span className="label !text-[9px] truncate text-left">Resumo</span>
+        <span>Causou</span>
+        <span>Sofreu</span>
+        {healing && <span>Curou</span>}
+      </div>
+      <ul className="mt-1.5 space-y-1">
+        {summary.heroes.map((h) => {
+          const mvp = h.id === crown;
+          return (
+            <li
+              key={h.id}
+              className={`grid ${cols} items-center gap-x-1 rounded-[14px] px-1 py-1 ${mvp ? "bg-gold/[0.08] ring-1 ring-gold/25" : ""}`}
+            >
+              <span className="flex min-w-0 items-center gap-2 text-left">
+                <span className="relative shrink-0">
+                  <Portrait
+                    heroId={h.kind as HeroId}
+                    className={`size-8 rounded-[10px] ${h.fell ? "opacity-45 grayscale" : ""}`}
+                  />
+                  {mvp && (
+                    <Crown
+                      size={14}
+                      aria-label="Destaque da luta"
+                      className="absolute -top-2 -left-1.5 -rotate-12 fill-gold text-gold drop-shadow-[0_0_6px_rgba(237,197,107,0.8)]"
+                    />
+                  )}
+                </span>
+                <span className="min-w-0">
+                  <span className={`block truncate text-[12.5px] font-semibold ${mvp ? "text-gold" : "text-star/90"}`}>
+                    {HEROES[h.kind as HeroId]?.name ?? h.kind}
+                  </span>
+                  {(h.kills > 0 || h.fell) && (
+                    <span className="block truncate text-[10px] text-faint">
+                      {[
+                        h.kills > 0 && `${h.kills} ${h.kills === 1 ? "abate" : "abates"}`,
+                        h.fell && "caiu",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  )}
+                </span>
+              </span>
+              <span className="text-[13px] font-bold text-gold-soft tabular-nums">{h.dealt || "–"}</span>
+              <span className="text-[13px] font-bold text-[#ff9db0] tabular-nums">{h.taken || "–"}</span>
+              {healing && (
+                <span className="text-[13px] font-bold text-heal tabular-nums">{h.healed || "–"}</span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </motion.div>
   );
 }

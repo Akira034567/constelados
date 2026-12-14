@@ -238,8 +238,13 @@ A tela responde sempre a quatro perguntas: **quem ataca, quando, quanto e onde**
 - **Pausa → Como jogar:** folha com o turno, a legenda das cores e as dicas de colisão e intenção
   relativa.
 - **Resultado:** as estrelas acendem uma a uma (cada uma com sua nota), com as regras cumpridas ou
-  não, os prêmios, a experiência de cada herói e os botões "Próximo estágio" (ou "Tentar de novo"),
-  "Mapa" e "Esquadrão".
+  não, os prêmios, a experiência de cada herói, o **resumo da luta** (quanto cada herói causou, sofreu
+  e curou, os abates e quem caiu, com uma coroa no destaque: dano e cura valem o mesmo, e cada abate
+  vale 3) e os botões "Próximo estágio" (ou "Tentar de novo"), "Mapa" e "Esquadrão". Na **derrota**,
+  em cima de tudo, a causa ("Lince caiu primeiro, no turno 6, pelo Pulsar") e uma dica pela distância
+  de nível: inimigos mais de 4 níveis acima pedem Elixires; de 2 a 4, um ou dois níveis já mudam a
+  luta; no nível, a dica é posição (fora das casas listradas) e formação. O placar fica no estado da
+  luta (`tally`), então sobrevive a fechar e reabrir o jogo no meio dela; os Gêmeos somam numa linha.
 
 ### Classes
 
