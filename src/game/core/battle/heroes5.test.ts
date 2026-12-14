@@ -49,10 +49,10 @@ describe("★5 Supergigante", () => {
     // Metade do ataque dela (2) em cada inimigo puxado.
     expect(at(s, a.id)).toEqual({ x: 3, y: 3 });
     expect(hp(s, a.id)).toBe(4);
-    // O de cima ainda bate no Corvo: nele a colisão dói o ataque dela + 1; no Corvo, só 1 + 1.
+    // O de cima ainda bate no Corvo: nele a colisão dói o ataque dela + 1; o Corvo não sente (sem fogo amigo).
     expect(at(s, b.id)).toEqual({ x: 2, y: 1 });
     expect(hp(s, b.id)).toBe(9 - 1 - 3);
-    expect(hp(s, "h:corvo")).toBe(CORVO - 2);
+    expect(hp(s, "h:corvo")).toBe(CORVO);
   });
 
   it("Argo Navis — Embarque troca e dá 2 de escudo; Tripulação: +1 de armadura por colado", () => {
@@ -82,14 +82,14 @@ describe("★5 Supergigante", () => {
     expect(attackBonus(even, byId(even, "h:baleia")!, byId(even, f.id)!)).toBe(1);
   });
 
-  it("Baleia — Rabanada empurra 2 a fileira inteira, aliados inclusive; colisões +1", () => {
+  it("Baleia — Rabanada empurra 2 a fileira inteira, aliados inclusive; só o inimigo sente a colisão", () => {
     const f = foe("fragmento", 1, 3);
     const s = runUlt(board([hero("baleia", 2, 3, { ult: 4 }), hero("corvo", 3, 3), f]), "baleia", { x: 2, y: 3 });
     expect(at(s, f.id)).toEqual({ x: 0, y: 3 });
-    // No inimigo, a colisão dói o ataque dela (2) + 1; no aliado, só 1 + 1.
+    // No inimigo, a colisão dói o ataque dela (2) + 1; o aliado não sente (sem fogo amigo).
     expect(hp(s, f.id)).toBe(2);
     expect(at(s, "h:corvo")).toEqual({ x: 4, y: 3 });
-    expect(hp(s, "h:corvo")).toBe(CORVO - 2);
+    expect(hp(s, "h:corvo")).toBe(CORVO);
   });
 
   it("Boieiro — Cajado puxa e provoca; Arcturo: escudo por inimigo que o mira", () => {

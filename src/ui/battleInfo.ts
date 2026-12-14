@@ -220,7 +220,7 @@ export function skillTags(heroId: HeroId, slot: "skill" | "ult", unit: Unit): st
     anta_do_norte: { skill: ["empurra os inimigos colados"] },
     ave_do_paraiso: { skill: ["cura 2", "aliados colados"] },
     buril: { skill: ["corpo a corpo", `${atk} dano`, "marca"] },
-    bussola: { skill: ["vira um inimigo", "até 3 casas", "vira a mira"] },
+    bussola: { skill: ["vira um inimigo", "até 3 casas", "vira a mira", "marca"] },
     cabeleira_de_berenice: { skill: ["cura 3", "até 2 casas"] },
     caes_de_caca: { skill: ["corpo a corpo", `${atk} dano`, "+1 em dupla"] },
     camaleao: { skill: ["puxa 2", "linha · 3 casas"] },

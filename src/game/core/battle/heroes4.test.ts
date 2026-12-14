@@ -53,14 +53,16 @@ describe("★4 Gigante", () => {
     expect(hp(s2, f.id)).toBe(5 - 4);
   });
 
-  it("Bússola — Rumo vira o inimigo e a mira; Agulha: acertando outro inimigo, +1", () => {
+  it("Bússola — Rumo vira o inimigo e a mira; Agulha: ele fica marcado", () => {
     const a = foe("fragmento", 2, 1);
     const b = foe("fragmento", 3, 1);
     const s0 = board([hero("bussola", 2, 3), a, b], [{ unitId: a.id, kind: "strike", dir: DOWN }]);
     const s = run(s0, "bussola", { x: 2, y: 1 }, { x: 3, y: 1 });
     expect(s.intents[0]!.dir).toBe(RIGHT);
+    expect(byId(s, a.id)!.marked).toBeGreaterThan(0);
+    // O golpe virado cai no aliado dele, que não sente (sem fogo amigo).
     const after = enemyPhase(s);
-    expect(hp(after, b.id)).toBe(5 - 3);
+    expect(hp(after, b.id)).toBe(5);
   });
 
   it("Cabeleira de Berenice — Mecha cura 3; Promessa: depois de uma queda, +2", () => {

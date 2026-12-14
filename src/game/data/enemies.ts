@@ -63,7 +63,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   lente: {
     kind: "lente",
     name: "Lente",
-    desc: "Concentra a escuridão num laser até a borda. Acerta todos no caminho, aliados dela inclusive.",
+    desc: "Concentra a escuridão num laser até a borda. Acerta todos os heróis no caminho.",
     hp: 4,
     atk: 2,
     move: 2,
@@ -165,7 +165,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   gigante: {
     kind: "gigante",
     name: "Gigante Vermelha",
-    desc: "Golpeia uma casa vizinha. Ao cair, colapsa: causa o ataque dela + 1 nas 8 casas em volta, aliados dela inclusive.",
+    desc: "Golpeia uma casa vizinha. Ao cair, colapsa: causa o ataque dela + 1 nos heróis das 8 casas em volta.",
     hp: 6,
     atk: 2,
     move: 1,

@@ -128,7 +128,7 @@ function pushAdjacent(ctx: Ctx, u: Unit): void {
   for (const { d, e } of around) push(ctx, e, d, { source: u });
 }
 
-/** Rumo (Bússola): vira um inimigo a até 3 casas; a intenção vira junto. */
+/** Rumo (Bússola): vira um inimigo a até 3 casas; a intenção vira junto. Agulha: ele fica marcado. */
 const bussola = unitThenDir({
   style: "magic",
   units: (s, u) => enemiesWithin(s, u, 3),
@@ -136,9 +136,8 @@ const bussola = unitThenDir({
     target.facing = d;
     const intent = ctx.s.intents.find((i) => i.unitId === target.id);
     if (intent) intent.dir = d;
-    // Agulha: se acertar outro inimigo, +1. No duelo não há intenção a desviar: só a vira.
-    if (!ctx.s.pvp) setFlag(target, "agulha");
     ctx.events.push({ t: "taunt", id: target.id, by: u.id });
+    mark(ctx, target, u);
   },
 });
 

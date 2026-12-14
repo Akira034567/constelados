@@ -356,13 +356,13 @@ describe("intenções inimigas", () => {
     expect(intentCells(s, s.intents.find((i) => i.unitId === shooter.id)!)).toEqual([{ x: 2, y: 1 }]);
   });
 
-  it("o laser da Lente atravessa a linha inteira e acerta todos", () => {
+  it("o laser da Lente atravessa a linha inteira; o aliado dela no caminho não sente (sem fogo amigo)", () => {
     const lens = foe("lente", 0, 3);
     const ally = foe("fragmento", 2, 3);
     let s = board([hero("corvo", 4, 3), lens, ally], [{ unitId: lens.id, kind: "beam", dir: RIGHT }]);
     s = enemyPhase(s);
     expect(hp(s, "h:corvo")).toBeLessThan(HEROES.corvo.stats.hp);
-    expect(hp(s, ally.id)).toBeLessThan(ENEMIES.fragmento.hp);
+    expect(hp(s, ally.id)).toBe(ENEMIES.fragmento.hp);
   });
 
   it("o Buraco Negro puxa em cruz e fere quem fica colado", () => {
@@ -434,6 +434,16 @@ describe("fim de luta", () => {
   });
 
   it("um bot guloso termina qualquer encontro sem travar", () => {
+    const foeHp = (st: typeof s0) => enemies(st).reduce((sum, e) => sum + e.hp, 0);
+    /** A primeira mira da habilidade que fere algum inimigo (ou encerra a luta). */
+    const strike = (st: typeof s0, id: string) => {
+      for (const t of skillTargets(st, id, "skill")) {
+        const next = applyCommand(st, skill(id, t)).state;
+        if (foeHp(next) < foeHp(st) || next.phase !== "player") return next;
+      }
+      return null;
+    };
+    const s0 = createBattle({ heroes: [], encounter: ENCOUNTERS.vanguarda!, seed: "tipo" }).state;
     for (const encounter of Object.values(ENCOUNTERS)) {
       const ids: HeroId[] = ["lince", "flecha", "orion", "cassiopeia"];
       let s = createBattle({
@@ -442,20 +452,27 @@ describe("fim de luta", () => {
         seed: encounter.id,
       }).state;
       // 80 rodadas: no 10×10 o bot, que só anda até o mais perto e bate, leva até ~60 para acabar.
+      // Sem fogo amigo, os Eclipsados não se derrubam: o bot precisa ir até o último.
       for (let round = 0; round < 80 && s.phase === "player"; round++) {
         for (const h of heroes(s)) {
           if (s.phase !== "player") break;
-          if (skillTargets(s, h.id, "skill").length === 0) s = approach(s, h.id);
-          const targets = skillTargets(s, h.id, "skill");
-          if (targets.length > 0 && HEROES[h.kind as HeroId].id !== "cassiopeia") {
-            s = applyCommand(s, skill(h.id, targets[0]!)).state;
+          if (HEROES[h.kind as HeroId].id === "cassiopeia") {
+            s = approach(s, h.id);
+            continue;
+          }
+          const near = strike(s, h.id);
+          if (near) s = near;
+          else {
+            const moved = approach(s, h.id);
+            s = strike(moved, h.id) ?? moved;
           }
         }
         if (s.phase === "player") s = enemyPhase(s);
       }
       expect(["won", "lost"]).toContain(s.phase);
     }
-  });
+    // O bot experimenta cada mira: com a suíte inteira em paralelo, passa dos 5 s de praxe.
+  }, 60_000);
 });
 
 // ------------------------------------------------------------------ direção

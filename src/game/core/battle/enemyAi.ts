@@ -1,7 +1,7 @@
 import { Rng } from "../rng";
 import { DIRS, DOWN, type Dir, type Pos } from "../types";
-import { addShield, aw, damage, moveAlong, proc, push, scaledDamage, teleport, type Ctx, type Via } from "./effects";
-import { add, alive, cells, enemies, heroes, inBounds, isAlly, isFoe, key, line, manhattan, neighbors, opposite, rotateCw, same, unitAt, unitsOn, reachable } from "./grid";
+import { addShield, aw, damage, friendlyFire, moveAlong, proc, push, scaledDamage, teleport, type Ctx, type Via } from "./effects";
+import { add, alive, cells, enemies, heroes, inBounds, isFoe, key, line, manhattan, neighbors, opposite, rotateCw, same, unitAt, unitsOn, reachable } from "./grid";
 import { markAimers, targetable } from "./passives";
 import { fieldAt, fieldsOf, hasFlag, setFlag } from "./status";
 import type { BattleState, Intent, IntentKind, Unit } from "./types";
@@ -166,13 +166,13 @@ const DIR_STEP: Record<Dir, Pos> = { 0: { x: 0, y: -1 }, 1: { x: 1, y: 0 }, 2: {
 // ------------------------------------------------------------------ execução
 
 /**
- * Golpe de intenção nas casas `area`. Agulha (Bússola) faz o inimigo virado ferir +1 outro inimigo;
- * as Escamas do Dragão reduzem o que pega o corpo.
+ * Golpe de intenção nas casas `area`. As Escamas do Dragão reduzem o que pega o corpo. Outro
+ * Eclipsado na área não sente (sem fogo amigo).
  */
 function hit(ctx: Ctx, u: Unit, target: Unit, dmg: number, via: Via, area: Pos[]): void {
-  const needle = isAlly(target, u) && hasFlag(u, "agulha") ? 1 : 0;
-  const taken = scaledDamage(target, dmg + needle, area, via === "beam");
-  if (taken <= 0 && dmg + needle > 0) {
+  if (friendlyFire(u, target)) return;
+  const taken = scaledDamage(target, dmg, area, via === "beam");
+  if (taken <= 0 && dmg > 0) {
     // Escamas de Ferro (Edasich, 2º Despertar do Dragão): o golpe pegou só o corpo.
     proc(ctx, target, 2);
     ctx.events.push({ t: "immune", id: target.id, label: "Escamas" });
@@ -360,7 +360,8 @@ function score(s: BattleState, u: Unit, kind: IntentKind, dir: Intent["dir"]): n
       const taken = scaledDamage(target, dmg, hitArea, BEAMED.has(kind));
       if (taken <= 0) continue;
       total += (taken < dmg ? 4 : 10) + (taken >= target.hp ? 6 : 0) + (target.maxHp - target.hp) * 0.2;
-    } else total -= 6;
+    }
+    // Aliado na área não conta: sem fogo amigo, o golpe passa por ele sem ferir.
   }
   if (kind === "pull") total += unitsOn(s, area).filter((t) => t.side === "hero" && targetable(s, t)).length * 4;
   if (kind === "repel") {
@@ -368,12 +369,9 @@ function score(s: BattleState, u: Unit, kind: IntentKind, dir: Intent["dir"]): n
     for (const d of DIRS) {
       for (const t of unitsOn(s, line(s, u, d, 3))) {
         if (t.side === "hero" && targetable(s, t)) total += 3 + (wouldBump(s, t, d) ? 7 : 0);
-        else if (t.side === "enemy") total -= wouldBump(s, t, d) ? 4 : 1;
       }
     }
   }
-  // Colapso: a Gigante Vermelha evita ficar no meio do bando (quando cair, fere quem estiver em volta).
-  if (u.kind === "gigante") total -= unitsOn(s, ringAround(s, u)).filter((o) => o.side === "enemy" && o !== u).length * 1.5;
   // Sem alvo, avança: fica mais perto do herói mais próximo (que ele possa mirar).
   const prey = heroes(s).filter((h) => targetable(s, h));
   const nearest = Math.min(...prey.map((h) => manhattan(h, u)), 99);
@@ -404,7 +402,6 @@ function extraScore(s: BattleState, u: Unit, kind: IntentKind, dir: Dir, area: P
         const other = unitAt(s, add(p, d));
         if (!other || other === u) continue;
         if (other.side === "hero" && targetable(s, other)) total += 1 + (wouldBump(s, other, d) ? 3 : 0);
-        else if (other.side === "enemy") total -= 1;
       }
       break;
     }
@@ -521,8 +518,6 @@ export function planEnemies(ctx: Ctx): void {
   // que todos atacam).
   const order = enemies(ctx.s).sort((a, b) => Number(a.kind === "ana_branca") - Number(b.kind === "ana_branca"));
   for (const u of order) {
-    // A Agulha da Bússola vale só para o ataque em que o inimigo foi virado.
-    if (hasFlag(u, "agulha")) setFlag(u, "agulha", false);
     // Atordoado sem ataque perdido ainda: perde este (e só se mostra até o fim da rodada).
     if (u.stunned === 2) {
       u.stunned = 1;

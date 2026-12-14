@@ -8,14 +8,15 @@
 
 - **Intenção telegrafada e relativa.** Cada inimigo anda e mostra o ataque antes do turno do jogador.
   O ataque fica preso à posição e à mira dele: empurrar, puxar, trocar ou girar o inimigo muda onde
-  o golpe cai, até em cima de um aliado dele.
+  o golpe cai, e tira a mira de cima dos heróis.
 - **Nível.** HP e ataque crescem pela mesma regra dos heróis (+4% do HP base por nível; +1 de ataque
   nos níveis 10, 20, 30 e 40). Os números abaixo são do Nv 1, sem o reforço dos capítulos.
 - **Provocação.** O Lince, o Cão Menor, o Pavão e os outros que provocam viram a mira de todo ataque
   com direção: Golpe, Laser, Investida, Feixe duplo, Leque, Encontrão e Raio largo. Não mexem na
   Queda do Meteoro, na Atração, na Repulsão, no Escudo nem nos ataques do Eclipse.
-- **Fogo amigo.** Laser, Feixe duplo, Raio largo, Leque, Queda e Colapso ferem qualquer peça na
-  área, inclusive outros Eclipsados. A IA evita, mas um empurrão do jogador muda a conta.
+- **Sem fogo amigo (14/12/2026).** Nenhum Eclipsado fere outro: Laser, Feixe duplo, Raio largo,
+  Leque, Queda e Colapso passam pelos aliados sem ferir, e a colisão que um Eclipsado causa só dói nos
+  heróis. Empurrar e espalhar aliados continua valendo. A IA não desconta mais acertar um aliado.
 
 ## Resumo
 
@@ -39,8 +40,8 @@
 ## Os quatro da fatia vertical
 
 - **Fragmento:** estilhaço do Eclipse. Anda até 3 casas e golpeia uma casa vizinha.
-- **Lente:** laser em linha até a borda; acerta todos no caminho, aliados dela inclusive. Prefere
-  atirar de longe.
+- **Lente:** laser em linha até a borda; acerta todos os heróis no caminho (os aliados dela, não).
+  Prefere atirar de longe.
 - **Buraco Negro:** puxa tudo em cruz (até 3 casas) e fere quem terminar colado nele.
 - **Eclipse (chefe):** 2×2, não pode ser deslocado. Alterna *Umbra* (raio de duas colunas para baixo)
   e *Corona* (anel em volta). Com metade do HP entra na fase 2: invoca 2 Fragmentos e ganha +1 de
@@ -72,7 +73,7 @@
   onde os vizinhos vão. Quando a queda cai numa casa vazia só para jogar heróis contra a borda, o
   chip da fila diz "espalha".
 - **Detalhes:** a peça que está no meio do caminho é jogada contra o próprio Meteoro (colisão nos
-  dois). A queda é dano à distância: a Pele de Nemeia do Leão a ignora. Não é provocável.
+  dois; se for um Eclipsado, só o Meteoro sente). A queda é dano à distância: a Pele de Nemeia do Leão a ignora. Não é provocável.
 - **Como enfrentar:** saia da casa do impacto e deixe espaço atrás de quem ficar colado nela. A queda
   nunca cai a 1 casa: colado no Meteoro pelo lado ou por trás não há risco, mas a casa bem à frente
   dele é jogada contra ele.
@@ -95,8 +96,8 @@
 - **No tabuleiro:** duas setas saindo dele, uma para cada lado, e as duas linhas listradas.
 - **Detalhes:** os feixes param como o laser da Lente (no Breu, no bloco do Escultor e no corpo do
   Dragão; a Névoa encurta para 2 casas). Girar o Pulsar 90° troca o eixo dos dois feixes de uma vez.
-- **Como enfrentar:** não fique na linha nem na coluna dele; um giro da Cassiopeia ou da Bússola joga
-  os dois feixes nos aliados dele.
+- **Como enfrentar:** não fique na linha nem na coluna dele; um giro da Cassiopeia ou da Bússola tira
+  os dois feixes de cima dos heróis.
 
 ### Asteroide
 
@@ -126,7 +127,8 @@
 
 - **Repulsão:** empurra 1 casa para longe tudo o que estiver em cruz até 3 casas dele, da peça mais
   longe para a mais perto, para a fila andar junta. Não fere ninguém diretamente.
-- **Colisão reforçada:** as colisões que ele causa doem 1 + o ataque dele (2 no Nv 1), nas duas peças.
+- **Colisão reforçada:** as colisões que ele causa doem 1 + o ataque dele (2 no Nv 1), em cada herói
+  envolvido (os Eclipsados que batem não se ferem).
 - **No tabuleiro:** a cruz listrada e pontas para fora no fim de cada braço. O chip diz "empurra".
 - **Como enfrentar:** não fique encostado na borda nem em outra peça na linha ou na coluna dele.
 
@@ -135,14 +137,13 @@
 *Uma estrela inchada no fim da vida. Pulsa porque está para estourar.*
 
 - **Golpe:** golpeia uma casa vizinha, como o Fragmento.
-- **Colapso:** ao cair, por qualquer causa (golpe, veneno, colisão ou o colapso de outra Gigante),
-  causa o ataque dela + 1 em todas as 8 casas em volta, diagonais inclusive, aliados dela inclusive.
-  Uma Gigante derrubada pelo colapso de outra colapsa também, em cadeia.
+- **Colapso:** ao cair, por qualquer causa (golpe, veneno ou colisão),
+  causa o ataque dela + 1 nos heróis das 8 casas em volta, diagonais inclusive. Os aliados dela não
+  sentem (sem fogo amigo), então não há mais cadeia de Gigantes.
 - **No tabuleiro:** "COLAPSO!" sobre ela quando estoura. A prévia de qualquer ação que a derrube já
   mostra o dano do colapso em quem estiver em volta.
-- **Detalhes:** o colapso é dano à distância (o Leão não sente; armadura e escudo valem). Ela evita
-  ficar no meio do bando.
-- **Como enfrentar:** derrube-a de longe, ou empurre-a para o meio dos aliados dela antes.
+- **Detalhes:** o colapso é dano à distância (o Leão não sente; armadura e escudo valem).
+- **Como enfrentar:** derrube-a de longe, ou longe dos heróis.
 
 ### Espectro
 

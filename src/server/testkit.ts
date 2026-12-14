@@ -2,7 +2,8 @@
  * Kit dos testes do servidor: a API sobre o armazenamento de memória, um relógio que o teste avança,
  * usuários e motores de brinquedo (duelo, cooperativo, Arena) que seguem a interface de `engines.ts`.
  */
-import { advanceEnemyPhase, applyCommand, moveOptions, skillTargets, heroes, type BattleState } from "../game/core/battle";
+import { advanceEnemyPhase, applyCommand, enemies, skillTargets, heroes, type BattleState } from "../game/core/battle";
+import { approach } from "../game/core/battle/testkit";
 import { createApi, type ApiResponse } from "./api";
 import type { ArenaEngine, CoopEngine, DuelEngine, Engines } from "./engines";
 import { MemoryStore } from "./memoryStore";
@@ -47,7 +48,27 @@ export function montar(engines?: Partial<Engines>) {
   };
 }
 
-/** Joga uma luta de PvE inteira com um robô simples (anda e usa o primeiro alvo). */
+const vidaInimiga = (s: BattleState) => enemies(s).reduce((soma, e) => soma + e.hp, 0);
+
+/** A primeira mira da habilidade que fere algum inimigo (ou encerra a luta); sem nenhuma, `null`. */
+function golpe(s: BattleState, unitId: string): BattleState | null {
+  for (const alvo of skillTargets(s, unitId, "skill")) {
+    let next: BattleState;
+    try {
+      next = applyCommand(s, { type: "skill", unitId, slot: "skill", picks: [alvo] }).state;
+    } catch {
+      continue; // habilidade de dois passos: o robô não usa
+    }
+    if (vidaInimiga(next) < vidaInimiga(s) || next.phase !== "player") return next;
+  }
+  return null;
+}
+
+/**
+ * Joga uma luta de PvE inteira com um robô simples: bate se a habilidade fere alguém; senão anda até o
+ * inimigo mais perto e tenta de novo. Sem fogo amigo, os Eclipsados não se derrubam: o robô que
+ * batia no primeiro alvo, mesmo sem ferir, não acabava mais o estágio 1.
+ */
 export function jogarAteOFim(initial: BattleState, maxTurns = 30): BattleState {
   let s = initial;
   while ((s.phase === "player" || s.phase === "enemy") && s.turn <= maxTurns) {
@@ -56,17 +77,11 @@ export function jogarAteOFim(initial: BattleState, maxTurns = 30): BattleState {
       continue;
     }
     for (const h of heroes(s)) {
-      const moves = [...moveOptions(s, h.id).values()];
-      const step = moves[moves.length - 1];
-      if (step && step.length > 1) s = applyCommand(s, { type: "move", unitId: h.id, to: step[step.length - 1]! }).state;
-      if (s.phase !== "player") break;
-      const target = skillTargets(s, h.id, "skill")[0];
-      if (target) {
-        try {
-          s = applyCommand(s, { type: "skill", unitId: h.id, slot: "skill", picks: [target] }).state;
-        } catch {
-          // habilidade de dois passos: o robô não usa
-        }
+      const perto = golpe(s, h.id);
+      if (perto) s = perto;
+      else {
+        const andou = approach(s, h.id);
+        s = golpe(andou, h.id) ?? andou;
       }
       if (s.phase !== "player") break;
     }

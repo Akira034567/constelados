@@ -3,9 +3,9 @@ import { ultCostFor } from "../../data/awakenings";
 import { ENEMIES, type EnemyKind } from "../../data/enemies";
 import { HEROES, type HeroId } from "../../data/heroes";
 import { seedState } from "../rng";
-import type { Pos } from "../types";
+import { DIRS, type Pos } from "../types";
 import { advanceEnemyPhase, applyCommand, moveOptions } from "./battle";
-import { byId, cells, enemies, manhattan, same } from "./grid";
+import { add, byId, cells, enemies, inBounds, key, same } from "./grid";
 import type { BattleState, Command, Intent, Unit } from "./types";
 
 export function hero(kind: HeroId, x: number, y: number, extra: Partial<Unit> = {}): Unit {
@@ -100,14 +100,35 @@ export function enemyPhase(s: BattleState): BattleState {
 }
 
 /**
+ * Passos até o inimigo mais próximo, contornando os destroços (e não as peças, que saem do lugar).
+ * Em linha reta, o bot parava atrás de um muro sem achar a brecha.
+ */
+function walkGap(s: BattleState): (p: Pos) => number {
+  const dist = new Map<string, number>();
+  let frontier = enemies(s).flatMap(cells);
+  for (const c of frontier) dist.set(key(c), 0);
+  for (let d = 1; frontier.length > 0; d++) {
+    const next: Pos[] = [];
+    for (const c of frontier)
+      for (const dir of DIRS) {
+        const n = add(c, dir);
+        if (!inBounds(s, n) || dist.has(key(n))) continue;
+        dist.set(key(n), d);
+        next.push(n);
+      }
+    frontier = next;
+  }
+  return (p) => dist.get(key(p)) ?? Infinity;
+}
+
+/**
  * Bot: sem alvo para a habilidade, o herói anda até a casa alcançável mais perto do inimigo mais
- * próximo (nos tabuleiros grandes, com destroços, ficar parado empata para sempre).
+ * próximo, andando (nos tabuleiros grandes, com destroços, ficar parado empata para sempre).
  */
 export function approach(s: BattleState, unitId: string): BattleState {
   const u = byId(s, unitId);
-  const foes = enemies(s).flatMap(cells);
-  if (!u || foes.length === 0) return s;
-  const gap = (p: Pos) => Math.min(...foes.map((c) => manhattan(c, p)));
+  if (!u || enemies(s).length === 0) return s;
+  const gap = walkGap(s);
   let best: Pos = { x: u.x, y: u.y };
   for (const path of moveOptions(s, unitId).values()) {
     const tip = path[path.length - 1]!;

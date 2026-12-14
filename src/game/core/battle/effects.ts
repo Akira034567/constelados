@@ -1,6 +1,7 @@
 import { ENEMIES, enemyStats, type EnemyKind } from "../../data/enemies";
+import { HEROES, type HeroId } from "../../data/heroes";
 import { DOWN, type Dir, type Pos } from "../types";
-import { add, alive, alliesOf, byId, cells, face, foesOf, followBody, inBounds, isAdjacent, isFoe, key, same, slide, swapPlan, unitAt } from "./grid";
+import { add, alive, alliesOf, byId, cells, face, foesOf, followBody, inBounds, isAdjacent, isAlly, isFoe, key, same, slide, swapPlan, unitAt } from "./grid";
 import { afterDamage, armorOf, ashes, attackBonus, ignoresShield, immunity, onDeath, onKill, pvpPenalty, takenBonus } from "./passives";
 import { canDisplace, fieldsOf, removeField, root, type DisplaceOptions } from "./status";
 import type { BattleEvent, BattleState, Unit } from "./types";
@@ -58,6 +59,10 @@ export function damage(ctx: Ctx, target: Unit, amount: number, opts: DamageOptio
   const s = ctx.s;
   const via: Via = opts.via ?? (opts.pierce ? "pure" : "melee");
   const source = opts.source;
+  if (friendlyFire(source, target)) {
+    if (!opts.shared) amparo(ctx, source!, target);
+    return 0;
+  }
   const pierce = opts.pierce || via === "poison" || via === "pure";
 
   if (!opts.shared) {
@@ -143,8 +148,30 @@ export function damage(ctx: Ctx, target: Unit, amount: number, opts: DamageOptio
 }
 
 /**
- * Colapso (Gigante Vermelha): ao cair, fere as 8 casas em volta com o ataque dela + 1, aliados dela
- * inclusive. Outra Gigante atingida que caia colapsa também, em cadeia.
+ * Sem fogo amigo: ninguém fere o próprio time, nem herói a herói, nem Eclipsado a Eclipsado (no duelo,
+ * o time é o `team`). Empurrar, puxar e trocar continuam valendo; só o dano some. Ferir a si mesmo (a
+ * Oferenda do Altar) continua.
+ */
+export function friendlyFire(source: Unit | undefined, target: Unit): boolean {
+  return !!source && source !== target && isAlly(source, target);
+}
+
+/** Teto do escudo que o Amparo dá. */
+export const AMPARO_CAP = 2;
+
+/**
+ * Amparo: o golpe de um herói ★6 que pegaria um aliado (o Jorro e o Dilúvio do Aquário, um inimigo
+ * arremessado pelo Áries ou pelo Touro contra um aliado) vira 1 de escudo nele, até 2.
+ */
+function amparo(ctx: Ctx, source: Unit, target: Unit): void {
+  if (source.side !== "hero" || HEROES[source.kind as HeroId]?.rarity !== 6) return;
+  if (target.shield >= AMPARO_CAP) return;
+  addShield(ctx, target, 1);
+}
+
+/**
+ * Colapso (Gigante Vermelha): ao cair, fere as 8 casas em volta com o ataque dela + 1. Sem fogo amigo,
+ * só os heróis em volta sentem.
  */
 function collapse(ctx: Ctx, star: Unit): void {
   const s = ctx.s;
@@ -255,7 +282,7 @@ export interface PushOptions extends DisplaceOptions {
   edgeBonus?: number;
   /**
    * Força do impacto das ults: a colisão dói este tanto (no lugar do 1 de base) nos inimigos de
-   * `source`. Os aliados dele que entram na colisão levam só o de sempre.
+   * `source`. Os aliados dele que entram na colisão não se ferem (sem fogo amigo).
    */
   impact?: number;
   source?: Unit;

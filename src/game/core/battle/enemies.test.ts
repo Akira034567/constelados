@@ -190,7 +190,7 @@ describe("Asteroide — Encontrão", () => {
 });
 
 describe("Gigante Vermelha — Colapso", () => {
-  it("ao cair, fere as 8 casas em volta, aliados dela inclusive", () => {
+  it("ao cair, fere os heróis das 8 casas em volta; os aliados dela não sentem", () => {
     const giant = foe("gigante", 2, 2, { hp: 1 });
     const minion = foe("fragmento", 1, 1);
     const r = applyCommand(board([hero("corvo", 2, 3), hero("flecha", 3, 3), giant, minion]), skill("h:corvo", { x: 2, y: 2 }));
@@ -198,16 +198,17 @@ describe("Gigante Vermelha — Colapso", () => {
     expect(r.events.some((e) => e.t === "collapse")).toBe(true);
     expect(hp(r.state, "h:corvo")).toBe(full("corvo") - blast);
     expect(hp(r.state, "h:flecha")).toBe(full("flecha") - blast);
-    expect(hp(r.state, minion.id)).toBe(ENEMIES.fragmento.hp - blast);
+    expect(hp(r.state, minion.id)).toBe(ENEMIES.fragmento.hp);
   });
 
-  it("uma Gigante derruba a outra em cadeia", () => {
+  it("sem fogo amigo, o colapso não derruba outra Gigante (não há cadeia)", () => {
     const a = foe("gigante", 2, 2, { hp: 1 });
     const b = foe("gigante", 1, 1, { hp: 3 });
     const far = foe("fragmento", 0, 0);
     const r = applyCommand(board([hero("corvo", 2, 3), a, b, far]), skill("h:corvo", { x: 2, y: 2 }));
-    expect(r.events.filter((e) => e.t === "collapse")).toHaveLength(2);
-    expect(hp(r.state, far.id)).toBe(ENEMIES.fragmento.hp - (ENEMIES.gigante.atk + 1));
+    expect(r.events.filter((e) => e.t === "collapse")).toHaveLength(1);
+    expect(hp(r.state, b.id)).toBe(3);
+    expect(hp(r.state, far.id)).toBe(ENEMIES.fragmento.hp);
   });
 });
 

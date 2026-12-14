@@ -265,7 +265,7 @@ const argoUlt: SkillLogic = {
 
 // ------------------------------------------------------------------ Baleia
 
-/** Rabanada: empurra 2 casas todas as unidades da fileira dela (Kaffaljidhma, 5º Despertar: e da coluna), para longe; colisões +1 (nos inimigos, o ataque dela +1). */
+/** Rabanada: empurra 2 casas todas as unidades da fileira dela (Kaffaljidhma, 5º Despertar: e da coluna), para longe; inimigo que bate leva o ataque dela +1 (aliados não se ferem). */
 const baleiaUlt = selfCast("gold", (ctx, u) => {
   const inRow = (o: Unit) => cells(o).some((c) => c.y === u.y);
   const inColumn = (o: Unit) => aw(u, 5) && cells(o).some((c) => c.x === u.x);
