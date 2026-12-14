@@ -18,7 +18,7 @@ export const GRID_W = 5;
 export const GRID_H = 6;
 
 /**
- * Onde o esquadrão entra num tabuleiro `w`×`h`: a vaga N do Esquadrão é a casa N da lista. As vagas 1
+ * Onde o esquadrão entra num tabuleiro `w`×`h`: a vaga N do time é a casa N da lista. As vagas 1
  * e 2 ficam na fileira de trás, perto do centro; as 3 e 4, uma fileira à frente, mais abertas. No
  * tabuleiro largo a formação fica no meio, com o mesmo desenho do 5×5. Na largura par não há casa do
  * meio: as vagas ficam espelhadas em volta da divisa (no 6, colunas 1 e 4 atrás, 0 e 5 à frente).
@@ -129,7 +129,7 @@ export function createBattle(setup: BattleSetup): StepResult {
 const idPrefix = (team: 0 | 1 | undefined, player: 0 | 1 | undefined) => (team === 1 ? "t1:" : player === 1 ? "p1:" : "h:");
 
 /**
- * Põe um esquadrão nas vagas `deploy` (a vaga N do Esquadrão é a casa N). Os bônus de família contam
+ * Põe um esquadrão nas vagas `deploy` (a vaga N do time é a casa N). Os bônus de família contam
  * só os heróis desta lista: no duelo, cada time chama uma vez com os seus. `team`: o time no duelo
  * (ausente no PvE e no cooperativo). Libra (Fiel) conta como Boreal, Austral e Zodíaco.
  */

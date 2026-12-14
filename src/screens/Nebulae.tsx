@@ -12,6 +12,7 @@ import { startNebula, useMeta } from "../store/meta";
 import { Dust, Elixirs, LevelPill } from "../ui/bits";
 import { Button } from "../ui/Button";
 import { haptic, sfx } from "../ui/feedback";
+import { FormationSheet } from "../ui/Formation";
 import { OngoingBattle } from "../ui/OngoingBattle";
 import { EnemyPortrait, Portrait } from "../ui/Portrait";
 import { Tip } from "../ui/Tip";
@@ -94,12 +95,16 @@ function difficulty(gap: number): { label: string; className: string } {
   return { label: "Equilibrado", className: "bg-heal/12 text-heal ring-heal/25" };
 }
 
-/** Entrar numa Nebulosa: só sem outra luta em andamento e com alguém no esquadrão. */
+/**
+ * Entrar numa Nebulosa: só sem outra luta em andamento. Entrar abre antes o menu de formação (com o
+ * time da vez já escolhido), e a luta começa no botão dele.
+ */
 function useEnter() {
   const go = useNav((s) => s.go);
   const busy = useMeta((s) => battleInProgress(s.save));
   const empty = useMeta((s) => squadMembers(s.save.squad).length === 0);
   const [toast, setToast] = useState<string | null>(null);
+  const [pending, setPending] = useState<NebulaDef | null>(null);
   const enter = (nebula: NebulaDef) => {
     if (busy) {
       sfx("error");
@@ -108,33 +113,52 @@ function useEnter() {
       return;
     }
     haptic("select");
-    loadBattle(startNebula(nebula.id));
+    setPending(nebula);
+  };
+  const fight = () => {
+    if (!pending) return;
+    haptic("select");
+    loadBattle(startNebula(pending.id));
+    setPending(null);
     go("battle");
   };
-  return { enter, disabled: busy || empty, toast };
+  const sheet = (
+    <FormationSheet
+      open={!!pending}
+      title={pending?.name}
+      onClose={() => setPending(null)}
+      onFight={fight}
+      blocked={busy ? "Termine a luta em andamento" : undefined}
+    />
+  );
+  return { enter, disabled: busy || empty, toast, sheet };
 }
 
 // ------------------------------------------------------------------ peças do cartão
 
-/** O esquadrão em miniatura (rostos e nível médio): toque para mudar a formação. */
+/** O time da vez em miniatura (rostos e nível médio): toque para abrir o menu de formação. */
 function SquadChip({ avgLevel }: { avgLevel: number }) {
-  const go = useNav((s) => s.go);
   const squad = useMeta((s) => s.save.squad);
+  const team = useMeta((s) => s.save.team);
   const members = squadMembers(squad);
+  const [open, setOpen] = useState(false);
   return (
-    <Button
-      variant="ghost"
-      className="well !min-h-10 shrink-0 !gap-1.5 !rounded-full !py-1 !pr-2.5 !pl-1 text-[12px]"
-      onClick={() => go("squad")}
-      aria-label={`Formação: nível médio ${avgLevel}`}
-    >
-      <span className="flex -space-x-2.5">
-        {members.map(({ heroId }) => (
-          <Portrait key={heroId} heroId={heroId} framing="bust" className="size-8 rounded-full ring-2 ring-ink-900" />
-        ))}
-      </span>
-      <LevelPill level={avgLevel} />
-    </Button>
+    <>
+      <Button
+        variant="ghost"
+        className="well !min-h-10 shrink-0 !gap-1.5 !rounded-full !py-1 !pr-2.5 !pl-1 text-[12px]"
+        onClick={() => setOpen(true)}
+        aria-label={`Formação: Time ${team + 1}, nível médio ${avgLevel}`}
+      >
+        <span className="flex -space-x-2.5">
+          {members.map(({ heroId }) => (
+            <Portrait key={heroId} heroId={heroId} framing="bust" className="size-8 rounded-full ring-2 ring-ink-900" />
+          ))}
+        </span>
+        <LevelPill level={avgLevel} />
+      </Button>
+      <FormationSheet open={open} onClose={() => setOpen(false)} />
+    </>
   );
 }
 
@@ -247,7 +271,7 @@ const TIP = (
  */
 export function NebulaList() {
   const { views, avgLevel } = useNebulaViews();
-  const { enter, disabled, toast } = useEnter();
+  const { enter, disabled, toast, sheet } = useEnter();
   const cleared = useMeta((s) => s.save.progress.nebulaCleared);
   const start = Math.min(cleared, NEBULAE.length - 1);
   const [active, setActive] = useState(start);
@@ -323,6 +347,7 @@ export function NebulaList() {
         </div>
       </div>
       <Toast text={toast} />
+      {sheet}
     </>
   );
 }

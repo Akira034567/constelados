@@ -1,4 +1,4 @@
-import { Crown, Grid3x3, Hourglass, Lock, Mountain, Star, Swords, Users } from "lucide-react";
+import { Crown, Grid3x3, Hourglass, Lock, Mountain, Star, Swords } from "lucide-react";
 import type { ReactNode } from "react";
 import { useNav } from "../app/nav";
 import type { BattleState } from "../game/core/battle";
@@ -8,10 +8,10 @@ import { ENCOUNTERS } from "../game/data/encounters";
 import { ENEMIES, enemyStats, type EnemyKind } from "../game/data/enemies";
 import { loadBattle } from "../store/battle";
 import { useMeta } from "../store/meta";
-import { LevelPill } from "../ui/bits";
 import { Button } from "../ui/Button";
 import { haptic } from "../ui/feedback";
-import { EnemyPortrait, Portrait } from "../ui/Portrait";
+import { TeamBlock } from "../ui/Formation";
+import { EnemyPortrait } from "../ui/Portrait";
 
 export interface StarRule {
   label: string;
@@ -30,9 +30,9 @@ interface Props {
   boost?: EnemyBoost;
   /** Selos ao lado do nível (Reforçados, a Distorção, o teto de Magnitude). */
   chips?: ReactNode;
-  /** Um quadro entre os inimigos e o esquadrão (a regra da Distorção, a bênção do Evento). */
+  /** Um quadro entre os inimigos e o time (a regra da Distorção, a bênção do Evento). */
   note?: ReactNode;
-  /** Algo a mais na linha do esquadrão, embaixo da dificuldade (a Magnitude). */
+  /** Algo a mais no resumo do time, embaixo da dificuldade (a Magnitude). */
   squadExtra?: ReactNode;
   stars: number;
   rules: StarRule[];
@@ -47,19 +47,16 @@ interface Props {
 }
 
 /**
- * A prévia de uma luta, antes de entrar: os inimigos com o HP e o ataque que vão ter, o esquadrão
- * contra o nível deles, o que cada estrela pede e o prêmio. Serve à Carta Celeste, à Elite e às
- * Provas do Evento.
+ * A prévia de uma luta, antes de entrar: os inimigos com o HP e o ataque que vão ter, o time (o menu
+ * de formação: trocar de time é um toque, montar é o "Editar") contra o nível deles, o que cada
+ * estrela pede e o prêmio. Serve à Carta Celeste, à Elite e às Provas do Evento.
  */
 export function FightPreview(p: Props) {
   const go = useNav((s) => s.go);
   const squad = useMeta((s) => s.save.squad);
-  const roster = useMeta((s) => s.save.roster);
   const busy = useMeta((s) => battleInProgress(s.save));
   const encounter = ENCOUNTERS[p.encounterId]!;
   const members = squadMembers(squad);
-  const avgLevel = Math.round(members.reduce((sum, m) => sum + (roster[m.heroId]?.level ?? 1), 0) / Math.max(1, members.length));
-  const gap = p.level - avgLevel;
   const counts = new Map<EnemyKind, number>();
   for (const e of encounter.enemies) counts.set(e.kind, (counts.get(e.kind) ?? 0) + 1);
 
@@ -141,31 +138,8 @@ export function FightPreview(p: Props) {
 
       {p.note}
 
-      {/* O esquadrão contra o nível da luta. */}
-      <div className="well mt-2 flex items-center gap-2 rounded-[16px] p-2.5">
-        <div className="flex -space-x-2">
-          {members.map(({ heroId }) => (
-            <Portrait key={heroId} heroId={heroId} framing="bust" className="size-9 rounded-full ring-2 ring-ink-900" />
-          ))}
-        </div>
-        <div className="min-w-0 flex-1 pl-1 text-[12px] leading-tight">
-          <span className="text-dim">Seu esquadrão</span> <LevelPill level={avgLevel} className="ml-0.5 align-middle" />
-          <div className={`mt-0.5 font-semibold ${gap > 4 ? "text-danger" : gap > 1 ? "text-gold-soft" : "text-heal"}`}>
-            {gap > 4 ? "Muito difícil: evolua com Elixires" : gap > 1 ? "Desafiador" : "Equilibrado"}
-          </div>
-          {p.squadExtra}
-        </div>
-        <Button
-          variant="ghost"
-          className="btn-ghost-line !min-h-9 !rounded-full !px-3 text-[12px]"
-          onClick={() => {
-            p.onClose();
-            go("squad");
-          }}
-        >
-          <Users size={13} /> Formação
-        </Button>
-      </div>
+      {/* O time contra o nível da luta: o menu de formação de antes de cada luta. */}
+      <TeamBlock level={p.level} extra={p.squadExtra} className="mt-2" />
 
       {/* Estrelas e prêmios. */}
       <ul className="well mt-2 divide-y divide-star/[0.06] rounded-[16px] px-3 text-[12.5px]">

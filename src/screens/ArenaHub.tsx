@@ -29,6 +29,7 @@ import { playArena, playMirror } from "../online/solo";
 import { useMeta } from "../store/meta";
 import { Button } from "../ui/Button";
 import { haptic, sfx } from "../ui/feedback";
+import { TeamBlock } from "../ui/Formation";
 import { Portrait } from "../ui/Portrait";
 import { Sheet } from "../ui/Sheet";
 import { TopBar } from "../ui/TopBar";
@@ -81,6 +82,8 @@ export function ArenaHub() {
           </Card>
         ) : (
           <>
+            {/* O time da vez é o que entra no Espelhado, na Arena e no cooperativo: troca-se aqui. */}
+            <TeamBlock />
             <OngoingCard />
             <RankedCard guest={guest} run={run} onBoard={() => setBoard("duelo")} />
             <FriendlyCard run={run} />
@@ -325,7 +328,7 @@ function ArenaCard({ guest, run, onBoard }: { guest: boolean; run: Run; onBoard(
                 })
               }
             >
-              {saved ? "Defesa salva" : "Esquadrão vira defesa"}
+              {saved ? "Defesa salva" : "Time vira defesa"}
             </Button>
             <Button
               variant="gold"

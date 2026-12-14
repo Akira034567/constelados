@@ -22,6 +22,7 @@ import {
   Swords,
   Undo2,
   X,
+  Users,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -96,13 +97,16 @@ import {
   Astrolabes,
   Dust,
   Elixirs,
+  familyLabel,
   Fragments,
+  HeroTags,
   LevelPill,
   Stars,
   UltStars,
 } from "../ui/bits";
 import { Button } from "../ui/Button";
 import { haptic, sfx, sfxStar, type Sound } from "../ui/feedback";
+import { FormationSheet } from "../ui/Formation";
 import { EnemyPortrait, Portrait } from "../ui/Portrait";
 import { Sheet } from "../ui/Sheet";
 import { Tip } from "../ui/Tip";
@@ -1566,7 +1570,12 @@ function InspectSheet({ state }: { state: BattleState }) {
               />
             )}
             <div className="min-w-0">
-              {hero && <Stars rarity={hero.rarity} size={10} />}
+              {hero && (
+                <span className="flex items-center gap-1.5">
+                  <Stars rarity={hero.rarity} size={10} />
+                  <HeroTags heroId={unit.kind as HeroId} size={10} />
+                </span>
+              )}
               <div
                 className={`display text-[24px] leading-tight ${enemy ? "text-[#ffb3c1]" : ""}`}
               >
@@ -1574,7 +1583,7 @@ function InspectSheet({ state }: { state: BattleState }) {
               </div>
               <div className="text-xs text-dim">
                 {block ? "Obra do Escultor" : `Nv ${unit.level ?? 1}`}
-                {hero && ` · ${classLabel(hero)} · ${twinOf(unit) ? hero.name : hero.title}`}
+                {hero && ` · ${classLabel(hero)} · ${familyLabel(unit.kind as HeroId)} · ${twinOf(unit) ? hero.name : hero.title}`}
               </div>
             </div>
           </div>
@@ -1815,11 +1824,11 @@ function HelpSheet({ open, onClose }: { open: boolean; onClose(): void }) {
           <ul className="list-disc space-y-1 pl-5 text-dim">
             <li>
               O ataque do inimigo é preso à posição dele: empurre, puxe ou gire
-              e ele erra (ou acerta outro inimigo).
+              e ele erra.
             </li>
             <li>
               Empurrar contra outra peça ou contra a borda causa 1 de dano de
-              colisão nos dois.
+              colisão. Sem fogo amigo: ninguém fere o próprio lado.
             </li>
             <li>Não há sorte: a prévia é exatamente o que vai acontecer.</li>
             <li>Segure uma peça (ou um rosto do esquadrão) para ver a ficha dela.</li>
@@ -1916,8 +1925,9 @@ const BACK_SHORT: Record<BattleMode, string> = {
 };
 
 function ResultOverlay({ outcome }: { outcome: BattleReport }) {
-  const go = useNav((s) => s.go);
   const leave = useLeave();
+  /** O menu de formação, aberto pelo "Formação": dá para trocar de time e já lutar dali. */
+  const [formation, setFormation] = useState(false);
   const reduced = useMeta((s) => s.save.settings.reducedMotion);
   const levelTaught = useMeta((s) => s.save.tutorial.level);
   const mode = outcome.mode;
@@ -2131,16 +2141,27 @@ function ResultOverlay({ outcome }: { outcome: BattleReport }) {
             <Button
               variant="glass"
               className="text-[13px]"
-              onClick={() => {
-                leaveBattle();
-                go("squad");
-              }}
+              onClick={() => setFormation(true)}
             >
-              <Crown size={15} /> Esquadrão
+              <Users size={15} /> Formação
             </Button>
           </div>
         </div>
       </div>
+      <FormationSheet
+        open={formation}
+        onClose={() => setFormation(false)}
+        title={won && next ? `Próximo: ${next.label}` : outcome.title || undefined}
+        fightLabel={won && next ? "Lutar" : won ? "Lutar de novo" : "Tentar de novo"}
+        onFight={
+          (won && next) || outcome.again
+            ? () => {
+                setFormation(false);
+                play(won && next ? next : outcome.again);
+              }
+            : undefined
+        }
+      />
     </motion.div>
   );
 }

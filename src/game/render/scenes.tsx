@@ -5,11 +5,10 @@ import { useNav } from "../../app/nav";
 import { useMeta } from "../../store/meta";
 import { haptic, sfx } from "../../ui/feedback";
 import type { HeroId } from "../data/heroes";
-import { useCameraRig, type RigOptions } from "./cameraRig";
+import { useCameraRig } from "./cameraRig";
 import { ConstellationHalo } from "./ConstellationHalo";
 import { Figurine, figurineEyeY } from "./Figurine";
 import { heroSpin, MAX_HERO_ZOOM } from "./heroSpin";
-import { squadBridge } from "./squadBridge";
 import { glow } from "./toon";
 
 // ------------------------------------------------------------------ plataforma (astrolábio)
@@ -192,35 +191,10 @@ const SLOTS: [number, number, number][] = [
   [1.2, 0, -0.45],
 ];
 
-/** O que o time ocupa na altura (m), já com a perspectiva: dos pés da fileira da frente às cabeças da de trás. */
-const TEAM_BOTTOM = -0.15;
-const TEAM_TOP = 1.7;
-
-/**
- * Esquadrão: o time cabe no vão entre a Formação e a bandeja, medido pela tela (`squadBridge`), e
- * fica no meio dele. Nunca maior que o enquadramento antigo (5,2 m de largura); num vão apertado
- * encolhe até 9 m, em vez de passar por trás dos painéis.
- */
-function squadFrame(size: { width: number; height: number }): RigOptions {
-  const gap = squadBridge.gap;
-  if (!gap || size.height <= 0) return { target: [0, 1.55, 0], fitWidth: 5.2, elevation: 14 };
-  const aspect = size.width / size.height;
-  const share = Math.max(0.08, (gap.bottom - gap.top) / size.height);
-  const middle = (gap.top + gap.bottom) / 2 / size.height;
-  const fit = THREE.MathUtils.clamp(((TEAM_TOP - TEAM_BOTTOM) / (0.9 * share)) * aspect, 5.2, 9);
-  const visible = fit / aspect;
-  return { target: [0, (TEAM_TOP + TEAM_BOTTOM) / 2 + (middle - 0.5) * visible, 0], fitWidth: fit, elevation: 14 };
-}
-
 export function HomeScene() {
   const squad = useMeta((s) => s.save.squad);
   const go = useNav((s) => s.go);
-  const screen = useNav((s) => s.screen);
-  // No Esquadrão a formação ocupa o alto e as cartas o pé da tela: o time encolhe e desce para o
-  // vão entre os dois painéis.
-  const squadView = screen === "squad";
-  const size = useThree((s) => s.size);
-  useCameraRig(() => (squadView ? squadFrame(size) : { target: [0, 0.6, 0], fitWidth: 3.7, elevation: 14 }));
+  useCameraRig(() => ({ target: [0, 0.6, 0], fitWidth: 3.7, elevation: 14 }));
 
   return (
     <group>

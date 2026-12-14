@@ -2,7 +2,7 @@ import { bannerById, featuredAt, type BannerDef } from "../data/banners";
 import { DUST_PER_EXTRA, HEROES, MAX_AWAKENING, type HeroId } from "../data/heroes";
 import { pullMany, PULL_COST, SPARK_COST, STANDARD_RULES, STARTER_PULLS, STARTER_RULES, type GachaRules, type PullResult } from "./gacha";
 import { Rng } from "./rng";
-import { cleanSquad, newHero, squadIds, type SaveData, type Squad } from "./save";
+import { cleanSquad, newHero, squadIds, TEAM_COUNT, type SaveData, type Squad } from "./save";
 
 export type GrantKind = "new" | "awaken" | "dust";
 
@@ -84,11 +84,25 @@ export function claimSparkHero(save: SaveData, now = new Date()): Grant {
 }
 
 /**
- * Troca a formação. Cada posição é uma vaga (vazia = `null`); herói repetido ou que o jogador não
- * tem vira vaga vazia.
+ * Troca a formação do time da vez. Cada posição é uma vaga (vazia = `null`); herói repetido ou que o
+ * jogador não tem vira vaga vazia.
  */
 export function setSquad(save: SaveData, squad: Squad): void {
+  setTeam(save, save.team, squad);
+}
+
+/**
+ * Monta o time `team` e, se ele tiver alguém, faz dele o da vez (a formação da próxima luta). Escolher
+ * um time já montado é montá-lo igual. O time da vez nunca fica vazio; os outros podem (ainda não
+ * montados).
+ */
+export function setTeam(save: SaveData, team: number, squad: Squad): void {
+  if (!Number.isInteger(team) || team < 0 || team >= TEAM_COUNT) throw new Error("time inválido");
   const clean = cleanSquad(squad, save.roster);
-  if (squadIds(clean).length === 0) throw new Error("o esquadrão precisa de ao menos 1 herói");
-  save.squad = clean;
+  const empty = squadIds(clean).length === 0;
+  if (empty && team === save.team) throw new Error("o esquadrão precisa de ao menos 1 herói");
+  save.teams[team] = clean;
+  if (empty) return;
+  save.team = team;
+  save.squad = [...clean];
 }

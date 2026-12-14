@@ -3,7 +3,6 @@ import type { HeroId } from "../game/data/heroes";
 
 export type Screen =
   | "home"
-  | "squad"
   | "observatory"
   | "collection"
   | "hero"
@@ -17,8 +16,11 @@ export type Screen =
   /** Partida online (Duelo, Desafio Espelhado, Arena, cooperativo). */
   | "match";
 
-/** Telas da barra inferior (as outras são "dentro" de alguma delas). */
-export const TAB_SCREENS: Screen[] = ["home", "squad", "observatory", "collection", "expedition"];
+/**
+ * Telas da barra inferior (as outras são "dentro" de alguma delas). O Esquadrão saiu da barra: a
+ * formação se escolhe no menu de antes de cada luta.
+ */
+export const TAB_SCREENS: Screen[] = ["home", "collection", "observatory", "expedition"];
 
 interface NavStore {
   screen: Screen;

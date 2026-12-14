@@ -78,7 +78,7 @@ relacional:
 ### Duelo (`src/game/core/pvp/`)
 
 - **Arena:** tabuleiros simétricos (o padrão é 6×8; variações com destroços espelhados). O time 0
-  entra nas duas fileiras de baixo, nas vagas do Esquadrão; o time 1 nas duas de cima, espelhado
+  entra nas duas fileiras de baixo, nas vagas do time; o time 1 nas duas de cima, espelhado
   (giro de 180°).
 - **Escolha:** cada jogador escolhe 4 heróis da própria coleção e a formação, às escondidas. Vale o
   herói como está na conta (nível, Despertares, Ascensão). Revela quando os dois confirmam.

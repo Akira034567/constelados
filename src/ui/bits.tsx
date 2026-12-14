@@ -1,5 +1,6 @@
-import { Compass, Crosshair, FlaskConical, Gem, Heart, Shield, Sparkles, Swords, type LucideIcon } from "lucide-react";
-import type { HeroClass, Rarity } from "../game/core/types";
+import { Anchor, Compass, Crosshair, FlaskConical, Gem, Heart, Orbit, Shield, Snowflake, Sparkles, Swords, type LucideIcon } from "lucide-react";
+import type { Family, HeroClass, Rarity } from "../game/core/types";
+import { classLabel, familiesOf, FAMILY_LABEL, HEROES, type HeroId } from "../game/data/heroes";
 
 export const RARITY_COLOR: Record<Rarity, string> = {
   3: "#b8c4d6",
@@ -15,6 +16,54 @@ export const CLASS_ICON: Record<HeroClass, LucideIcon> = {
   mistico: Sparkles,
   curandeiro: Heart,
 };
+
+/**
+ * A família (a "associação"): Boreal é o céu do norte, da aurora; Austral, o do sul, dos navegantes;
+ * Zodíaco, a faixa do Sol. Ícone E cor, para quem não distingue as cores.
+ */
+export const FAMILY_ICON: Record<Family, LucideIcon> = {
+  boreal: Snowflake,
+  austral: Anchor,
+  zodiaco: Orbit,
+};
+
+export const FAMILY_COLOR: Record<Family, string> = {
+  boreal: "#8fe3ff",
+  austral: "#ffc27a",
+  zodiaco: "#c8adff",
+};
+
+/** "Boreal", ou "Boreal / Austral / Zodíaco" para a Libra, que conta nas três. */
+export const familyLabel = (heroId: HeroId) => familiesOf(heroId).map((f) => FAMILY_LABEL[f]).join(" / ");
+
+/**
+ * O tipo (classe) e a associação (família) do herói numa pílula só: a classe em branco, depois a
+ * família na cor dela. Vai em toda carta de herói, para o jogador montar o time sabendo o que tem.
+ */
+export function HeroTags({ heroId, size = 10, vertical = false, className = "" }: { heroId: HeroId; size?: number; vertical?: boolean; className?: string }) {
+  const def = HEROES[heroId];
+  const classes = [def.cls, ...(def.altCls ? [def.altCls] : [])];
+  const label = `${classLabel(def)} · ${familyLabel(heroId)}`;
+  // Em pé (nas cartas): ao lado do nível, a fileira deitada da Libra (4 ícones) passava por cima dele.
+  return (
+    <span
+      className={`inline-flex items-center gap-[3px] rounded-full bg-ink-950/80 leading-none ring-1 ring-star/10 ${vertical ? "flex-col px-[3px] py-[5px]" : "px-[5px] py-[3px]"} ${className}`}
+      role="img"
+      aria-label={label}
+      title={label}
+    >
+      {classes.map((c) => {
+        const Icon = CLASS_ICON[c];
+        return <Icon key={c} size={size} className="text-star/90" strokeWidth={2.2} />;
+      })}
+      <span className="bg-star/20" style={vertical ? { height: 1, width: size * 0.85 } : { width: 1, height: size * 0.85 }} />
+      {familiesOf(heroId).map((f) => {
+        const Icon = FAMILY_ICON[f];
+        return <Icon key={f} size={size} style={{ color: FAMILY_COLOR[f] }} strokeWidth={2.2} />;
+      })}
+    </span>
+  );
+}
 
 /** Raridade por cor E por contagem: legível também para quem não distingue as cores. */
 export function Stars({ rarity, size = 12, compact = false, className = "" }: { rarity: Rarity; size?: number; compact?: boolean; className?: string }) {

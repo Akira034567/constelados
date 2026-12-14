@@ -1,4 +1,4 @@
-import { House, LayoutGrid, Map as MapIcon, Telescope, Users, type LucideIcon } from "lucide-react";
+import { House, LayoutGrid, Map as MapIcon, Telescope, type LucideIcon } from "lucide-react";
 import { motion } from "motion/react";
 import { useMeta } from "../store/meta";
 import { haptic, sfx } from "../ui/feedback";
@@ -6,9 +6,8 @@ import { useNav, type Screen } from "./nav";
 
 const TABS: { screen: Screen; label: string; icon: LucideIcon }[] = [
   { screen: "home", label: "Início", icon: House },
-  { screen: "squad", label: "Esquadrão", icon: Users },
-  { screen: "observatory", label: "Observatório", icon: Telescope },
   { screen: "collection", label: "Coleção", icon: LayoutGrid },
+  { screen: "observatory", label: "Observatório", icon: Telescope },
   { screen: "expedition", label: "Expedição", icon: MapIcon },
 ];
 
@@ -20,7 +19,7 @@ export function BottomNav() {
 
   return (
     <motion.nav
-      className="glass safe-bottom interactive relative z-30 mx-3 mb-2 grid grid-cols-5 items-end rounded-[26px] px-1 pt-2"
+      className="glass safe-bottom interactive relative z-30 mx-3 mb-2 grid grid-cols-4 items-end rounded-[26px] px-1 pt-2"
       initial={{ y: "160%" }}
       animate={{ y: 0 }}
       exit={{ y: "160%", transition: { duration: 0.18 } }}

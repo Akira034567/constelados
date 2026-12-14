@@ -11,6 +11,7 @@ import {
   claimSparkHero,
   performPulls,
   setSquad,
+  setTeam,
   type BannerSlot,
   type Grant,
   type RevealedPull,
@@ -43,6 +44,8 @@ export type AccountAction =
   | { t: "claimSpark" }
   | { t: "chooseStarter"; bannerId: HeroId }
   | { t: "setSquad"; squad: Squad }
+  /** Monta um dos times e, se ele tiver alguém, o escolhe para a próxima luta. */
+  | { t: "setTeam"; team: number; squad: Squad }
   | { t: "ascend"; heroId: HeroId }
   | { t: "levelUp"; heroId: HeroId; target: number }
   | { t: "buy"; itemId: string }
@@ -91,6 +94,7 @@ export interface ActionResults {
   claimSpark: Grant;
   chooseStarter: void;
   setSquad: void;
+  setTeam: void;
   ascend: number;
   levelUp: ElixirUse;
   buy: { item: ShopItem; grant: Grant | null };
@@ -141,6 +145,8 @@ function run(save: SaveData, action: AccountAction, ctx: ActionContext): ActionR
       return chooseStarter(save, action.bannerId);
     case "setSquad":
       return setSquad(save, action.squad);
+    case "setTeam":
+      return setTeam(save, action.team, action.squad);
     case "ascend":
       return ascend(save, action.heroId);
     case "levelUp":

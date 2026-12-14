@@ -26,6 +26,7 @@ import { bannerOf, nextWindowOf } from "../game/data/banners";
 import {
   classLabel,
   FAMILY_LABEL,
+  familiesOf,
   HEROES,
   heroStats,
   MAX_AWAKENING,
@@ -54,6 +55,8 @@ import {
   Bar,
   CLASS_ICON,
   Dust,
+  FAMILY_COLOR,
+  FAMILY_ICON,
   Elixirs,
   RARITY_COLOR,
   Stars,
@@ -368,9 +371,18 @@ export function HeroDetail() {
             <span className="glass inline-flex items-center gap-1 rounded-full px-2 py-0.5">
               <Icon size={11} className="text-dim" /> {classLabel(def)}
             </span>
-            <span className="glass rounded-full px-2 py-0.5">
-              {FAMILY_LABEL[def.family]}
-            </span>
+            {familiesOf(heroId).map((f) => {
+              const FamilyIcon = FAMILY_ICON[f];
+              return (
+                <span
+                  key={f}
+                  className="glass inline-flex items-center gap-1 rounded-full px-2 py-0.5"
+                >
+                  <FamilyIcon size={11} style={{ color: FAMILY_COLOR[f] }} />{" "}
+                  {FAMILY_LABEL[f]}
+                </span>
+              );
+            })}
             {!owned && (
               <span className="inline-flex items-center gap-1 rounded-full bg-violet/20 px-2 py-0.5 text-violet ring-1 ring-violet/30">
                 <Lock size={10} /> Não despertado

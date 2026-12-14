@@ -189,22 +189,31 @@ test("o save sobrevive ao recarregar", async ({ page }) => {
   await expect(page.getByText("1.000").first()).toBeVisible();
 });
 
-test("a formação escolhida no Esquadrão vale na batalha (Nebulosa)", async ({ page }) => {
+test("a formação escolhida no menu de antes da luta vale na batalha (Nebulosa)", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("./?reset=1&seed=formacao");
   await skipIntro(page);
-  await page.getByRole("button", { name: /Esquadrão/ }).first().click();
-  // Toque em duas vagas: o Lince sai da vaga 1 para a 4, que estava livre.
-  await page.getByRole("button", { name: /^Vaga 1: Lince/ }).click();
-  await page.getByRole("button", { name: /^Vaga 4 livre/ }).click();
-  await expect
-    .poll(() => page.evaluate(() => window.__constelados!.meta!.useMeta.getState().save.squad))
-    .toEqual([null, "flecha", "corvo", "lince"]);
-
   await page.getByRole("button", { name: /Expedição/ }).last().click();
   await page.getByRole("tab", { name: /Nebulosas/ }).click();
   await page.getByRole("button", { name: "Entrar na Nebulosa da Lagoa" }).click();
+  // Entrar abre o menu de formação, já no Time 1.
+  const menu = page.getByRole("dialog", { name: "Formação" });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("tab", { name: /^Time 1/ })).toHaveAttribute("aria-selected", "true");
+  // Toque em duas vagas: o Lince sai da vaga 1 para a 4, que estava livre.
+  await menu.getByRole("button", { name: /^Vaga 1: Lince/ }).click();
+  await menu.getByRole("button", { name: /^Vaga 4 livre/ }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.__constelados!.meta!.useMeta.getState().save.squad))
+    .toEqual([null, "flecha", "corvo", "lince"]);
+  // O Time 2 começa vazio: escalar o Corvo nele o deixa como o time da vez, e voltar ao 1 o traz de volta.
+  await menu.getByRole("tab", { name: /^Time 2/ }).click();
+  await menu.getByRole("button", { name: /^Corvo/ }).click();
+  await expect.poll(() => page.evaluate(() => window.__constelados!.meta!.useMeta.getState().save.team)).toBe(1);
+  await menu.getByRole("tab", { name: /^Time 1/ }).click();
+  await expect.poll(() => page.evaluate(() => window.__constelados!.meta!.useMeta.getState().save.team)).toBe(0);
+  await menu.getByRole("button", { name: "Lutar" }).click();
   await expect(page.getByRole("banner").getByText(/Turno 1/)).toBeVisible();
   const placed = await page.evaluate(() => {
     const { battle, core } = window.__constelados!;

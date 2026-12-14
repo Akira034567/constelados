@@ -5,7 +5,7 @@ import type { SaveData } from "../game/core/save";
 import { HEROES, type HeroId } from "../game/data/heroes";
 import { haptic } from "./feedback";
 
-// Busca e ordem das listas de heróis (Coleção e bandeja do Esquadrão).
+// Busca e ordem das listas de heróis (Coleção e menu de formação).
 
 export type SortKey = "rarity" | "level" | "ascension";
 const SORT_LABEL: Record<SortKey, string> = { rarity: "Raridade", level: "Nível", ascension: "Ascensão" };
@@ -85,7 +85,7 @@ export function SearchField({
 
 /**
  * Botão da ordem: abre uma listinha com as três opções. `up` abre para cima (quando a lista está
- * no pé da tela, como a bandeja do Esquadrão).
+ * no pé da tela, como a lista do menu de formação).
  */
 export function SortMenu({
   value,

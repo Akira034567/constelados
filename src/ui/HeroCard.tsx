@@ -1,6 +1,6 @@
 import { motion } from "motion/react";
-import { classLabel, HEROES, MAX_AWAKENING, type HeroId } from "../game/data/heroes";
-import { CLASS_ICON, LevelPill, Stars } from "./bits";
+import { HEROES, MAX_AWAKENING, type HeroId } from "../game/data/heroes";
+import { HeroTags, LevelPill, Stars } from "./bits";
 import { haptic, sfx } from "./feedback";
 import { Portrait, rarityRing } from "./Portrait";
 
@@ -9,14 +9,14 @@ interface Props {
   owned: boolean;
   awakening?: number;
   onClick?(): void;
-  /** Carta pequena (busto, quadrada): bandeja do Esquadrão. A normal é alta, de corpo inteiro. */
+  /** Carta pequena (busto, quadrada): a lista de heróis do menu de formação. A normal é alta, de corpo inteiro. */
   compact?: boolean;
   selected?: boolean;
   badge?: string;
   /** Nível e Ascensão: aparecem no canto de cima, à esquerda (se não houver `badge`). */
   level?: number;
   ascension?: number;
-  /** Vaga da formação (0–3): troca o ícone da classe pelo número da vaga. */
+  /** Vaga da formação (0–3): o número aparece na base da carta. */
   slot?: number;
   /** Sem o som de toque (quem usa toca o próprio). */
   silent?: boolean;
@@ -35,7 +35,6 @@ function AwakeningPips({ lit }: { lit: number }) {
 
 export function HeroCard({ heroId, owned, awakening = 0, onClick, compact = false, selected = false, badge, level, ascension = 0, slot, silent = false }: Props) {
   const def = HEROES[heroId];
-  const Icon = CLASS_ICON[def.cls];
   const holo = def.rarity === 6 && owned;
   return (
     <motion.button
@@ -65,18 +64,8 @@ export function HeroCard({ heroId, owned, awakening = 0, onClick, compact = fals
         ) : (
           owned && level !== undefined && <LevelPill level={level} ascension={ascension} compact={compact} className="absolute top-1.5 left-1.5 !bg-ink-950/75 ring-1 ring-star/10" />
         )}
-        {owned && slot !== undefined ? (
-          <span className="absolute top-1.5 right-1.5 grid size-5 place-items-center rounded-full bg-gold text-[11px] font-extrabold text-ink-950 shadow-[0_0_10px_rgba(237,197,107,0.6)]" aria-label={`Vaga ${slot + 1}`}>
-            {slot + 1}
-          </span>
-        ) : (
-          owned &&
-          !compact && (
-            <span className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full bg-ink-950/70 ring-1 ring-star/10">
-              <Icon size={12} className="text-star/90" aria-label={classLabel(def)} />
-            </span>
-          )
-        )}
+        {/* O tipo (classe) e a associação (família), sempre à vista. */}
+        {owned && <HeroTags heroId={heroId} size={compact ? 9 : 11} vertical className="absolute top-1.5 right-1.5" />}
         <div className={`absolute inset-x-0 bottom-0 ${compact ? "px-1.5 pb-1.5" : "px-2 pb-2"}`}>
           <div className={`display truncate leading-tight ${compact ? "text-[12px]" : "text-[15px]"} ${owned ? "text-star" : "text-faint"}`}>{owned ? def.name : "???"}</div>
           <div className="mt-0.5 flex items-center justify-between gap-1">
@@ -85,6 +74,14 @@ export function HeroCard({ heroId, owned, awakening = 0, onClick, compact = fals
           </div>
         </div>
       </div>
+      {owned && slot !== undefined && (
+        <span
+          className="pointer-events-none absolute -bottom-1.5 left-1/2 grid size-[18px] -translate-x-1/2 place-items-center rounded-full bg-gold text-[10px] font-extrabold text-ink-950 shadow-[0_0_8px_rgba(237,197,107,0.5)]"
+          aria-label={`Vaga ${slot + 1}`}
+        >
+          {slot + 1}
+        </span>
+      )}
     </motion.button>
   );
 }

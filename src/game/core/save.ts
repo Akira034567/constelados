@@ -11,11 +11,13 @@ import type { StageBattle } from "./campaign";
 import { emptyPity, GUARANTEE_4_EVERY, HARD_PITY, STARTER_PULLS, type PityState } from "./gacha";
 import { randomSeed, seedState, type RngState } from "./rng";
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 export const SAVE_KEY = "constelados.save";
 export const STARTER_HEROES: HeroId[] = ["lince", "flecha", "corvo"];
 export const STARTER_FRAGMENTS = 2000;
 export const SQUAD_SIZE = 4;
+/** Quantos times o jogador pode deixar montados (escolhe um antes de cada luta). */
+export const TEAM_COUNT = 5;
 
 export type Quality = "low" | "medium" | "high";
 
@@ -180,7 +182,12 @@ export interface SaveData {
   /** Astrolábios: a moeda da Loja, ganha na Elite e nos Eventos. */
   astrolabes: number;
   roster: Partial<Record<HeroId, OwnedHero>>;
+  /** A formação da vez: a do time escolhido (`teams[team]`), a que entra na próxima luta. Nunca vazia. */
   squad: Squad;
+  /** Os TEAM_COUNT times montados pelo jogador. Time que ainda não foi montado fica com as vagas vazias. */
+  teams: Squad[];
+  /** O time escolhido por último (o índice em `teams`). */
+  team: number;
   gacha: GachaSave;
   campaign: CampaignProgress;
   /** Luta de estágio em andamento. */
@@ -229,6 +236,8 @@ export function createDefaultSave(seed = randomSeed(), now = new Date()): SaveDa
     astrolabes: 0,
     roster,
     squad: padSquad([...STARTER_HEROES]),
+    teams: [padSquad([...STARTER_HEROES]), ...emptyTeams(TEAM_COUNT - 1)],
+    team: 0,
     gacha: { rng: seedState(`${seed}:gacha`), pity: emptyPity(), spark: {}, starter: { bannerId: null, pulls: 0 } },
     campaign: { cleared: 0, stars: [] },
     stage: null,
@@ -250,6 +259,9 @@ export function createDefaultSave(seed = randomSeed(), now = new Date()): SaveDa
     flags: { firstPullDone: false, tips: [] },
   };
 }
+
+/** `n` times ainda não montados (todas as vagas vazias). */
+export const emptyTeams = (n: number): Squad[] => Array.from({ length: n }, () => padSquad([]));
 
 /** Completa com vagas vazias até SQUAD_SIZE (ou corta o excesso). */
 export function padSquad(list: (HeroId | null)[]): Squad {
@@ -329,6 +341,12 @@ const MIGRATIONS: Record<number, (doc: Doc) => Doc> = {
    * também ganha as Boas-vindas inteiras: a conta mais velha tem poucos dias.
    */
   4: (doc) => ({ ...doc, saveVersion: 5 }),
+
+  /**
+   * v5 → v6: a tela de Esquadrão virou o menu de antes da luta, com até TEAM_COUNT times. A formação
+   * que o jogador tinha vira o Time 1 (o saneamento preenche os outros, vazios).
+   */
+  5: (doc) => ({ ...doc, saveVersion: 6, teams: [Array.isArray(doc.squad) ? doc.squad : []], team: 0 }),
 };
 
 export function migrate(doc: Doc, from: number, to = SAVE_VERSION): Doc {
@@ -376,6 +394,12 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
   if (Object.keys(roster).length === 0) Object.assign(roster, base.roster);
 
   const squad = cleanSquad(Array.isArray(doc.squad) ? doc.squad : [], roster);
+  const active = squadIds(squad).length > 0 ? squad : padSquad(Object.keys(roster) as HeroId[]);
+  const teamsDoc = Array.isArray(doc.teams) ? doc.teams : [];
+  const teams = Array.from({ length: TEAM_COUNT }, (_, i) => cleanSquad(Array.isArray(teamsDoc[i]) ? teamsDoc[i] : [], roster));
+  const team = Math.min(TEAM_COUNT - 1, num(doc.team, 0));
+  // A formação da vez manda: o time escolhido é sempre ela.
+  teams[team] = active;
 
   const gachaDoc = isRecord(doc.gacha) ? doc.gacha : {};
   const pityDoc = isRecord(gachaDoc.pity) ? gachaDoc.pity : {};
@@ -454,7 +478,9 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
     elixirs: num(doc.elixirs, base.elixirs),
     astrolabes: num(doc.astrolabes, 0),
     roster,
-    squad: squadIds(squad).length > 0 ? squad : padSquad(Object.keys(roster) as HeroId[]),
+    squad: active,
+    teams,
+    team,
     gacha: { rng: isRngState(gachaDoc.rng) ? gachaDoc.rng : base.gacha.rng, pity, spark, starter },
     campaign: { cleared, stars },
     stage,

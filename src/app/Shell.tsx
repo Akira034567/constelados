@@ -12,7 +12,6 @@ import { Intro } from "../screens/Intro";
 import { Nebulae } from "../screens/Nebulae";
 import { Observatory } from "../screens/Observatory";
 import { Shop } from "../screens/Shop";
-import { Squad } from "../screens/Squad";
 import { leaveBattle } from "../store/battle";
 import { useMeta } from "../store/meta";
 import { useSummon } from "../store/summon";
@@ -28,7 +27,6 @@ const Stage = lazy(() => import("../game/render/Stage"));
 
 const SCREENS: Record<Screen, () => React.ReactNode> = {
   home: Home,
-  squad: Squad,
   observatory: Observatory,
   collection: Collection,
   hero: HeroDetail,

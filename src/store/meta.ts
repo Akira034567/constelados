@@ -192,9 +192,14 @@ export function chooseStarter(bannerId: HeroId): void {
   act({ t: "chooseStarter", bannerId });
 }
 
-/** Troca a formação. Vale a partir da próxima luta. */
+/** Troca a formação do time da vez. Vale a partir da próxima luta. */
 export function setSquad(squad: Squad): void {
   act({ t: "setSquad", squad });
+}
+
+/** Monta o time `team` (0 a TEAM_COUNT − 1) e, se ele tiver alguém, o escolhe para a próxima luta. */
+export function setTeam(team: number, squad: Squad): void {
+  act({ t: "setTeam", team, squad });
 }
 
 /** Ascensão Estelar de um herói. */

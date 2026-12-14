@@ -12,7 +12,7 @@ e os leva em **Expedições** pelo mapa estelar até a estrela apagada.
 ## Loop
 
 ```
-Observatório (invocar) → Esquadrão (formação de 4) → Carta Celeste (Fragmentos + Elixires) → Observatório …
+Observatório (invocar) → Time (formação de 4, no menu de antes da luta) → Carta Celeste (Fragmentos + Elixires) → Observatório …
                                                    ↘ Nebulosas (Poeira + Elixires) → Evoluir e Ascender
                                                    ↘ Elite e Provas do Evento (Astrolábios) → Loja
 ```
@@ -136,17 +136,37 @@ estrela nova, +5 Astrolábios; repetir, 20% dos Astrolábios (no mínimo 3) e um
 
 - **Grade:** 5×6, em retrato (6×7, 6×8, 7×8 e 10×10 nos capítulos VI a X, com destroços). Seus heróis
   entram nas duas linhas de baixo e os inimigos nas de cima.
-- **Formação:** as 4 vagas do Esquadrão são casas fixas do tabuleiro. As vagas 1 e 2 ficam na
+- **Formação:** as 4 vagas do time são casas fixas do tabuleiro. As vagas 1 e 2 ficam na
   fileira de baixo, no centro; as 3 e 4, uma fileira acima, nas pontas. No tabuleiro de largura 6
   as vagas ficam espelhadas (colunas 1 e 4 embaixo, 0 e 5 acima; no de largura 10, colunas 3 e 6 e
   2 e 7); no de largura 7, o desenho do 5×6 vai uma coluna para o centro. Cada herói entra sempre na
-  casa da sua vaga, mesmo que um colega tenha caído, e vaga vazia é permitida. A tela de Esquadrão
-  mostra essas duas fileiras casa por casa. Troca-se de posição tocando duas vagas ou arrastando;
-  as posições podem mudar entre as lutas.
+  casa da sua vaga, mesmo que um colega tenha caído, e vaga vazia é permitida.
+- **Times e o menu de formação (14/12/2026):** não há mais tela nem aba de Esquadrão. O jogador deixa
+  até **5 times** montados, e escolhe um antes de cada luta: na folha da luta (Carta Celeste, Elite,
+  Provas), um toque na aba do time troca, e "Editar" abre o menu inteiro; nas Nebulosas, entrar abre o
+  menu, e a luta começa no botão dele; no resultado, "Formação" abre o menu e já luta de novo dali. O
+  menu mostra as abas dos 5 times, as 4 vagas como ficam no tabuleiro (as da frente um passo acima), a
+  Magnitude, as famílias (o bônus aceso com 2; as outras com "1/2") e os heróis do jogador. Toque num
+  herói para escalar (na vaga escolhida ou na primeira livre) ou tirar; toque em duas vagas para trocar
+  as posições. Toda troca já fica salva, e o time mexido por último é o da vez: a **última formação
+  fica salva** (`save.squad` é sempre `teams[team]`, nunca vazio). Time ainda não montado fica vazio e
+  só vira o da vez quando ganha alguém.
+- **Tipo e associação sempre à vista:** toda carta de herói (Coleção, menu de formação, vagas, ficha,
+  ficha da peça na batalha) mostra a **classe** (o tipo, em ícone branco) e a **família** (a
+  associação: Boreal ❄ em ciano, Austral ⚓ em âmbar, Zodíaco em lilás, com ícone e cor; a Libra mostra
+  as três).
 - **Ritmo da rodada:** os inimigos se posicionam e **telegrafam** o ataque → você joga → os ataques
   telegrafados acontecem → repete.
 - **Intenções relativas:** a intenção do inimigo é presa à posição e à direção dele. Empurrar,
-  puxar, trocar ou girar um inimigo muda onde o ataque cai, inclusive em cima de outro inimigo.
+  puxar, trocar ou girar um inimigo muda onde o ataque cai: tirar a mira de cima dos heróis.
+- **Sem fogo amigo (14/12/2026):** ninguém fere o próprio lado, nem herói a herói, nem Eclipsado a
+  Eclipsado (no duelo, vale o time de cada um). Empurrar, puxar e trocar aliados continua valendo; só o
+  dano some: o golpe, o laser ou o colapso passam pelo aliado sem ferir, e a colisão só dói em quem é
+  inimigo de quem causou. Ferir a si mesmo (a Oferenda do Altar) continua. **Amparo:** quando a ação de
+  um herói ★6 pegaria um aliado (o Jorro e o Dilúvio do Aquário, um inimigo arremessado pelo Áries ou
+  pelo Touro contra um aliado), o aliado ganha 1 de escudo, até ter 2. O teto segura o Jorro, que pode
+  passar por aliados todo turno. Consequências: a Agulha da Bússola virou "o inimigo virado fica
+  marcado"; a Gigante Vermelha não derruba outra em cadeia; a IA não desconta mais acertar um aliado.
 - **Para onde a peça olha** (só visual, sem efeito nas regras): cada peça fica virada para a direção
   do último passo que deu ou da última mira. O esquadrão entra de frente para a câmera. Inimigos de
   golpe ou laser ficam de frente para onde vão atacar, e quem gira no Trono gira a frente junto.
@@ -158,7 +178,8 @@ estrela nova, +5 Astrolábios; repetir, 20% dos Astrolábios (no mínimo 3) e um
   - o movimento pode ser desfeito até o herói agir.
 - **Sem sorte no combate:** a resolução não tem aleatoriedade, então a prévia de cada ação é exata.
 - **Colisão:** unidade empurrada contra outra unidade, contra a borda ou contra um destroço leva 1
-  de dano. A unidade atingida também leva 1.
+  de dano. A unidade atingida também leva 1. Sem fogo amigo, só se fere quem é inimigo de quem causou
+  o empurrão: um aliado empurrado bate e não se fere.
 - **Vitória:** derrotar todos os inimigos. Derrota: perder todos os heróis.
 - **Meta de turnos:** vencer dentro da meta vale uma estrela (ou +50% nas Nebulosas) e mantém a
   partida em 3–5 min.
@@ -261,7 +282,7 @@ A tela responde sempre a quatro perguntas: **quem ataca, quando, quanto e onde**
 - **Resultado:** as estrelas acendem uma a uma (cada uma com sua nota), com as regras cumpridas ou
   não, os prêmios, a experiência de cada herói, o **resumo da luta** (quanto cada herói causou, sofreu
   e curou, os abates e quem caiu, com uma coroa no destaque: dano e cura valem o mesmo, e cada abate
-  vale 3) e os botões "Próximo estágio" (ou "Tentar de novo"), "Mapa" e "Esquadrão". Na **derrota**,
+  vale 3) e os botões "Próximo estágio" (ou "Tentar de novo"), "Mapa" e "Formação". Na **derrota**,
   em cima de tudo, a causa ("Lince caiu primeiro, no turno 6, pelo Pulsar") e uma dica pela distância
   de nível: inimigos mais de 4 níveis acima pedem Elixires; de 2 a 4, um ou dois níveis já mudam a
   luta; no nível, a dica é posição (fora das casas listradas) e formação. O placar fica no estado da
@@ -279,7 +300,8 @@ A tela responde sempre a quatro perguntas: **quem ataca, quando, quanto e onde**
 
 ### Famílias
 
-Duas ou mais da mesma família no esquadrão ativam o bônus:
+Duas ou mais da mesma família no time ativam o bônus (o menu de formação mostra o ícone e a cor de cada
+uma, e quanto falta):
 
 - **Boreal — Aurora:** os Boreais começam a luta com 2 de escudo.
 - **Austral — Cruzeiro:** os Austrais ganham +1 de ataque.
@@ -507,7 +529,7 @@ passa por uma confirmação com o saldo depois dela.
 | Inimigo | Comportamento |
 |---|---|
 | Fragmento | corpo a corpo, golpeia uma casa vizinha |
-| Lente | laser em linha até a borda; acerta todos no caminho, aliados dele inclusive |
+| Lente | laser em linha até a borda; acerta todos os heróis no caminho |
 | Buraco Negro | puxa em cruz (até 3 casas) e fere quem terminar colado |
 | **Eclipse** (chefe) | 2×2, não pode ser deslocado. Alterna *Umbra* (raio de duas colunas para baixo) e *Corona* (anel ao redor). Com metade do HP entra na fase 2: invoca 2 Fragmentos e ganha +1 de ataque. |
 | Cometa | investe em linha até a primeira peça, fere e empurra |
@@ -517,7 +539,7 @@ passa por uma confirmação com o saldo depois dela.
 | Asteroide | armadura 1; golpe que empurra |
 | Anã Branca | não ataca: dá 2 de escudo aos aliados colados (até 4) |
 | Magnetar | empurra em cruz para longe; as colisões dele doem 1 + o ataque |
-| Gigante Vermelha | golpe vizinho; ao cair, colapsa e fere as 8 casas em volta |
+| Gigante Vermelha | golpe vizinho; ao cair, colapsa e fere os heróis das 8 casas em volta |
 | Espectro | salta por cima de tudo, até 4 casas, e golpeia |
 | Quasar | não anda; carrega numa rodada e dispara um raio de 3 faixas na outra |
 

@@ -19,6 +19,7 @@ const ACOES: ReadonlySet<string> = new Set<AccountAction["t"]>([
   "claimSpark",
   "chooseStarter",
   "setSquad",
+  "setTeam",
   "ascend",
   "levelUp",
   "buy",

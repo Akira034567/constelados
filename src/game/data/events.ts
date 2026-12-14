@@ -121,4 +121,4 @@ export function eventByKey(key: string): EventDef | null {
 export const blessedIn = (event: EventDef, heroId: HeroId) => event.banner.hero6 === heroId || event.banner.heroes.includes(heroId);
 
 /** Estrelas de uma Prova: vencer; dentro da meta de turnos; Magnitude até o teto. */
-export const PROVA_RULES = (prova: ProvaDef) => ["Vencer a luta", `Vencer em até ${prova.turnGoal} turnos`, `Esquadrão com Magnitude até ${prova.magnitudeCap}`];
+export const PROVA_RULES = (prova: ProvaDef) => ["Vencer a luta", `Vencer em até ${prova.turnGoal} turnos`, `Time com Magnitude até ${prova.magnitudeCap}`];

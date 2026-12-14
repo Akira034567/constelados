@@ -43,7 +43,6 @@ function SceneSwitch() {
   }, [screen]);
   switch (screen) {
     case "home":
-    case "squad":
       return <HomeScene />;
     case "hero":
       return heroId ? <HeroScene heroId={heroId} /> : <SkyScene />;
