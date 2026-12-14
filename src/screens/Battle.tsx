@@ -9,6 +9,7 @@ import {
   Hourglass,
   Info,
   Map as MapIcon,
+  Minimize2,
   Pause,
   Play,
   Pointer,
@@ -44,6 +45,7 @@ import { classLabel, HEROES, type HeroId } from "../game/data/heroes";
 import { MAX_LEVEL } from "../game/data/progression";
 import { TWIN_NAME, twinOf } from "../game/data/twins";
 import { boardBridge, isOverHud } from "../game/render/boardBridge";
+import { isZoomed, resetBoardView, useBoardView } from "../game/render/boardView";
 import {
   beginSkill,
   cancelAim,
@@ -206,7 +208,9 @@ export function Battle() {
         </AnimatePresence>
       </div>
       <PhaseBanner phase={state.phase} turn={state.turn} />
-      <div className="flex-1" />
+      <div className="relative flex-1">
+        <ViewReset />
+      </div>
       <div ref={bottom}>
         <BottomHud state={state} coach={coach} />
       </div>
@@ -405,6 +409,31 @@ function RoundButton({
     >
       {children}
     </motion.button>
+  );
+}
+
+/**
+ * Com o tabuleiro aproximado (pinça), volta ao campo inteiro. Some quando não há zoom. Fica no alto do
+ * vão, sobre a fileira de trás: embaixo ele cobria a vida dos heróis.
+ */
+function ViewReset() {
+  const zoomed = useBoardView(isZoomed);
+  return (
+    <AnimatePresence>
+      {zoomed && (
+        <motion.div
+          key="view-reset"
+          initial={{ opacity: 0, scale: 0.7 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.7 }}
+          className="interactive absolute top-1.5 right-3"
+        >
+          <RoundButton label="Ver o campo inteiro" small onClick={() => resetBoardView(true)}>
+            <Minimize2 size={16} strokeWidth={2.4} />
+          </RoundButton>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -1642,6 +1671,13 @@ function HelpSheet({ open, onClose }: { open: boolean; onClose(): void }) {
               </li>
             ))}
           </ol>
+          <p className="mt-2.5 flex items-start gap-2 px-1 text-[13px] leading-snug text-dim">
+            <Minimize2 size={15} className="mt-0.5 shrink-0 text-faint" />
+            <span>
+              <strong className="text-star">Ver de perto.</strong> Pinça com dois dedos aproxima o tabuleiro; com zoom, arraste o
+              campo vazio para mover a vista. O botão no canto volta ao campo inteiro.
+            </span>
+          </p>
         </section>
         <section>
           <h3 className="label mb-2">Lendo o tabuleiro</h3>

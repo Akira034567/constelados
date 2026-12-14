@@ -168,6 +168,10 @@ estrela nova, +5 Astrolábios; repetir, 20% dos Astrolábios (no mínimo 3) e um
 | tocar num herói durante a animação de uma ação | escolhe esse herói para a próxima ação (nunca abre a ficha); a habilidade tocada nesse meio-tempo arma quando a animação acaba |
 | toque longo numa peça ou num rosto do esquadrão | ficha de informação (não existe hover no celular) |
 | toque longo no ícone da habilidade | o que ela faz (nome, etiquetas e descrição); some ao soltar |
+| **pinçar o tabuleiro** (ou a roda do mouse) | aproxima em volta dos dedos, até 2× no 10×10 e 1,5× nos campos menores; mover os dois dedos arrasta a vista junto. Um segundo dedo desfaz o arrasto de herói ou a mira que o primeiro tinha começado |
+| arrastar o campo com zoom | move a vista (o ponto sob o dedo acompanha o dedo), sem passar da borda do tabuleiro; sem zoom, nada muda |
+| arrastar herói ou mira até a borda, com zoom | a vista anda sozinha para aquele lado (só para a borda para onde o dedo foi) |
+| botão ⤡ no alto do campo (só com zoom) | volta ao campo inteiro, deslizando; cada luta começa sem zoom |
 
 **Miniatura na ficha do herói.** Arrastar gira a miniatura; pinçar (ou a roda do mouse, ou os botões
 + e −) aproxima até 3×, com a câmera indo do corpo inteiro ao rosto; toque duplo alterna entre corpo
@@ -600,7 +604,7 @@ O conceito é **peças de um tabuleiro astral**.
 - **Toque:**
   - retrato, safe areas e ações principais na zona do polegar;
   - alvos de toque ≥ 48 px;
-  - sem zoom, sem menu de toque longo, sem pull-to-refresh.
+  - sem zoom da página (só o do tabuleiro, por pinça), sem menu de toque longo, sem pull-to-refresh.
 - **Resposta:** todo botão responde em menos de 100 ms, com mola. Vibração onde existir (o iOS
   não vibra).
 - **Acessibilidade:**

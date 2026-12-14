@@ -56,6 +56,7 @@ import {
   tileTexture,
 } from "./boardArt";
 import { boardBridge, isOverHud } from "./boardBridge";
+import { clamp, edgePush, isZoomed, maxZoom, panRange, resetBoardView, useBoardView, ZOOM_EPS } from "./boardView";
 import { EnemyFigure } from "./EnemyFigure";
 import { AxisPin, FieldMarkers } from "./FieldMarkers";
 import { Figurine } from "./Figurine";
@@ -132,47 +133,234 @@ function frameBoard(cam: THREE.PerspectiveCamera, width: number, height: number,
   return cam.position.clone();
 }
 
+/** O enquadramento sem zoom, para as contas da vista (pinça, arrasto) e para a câmera. */
+const framing: { base: THREE.Vector3; camera: THREE.PerspectiveCamera | null; dom: HTMLElement | null } = {
+  base: new THREE.Vector3(),
+  camera: null,
+  dom: null,
+};
+const viewLook = new THREE.Vector3();
+
+/** Põe a câmera na vista pedida: mais perto do centro com o zoom, e o centro deslocado no chão. */
+function placeCamera(cam: THREE.PerspectiveCamera, zoom: number, panX: number, panZ: number) {
+  viewLook.set(LOOK.x + panX, LOOK.y, LOOK.z + panZ);
+  cam.position.copy(framing.base).sub(LOOK).divideScalar(zoom).add(viewLook);
+  cam.lookAt(viewLook);
+  cam.updateMatrixWorld();
+  return viewLook;
+}
+
+const probe = new THREE.PerspectiveCamera();
+const probeRay = new THREE.Raycaster();
+const probeNdc = new THREE.Vector2();
+const GROUND = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.01);
+
+/** O ponto do chão sob um ponto da tela, com a vista dada (sem o tremor da câmera de verdade). */
+function groundUnder(clientX: number, clientY: number, zoom: number, panX: number, panZ: number): THREE.Vector3 | null {
+  const { camera, dom } = framing;
+  if (!camera || !dom) return null;
+  probe.copy(camera, false);
+  placeCamera(probe, zoom, panX, panZ);
+  const rect = dom.getBoundingClientRect();
+  probeNdc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+  probeRay.setFromCamera(probeNdc, probe);
+  return probeRay.ray.intersectPlane(GROUND, new THREE.Vector3());
+}
+
+/** Folga além da borda da carta até onde a vista pode ir (em casas). */
+const PAN_SLACK = 0.4;
+
+/**
+ * Até onde a vista anda com este zoom: mede no chão o vão livre da tela (entre a barra e o HUD) com a
+ * vista centrada, e não deixa a janela sair do tabuleiro.
+ */
+function panLimits(zoom: number): { x: [number, number]; z: [number, number] } | null {
+  const dom = framing.dom;
+  if (!dom) return null;
+  const rect = dom.getBoundingClientRect();
+  const top = rect.top + boardBridge.insets.top;
+  const bottom = Math.max(top + 40, rect.bottom - boardBridge.insets.bottom);
+  const cx = (rect.left + rect.right) / 2;
+  const cy = (top + bottom) / 2;
+  const left = groundUnder(rect.left + 6, cy, zoom, 0, 0);
+  const right = groundUnder(rect.right - 6, cy, zoom, 0, 0);
+  const far = groundUnder(cx, top, zoom, 0, 0);
+  const near = groundUnder(cx, bottom, zoom, 0, 0);
+  if (!left || !right || !far || !near) return null;
+  return {
+    x: panRange(left.x, right.x, BOARD_W / 2 + BOARD_MARGIN + PAN_SLACK),
+    z: panRange(far.z, near.z, BOARD_H / 2 + BOARD_MARGIN + PAN_SLACK),
+  };
+}
+
+/** Pede uma vista: o zoom fica entre 1 e o máximo do tabuleiro, e o deslocamento dentro dos limites. */
+function setView(zoom: number, panX: number, panZ: number) {
+  const z = Math.min(maxZoom(BOARD_W), Math.max(1, zoom));
+  const limits = z <= 1 + 1e-3 ? null : panLimits(z);
+  useBoardView.setState(
+    limits ? { zoom: z, panX: clamp(panX, limits.x), panZ: clamp(panZ, limits.z), ease: false } : { zoom: z, panX: 0, panZ: 0, ease: false },
+  );
+}
+
+/**
+ * Leva a vista para que o ponto do chão `anchor` fique sob o ponto da tela (o dedo), com o zoom dado:
+ * é a pinça (aproxima em volta dos dedos) e o arrasto da vista com um dedo.
+ */
+function viewKeeping(anchor: THREE.Vector3, clientX: number, clientY: number, zoom: number) {
+  const view = useBoardView.getState();
+  const z = Math.min(maxZoom(BOARD_W), Math.max(1, zoom));
+  const under = groundUnder(clientX, clientY, z, view.panX, view.panZ);
+  if (!under) return setView(z, view.panX, view.panZ);
+  setView(z, view.panX + anchor.x - under.x, view.panZ + anchor.z - under.z);
+}
+
 function BattleCamera() {
-  const { camera, size } = useThree();
+  const { camera, size, gl } = useThree();
   const reduced = useReducedMotion();
-  const base = useRef(new THREE.Vector3());
   const framed = useRef("");
+  const shown = useRef({ zoom: 1, panX: 0, panZ: 0 });
 
   useEffect(() => {
     const cam = camera as THREE.PerspectiveCamera;
+    framing.camera = cam;
+    framing.dom = gl.domElement;
     return () => {
+      framing.camera = null;
+      framing.dom = null;
       // A câmera é a mesma das outras telas: tira o deslocamento ao sair da batalha.
       cam.clearViewOffset();
       cam.updateProjectionMatrix();
     };
-  }, [camera]);
+  }, [camera, gl]);
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock }, delta) => {
     const cam = camera as THREE.PerspectiveCamera;
     const { insets } = boardBridge;
     const id = `${size.width}x${size.height}:${Math.round(insets.top)}:${Math.round(insets.bottom)}:${BOARD_W}x${BOARD_H}`;
     if (framed.current !== id) {
       framed.current = id;
-      base.current.copy(frameBoard(cam, size.width, size.height, insets));
+      framing.base.copy(frameBoard(cam, size.width, size.height, insets));
     }
+    // A vista do jogador: na pinça e no arrasto, colada no dedo; ao voltar ao campo inteiro, deslizando.
+    const view = useBoardView.getState();
+    const s = shown.current;
+    if (view.ease) {
+      const k = 1 - Math.exp(-10 * delta);
+      s.zoom += (view.zoom - s.zoom) * k;
+      s.panX += (view.panX - s.panX) * k;
+      s.panZ += (view.panZ - s.panZ) * k;
+    } else {
+      s.zoom = view.zoom;
+      s.panX = view.panX;
+      s.panZ = view.panZ;
+    }
+    const look = placeCamera(cam, s.zoom, s.panX, s.panZ);
     const now = performance.now();
     const shake = useBattle
       .getState()
       .fx.filter((f) => f.event.t === "damage" && now >= f.at && now - f.at < 180)
       .reduce((acc, f) => acc + (f.event.t === "damage" ? f.event.amount : 0), 0);
     const t = clock.elapsedTime;
-    const sway = reduced ? 0 : 0.05;
+    const sway = reduced ? 0 : 0.05 / s.zoom;
     // Tremor: o dano do momento e os impulsos dos efeitos (golpes pesados, ultimates).
-    const jolt = reduced ? 0 : Math.min(shake, 6) * 0.012 + vfxBridge.shake * 0.07;
-    camera.position.set(
-      base.current.x + Math.sin(t * 0.3) * sway + (Math.random() - 0.5) * jolt,
-      base.current.y + (Math.random() - 0.5) * jolt,
-      base.current.z,
-    );
-    camera.lookAt(LOOK);
+    const jolt = (reduced ? 0 : Math.min(shake, 6) * 0.012 + vfxBridge.shake * 0.07) / s.zoom;
+    camera.position.x += Math.sin(t * 0.3) * sway + (Math.random() - 0.5) * jolt;
+    camera.position.y += (Math.random() - 0.5) * jolt;
+    camera.lookAt(look);
   });
   return null;
 }
+
+/**
+ * Pinça com dois dedos (aproxima e afasta em volta deles, e arrasta a vista junto) e roda do mouse.
+ * Os dedos são contados antes de o tabuleiro ver o toque: com dois na tela, o gesto de um dedo que
+ * tinha começado (arrastar herói, mirar, segurar) é desfeito e o segundo dedo não vira toque numa casa.
+ */
+function ViewControls() {
+  const gl = useThree((s) => s.gl);
+  const connected = useThree((s) => s.events.connected) as HTMLElement | undefined;
+
+  useEffect(() => {
+    const el = connected ?? gl.domElement;
+    const fingers = new Map<number, { x: number; y: number }>();
+    let pinch: { anchor: THREE.Vector3 | null; zoom: number; span: number } | null = null;
+    /** Depois de uma pinça, os dedos que sobraram não tocam no tabuleiro até saírem todos. */
+    let locked = false;
+
+    const pair = () => {
+      const [a, b] = [...fingers.values()] as [{ x: number; y: number }, { x: number; y: number }];
+      return { mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, span: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
+    };
+    const startPinch = () => {
+      const { mx, my, span } = pair();
+      const view = useBoardView.getState();
+      pinch = { anchor: groundUnder(mx, my, view.zoom, view.panX, view.panZ), zoom: view.zoom, span };
+    };
+
+    const down = (e: PointerEvent) => {
+      if (e.pointerType === "mouse") return;
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (fingers.size < 2) return;
+      e.stopPropagation();
+      if (!pinch) {
+        boardInput.cancel?.();
+        locked = true;
+      }
+      startPinch();
+    };
+    const move = (e: PointerEvent) => {
+      const finger = fingers.get(e.pointerId);
+      if (!finger) return;
+      finger.x = e.clientX;
+      finger.y = e.clientY;
+      if (locked) e.stopPropagation();
+      if (!pinch || fingers.size < 2) return;
+      const { mx, my, span } = pair();
+      const zoom = pinch.zoom * (span / pinch.span);
+      if (pinch.anchor) viewKeeping(pinch.anchor, mx, my, zoom);
+      else setView(zoom, useBoardView.getState().panX, useBoardView.getState().panZ);
+    };
+    const up = (e: PointerEvent) => {
+      if (!fingers.delete(e.pointerId)) return;
+      if (pinch) {
+        if (fingers.size >= 2) startPinch();
+        else {
+          pinch = null;
+          // Quase no campo inteiro: termina de afastar, centrado.
+          if (useBoardView.getState().zoom < 1 + ZOOM_EPS * 2) resetBoardView(true);
+        }
+      }
+      if (fingers.size === 0) locked = false;
+    };
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const view = useBoardView.getState();
+      const anchor = groundUnder(e.clientX, e.clientY, view.zoom, view.panX, view.panZ);
+      // Pinça no touchpad chega como roda com Ctrl, em passos menores.
+      const zoom = view.zoom * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015));
+      if (anchor) viewKeeping(anchor, e.clientX, e.clientY, zoom);
+      else setView(zoom, view.panX, view.panZ);
+      if (useBoardView.getState().zoom <= 1 + 1e-3) resetBoardView(false);
+    };
+
+    el.addEventListener("pointerdown", down, true);
+    el.addEventListener("pointermove", move, true);
+    el.addEventListener("pointerup", up, true);
+    el.addEventListener("pointercancel", up, true);
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      el.removeEventListener("pointerdown", down, true);
+      el.removeEventListener("pointermove", move, true);
+      el.removeEventListener("pointerup", up, true);
+      el.removeEventListener("pointercancel", up, true);
+      el.removeEventListener("wheel", wheel);
+    };
+  }, [connected, gl]);
+  return null;
+}
+
+/** O gesto de um dedo em curso no tabuleiro, para a pinça poder desfazê-lo. */
+const boardInput: { cancel?: () => void } = {};
 
 // ------------------------------------------------------------------ tabuleiro
 
@@ -1112,19 +1300,75 @@ function FloatText({ at, text, color, big }: { at: number; text: string; color: 
 
 // ------------------------------------------------------------------ entrada (toque e arrasto)
 
+/** Faixa da borda do vão livre (px) em que a vista aproximada anda sozinha atrás do dedo. */
+const EDGE_BAND = 56;
+/** Rapidez dessa andada, em casas por segundo, com o dedo colado na borda. */
+const EDGE_SPEED = 7;
+
+/** A peça arrastada segue o dedo (um pouco acima dele), e a casa sob ela fica marcada. */
+function dragTo(heroId: string, x: number, z: number) {
+  dragPointer.x = x;
+  dragPointer.z = z;
+  const hovered = toCell(new THREE.Vector3(x, 0, z - LIFT));
+  setDrag(heroId, inBoard(hovered) ? hovered : null);
+}
+
 function InputPlane() {
   const gesture = useRef<{
     x: number;
     y: number;
+    /** Onde o dedo está agora (para a vista andar sozinha com ele parado na borda). */
+    lastX: number;
+    lastY: number;
     cell: Pos;
     heroId: string | null;
     dragging: boolean;
     /** Uma habilidade estava armada: arrastar mira em vez de mover. */
     aimable: boolean;
     aiming: boolean;
+    /** Com zoom, arrastar o campo (fora de um herói) move a vista: o ponto do chão que fica sob o dedo. */
+    panAnchor: THREE.Vector3 | null;
     longPress: ReturnType<typeof setTimeout> | null;
     cancelled: boolean;
   } | null>(null);
+
+  // A pinça desfaz o gesto de um dedo que tinha começado.
+  useEffect(() => {
+    boardInput.cancel = () => {
+      const g = gesture.current;
+      gesture.current = null;
+      if (!g) return;
+      if (g.longPress) clearTimeout(g.longPress);
+      if (g.aiming) cancelAim();
+      if (g.dragging) setDrag(null);
+    };
+    return () => {
+      delete boardInput.cancel;
+    };
+  }, []);
+
+  // Com zoom, arrastando herói ou mirando com o dedo na borda, a vista anda para aquele lado.
+  useFrame((_, delta) => {
+    const g = gesture.current;
+    if (!g || !(g.dragging || g.aiming)) return;
+    const view = useBoardView.getState();
+    const dom = framing.dom;
+    if (!isZoomed(view) || !dom) return;
+    const rect = dom.getBoundingClientRect();
+    const { insets } = boardBridge;
+    // Só conta a borda para onde o dedo foi: um herói que já começa perto dela não puxa a vista.
+    const towards = (push: number, moved: number) => (Math.sign(push) === Math.sign(moved) ? push : 0);
+    const dx = towards(edgePush(g.lastX, rect.left, rect.right, EDGE_BAND), g.lastX - g.x);
+    const dz = towards(edgePush(g.lastY, rect.top + insets.top, rect.bottom - insets.bottom, EDGE_BAND), g.lastY - g.y);
+    if (!dx && !dz) return;
+    const step = (EDGE_SPEED * Math.min(delta, 0.05)) / view.zoom;
+    setView(view.zoom, view.panX + dx * step, view.panZ + dz * step);
+    const now = useBoardView.getState();
+    const p = groundUnder(g.lastX, g.lastY, now.zoom, now.panX, now.panZ);
+    if (!p) return;
+    if (g.dragging && g.heroId) dragTo(g.heroId, p.x, p.z);
+    else if (g.aiming) updateAim(toBoard(p));
+  });
 
   const down = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
@@ -1138,11 +1382,14 @@ function InputPlane() {
     gesture.current = {
       x: e.clientX,
       y: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
       cell,
       heroId: canDrag ? unit!.id : null,
       dragging: false,
       aimable,
       aiming: false,
+      panAnchor: null,
       cancelled: false,
       longPress: unit
         ? setTimeout(() => {
@@ -1158,6 +1405,8 @@ function InputPlane() {
   const move = (e: ThreeEvent<PointerEvent>) => {
     const g = gesture.current;
     if (!g) return;
+    g.lastX = e.clientX;
+    g.lastY = e.clientY;
     const distance = Math.hypot(e.clientX - g.x, e.clientY - g.y);
     // Mira: com a habilidade armada, arrastar de qualquer lugar aponta a partir do herói.
     if (g.aimable) {
@@ -1171,6 +1420,19 @@ function InputPlane() {
         g.aiming = startAim();
       }
       if (g.aiming) updateAim(toBoard(e.point));
+      return;
+    }
+    // Com zoom, arrastar o campo (sem herói para levar) move a vista.
+    if (g.panAnchor) {
+      viewKeeping(g.panAnchor, e.clientX, e.clientY, useBoardView.getState().zoom);
+      return;
+    }
+    if (!g.heroId && !g.cancelled && distance > 12 && isZoomed(useBoardView.getState())) {
+      const view = useBoardView.getState();
+      g.panAnchor = groundUnder(g.x, g.y, view.zoom, view.panX, view.panZ);
+      if (g.longPress) clearTimeout(g.longPress);
+      g.longPress = null;
+      if (g.panAnchor) viewKeeping(g.panAnchor, e.clientX, e.clientY, view.zoom);
       return;
     }
     if (g.cancelled && !(g.heroId && distance > 12)) return;
@@ -1187,10 +1449,7 @@ function InputPlane() {
       haptic("select");
     }
     if (g.dragging && g.heroId) {
-      dragPointer.x = e.point.x;
-      dragPointer.z = e.point.z;
-      const hovered = toCell(new THREE.Vector3(e.point.x, 0, e.point.z - LIFT));
-      setDrag(g.heroId, inBoard(hovered) ? hovered : null);
+      dragTo(g.heroId, e.point.x, e.point.z);
     } else if (distance > 12 && g.longPress) {
       clearTimeout(g.longPress);
       g.longPress = null;
@@ -1207,7 +1466,7 @@ function InputPlane() {
       else endAim();
       return;
     }
-    if (g.cancelled) return;
+    if (g.cancelled || g.panAnchor) return;
     if (g.dragging) {
       const { hovered } = useBattle.getState();
       setDrag(null);
@@ -1269,10 +1528,16 @@ export function BoardScene() {
   // As peças são montadas por id: a mesma peça anima entre os estados. Num tabuleiro de outro
   // tamanho elas montam de novo (as mesmas ids estariam em outro lugar do mundo).
   const pieces = useMemo(() => units?.map((u) => <UnitPiece key={u.id} unit={u} />) ?? [], [ids, board]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Cada luta começa com o campo inteiro à vista, e a vista não vai junto para outra luta.
+  useEffect(() => {
+    resetBoardView(false);
+    return () => resetBoardView(false);
+  }, [board]);
 
   return (
     <group key={`${board.w}x${board.h}`}>
       <BattleCamera />
+      <ViewControls />
       <BoardSurface w={board.w} h={board.h} walls={board.walls} />
       <Highlights />
       {pieces}
