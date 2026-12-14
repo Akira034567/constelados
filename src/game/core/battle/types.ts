@@ -1,3 +1,4 @@
+import type { BattleTally } from "./tally";
 import type { RngState } from "../rng";
 import type { Dir, Pos } from "../types";
 
@@ -145,6 +146,8 @@ export interface BattleState {
    * para, empurrão bate). Ausente: nenhum.
    */
   walls?: Pos[];
+  /** O que cada peça fez até aqui (dano, cura, abates) e o primeiro herói a cair. Ausente: nada ainda. */
+  tally?: BattleTally;
 }
 
 export interface EnemyBoost {

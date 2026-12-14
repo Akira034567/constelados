@@ -1,3 +1,4 @@
+import { recordTally } from "./tally";
 import { ultCostFor } from "../../data/awakenings";
 import type { EncounterDef } from "../../data/encounters";
 import { familiesOf, familyCounts, HEROES, type HeroId } from "../../data/heroes";
@@ -310,6 +311,7 @@ export function applyCommand(state: BattleState, cmd: Command): StepResult {
   // Quem passou a mirar o Touro ou o Pavão (Provocação, Rumo...) fica marcado.
   markAimers(ctx);
   settle(ctx);
+  recordTally(s, ctx.events, cmd.type === "endTurn" ? null : cmd.unitId);
   return { state: s, events: ctx.events };
 }
 
@@ -360,6 +362,7 @@ export function advanceEnemyPhase(state: BattleState): StepResult {
     if (!u || !alive(u)) continue;
     executeIntent(ctx, u, intent);
     settle(ctx);
+    recordTally(s, ctx.events, u.id);
     return { state: s, events: ctx.events };
   }
 
@@ -371,7 +374,10 @@ export function advanceEnemyPhase(state: BattleState): StepResult {
     u.poison--;
   }
   settle(ctx);
-  if (s.phase !== "enemy") return { state: s, events: ctx.events };
+  if (s.phase !== "enemy") {
+    recordTally(s, ctx.events, null);
+    return { state: s, events: ctx.events };
+  }
 
   tickRound(ctx);
   planEnemies(ctx);
@@ -380,6 +386,7 @@ export function advanceEnemyPhase(state: BattleState): StepResult {
   s.huntUsed = false;
   startPlayerTurn(ctx);
   ctx.events.push({ t: "phase", phase: "player", turn: s.turn });
+  recordTally(s, ctx.events, null);
   return { state: s, events: ctx.events };
 }
 
