@@ -26,8 +26,19 @@
 - **Convidado:** login anônimo do Supabase (`signInAnonymously`). É uma conta de verdade, com save no
   servidor. Joga amistoso, Desafio Espelhado e cooperativo. Não entra no ranqueado nem na Arena (o
   token traz `is_anonymous`; o servidor recusa).
-- **Vinculada:** o convidado vincula e-mail e senha (sem confirmação por e-mail) ou Google. O id não
-  muda, então nada se perde.
+- **Vinculada:** o convidado vincula o e-mail **por código**, sem senha: `updateUser({ email })` manda
+  um código de 6 dígitos para o e-mail e `verifyOtp({ type: "email_change" })` o confere. O id não
+  muda, então nada se perde, e a sessão nova já vem sem `is_anonymous` (libera ranqueado e Arena).
+  Google também vincula, mas o botão só aparece com `VITE_LOGIN_GOOGLE=1` (precisa configurar o
+  provedor no Supabase antes).
+- **Entrar por e-mail:** em outro aparelho, ou sem passar por convidado: `signInWithOtp` manda o
+  código (cria a conta se o e-mail ainda não tem uma) e `verifyOtp({ type: "email" })` entra. Não há
+  senha para esquecer, e ninguém vincula um e-mail que não é seu. Se a conta já tem progresso, o do
+  aparelho não sobe (`importacao_tardia`): a conta abre como está.
+- **E-mails:** os três modelos (Confirm sign up, Magic link, Change email address) mandam só o código,
+  sem link (`supabase/templates/codigo.html`), valendo 10 minutos. Saem pelo SMTP do Gmail do jogo: o
+  serviço de e-mail padrão do Supabase só entrega para a equipe do projeto, 2 por hora, e não deixa
+  editar os modelos.
 - **Importar o progresso do aparelho:** uma vez por conta, ao abrir a conta online pela primeira vez,
   o save local pode subir para o servidor (passa por `sanitizeSave`). O perfil guarda `importado_em`.
   O servidor só aceita enquanto `config.permitir_importacao` for verdadeiro.
@@ -260,7 +271,8 @@ encerra partida abandonada.
 
 ## Configurar (dono)
 
-Ver o README, seção "Servidor". Resumo: criar o projeto Supabase (São Paulo), ligar login anônimo e
-e-mail sem confirmação, pôr `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` nas variáveis do
+Ver o README, seção "Servidor". Resumo: criar o projeto Supabase (São Paulo), ligar login anônimo,
+vínculo manual e confirmação de e-mail, ligar o SMTP do Gmail e pôr o modelo do código nos três
+e-mails, pôr `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` e `SUPABASE_POOLER_HOST` nas variáveis do
 repositório e `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD` e `SUPABASE_PROJECT_REF` nos segredos.
 O workflow `supabase.yml` aplica as migrations e publica a função a cada push em `main` que mexa nelas.

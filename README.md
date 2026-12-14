@@ -71,7 +71,7 @@ npx supabase db reset       # aplica supabase/migrations
 npm run motor               # empacota o motor para a função (supabase/functions/_shared/motor.js)
 npx supabase functions serve api
 npm run smoke:servidor      # (outro terminal) joga um duelo, uma ranqueada e uma Expedição a dois
-npx supabase status         # API_URL e ANON_KEY, para o app:
+npx supabase status         # API_URL e ANON_KEY, para o app (e MAILPIT_URL: os códigos de login caem lá):
 VITE_SUPABASE_URL=<API_URL> VITE_SUPABASE_ANON_KEY=<ANON_KEY> npm run dev
 npm run robo -- CODIGO      # um adversário (ou parceiro) robô entra na sala pelo código do app
 npx supabase stop
@@ -86,9 +86,17 @@ réplica mais cara (a Arena) fica perto de 0,1 s.
 **Pôr no ar (uma vez, pelo dono):**
 
 1. Criar o projeto no Supabase, região **South America (São Paulo)**.
-2. Authentication → Sign In / Providers: ligar **Anonymous sign-ins** e **Manual linking**; no
-   provedor **Email**, desligar **Confirm email**. Google é opcional (client id e secret do Google
-   Cloud).
+2. Authentication → Sign In / Providers: ligar **Anonymous sign-ins**, **Manual linking** e **Confirm
+   email** (a conta por e-mail é por código, sem senha). No provedor **Email**, **Email OTP
+   expiration** em `600` (os e-mails dizem 10 minutos). Google é opcional: client id e secret do Google
+   Cloud no provedor, e a variável `VITE_LOGIN_GOOGLE=1` para o botão aparecer no jogo.
+   - **E-mail pelo Gmail** (o serviço padrão do Supabase só entrega para a equipe do projeto): na conta
+     Google que vai mandar os códigos, ligar a verificação em duas etapas e criar uma **senha de app**
+     (https://myaccount.google.com/apppasswords). Em Authentication → Emails → SMTP Settings: host
+     `smtp.gmail.com`, porta `465`, usuário e remetente = o endereço Gmail, senha = a senha de app,
+     nome do remetente `Constelados`. O Gmail comum manda até uns 500 e-mails por dia.
+   - Authentication → Emails → Templates: em **Confirm sign up**, **Magic link** e **Change email
+     address**, assunto `Seu código do Constelados` e o HTML de `supabase/templates/codigo.html`.
 3. Authentication → URL Configuration: Site URL `https://akira034567.github.io/constelados/` e, nos
    Redirect URLs, o mesmo endereço e os de desenvolvimento (`http://localhost:*`).
 4. No GitHub, Settings → Secrets and variables → Actions:

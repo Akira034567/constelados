@@ -19,10 +19,30 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // ------------------------------------------------------------------ onde está o servidor
 
 function credenciais() {
-  if (process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY) return { url: process.env.SUPABASE_URL, anon: process.env.SUPABASE_ANON_KEY };
+  if (process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY)
+    return { url: process.env.SUPABASE_URL, anon: process.env.SUPABASE_ANON_KEY, correio: process.env.SUPABASE_MAILPIT_URL ?? null };
   const out = execSync("npx supabase status -o json", { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   const json = JSON.parse(out.slice(out.indexOf("{")));
-  return { url: json.API_URL, anon: json.ANON_KEY };
+  return { url: json.API_URL, anon: json.ANON_KEY, correio: json.MAILPIT_URL ?? json.INBUCKET_URL ?? null };
+}
+
+/**
+ * O código de login que chegou para `endereco` depois de `desde` (ms), lido no Mailpit do Supabase local,
+ * que captura os e-mails em vez de mandá-los.
+ */
+async function codigoDoEmail(correio, endereco, desde) {
+  if (!correio) throw new Error("sem o Mailpit do Supabase local (MAILPIT_URL), não dá para ler o código");
+  for (let i = 0; i < 60; i++) {
+    const busca = await (await fetch(`${correio}/api/v1/search?query=${encodeURIComponent(`to:"${endereco}"`)}&limit=1`)).json();
+    const m = busca.messages?.[0];
+    if (m && new Date(m.Created).getTime() >= desde - 2000) {
+      const msg = await (await fetch(`${correio}/api/v1/message/${m.ID}`)).json();
+      const codigo = /\b(\d{6})\b/.exec(msg.Text || msg.HTML || "")?.[1];
+      if (codigo) return codigo;
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`nenhum código chegou para ${endereco}`);
 }
 
 // ------------------------------------------------------------------ o motor, para jogar como o app
@@ -117,7 +137,7 @@ async function ate(cond, ms = 8000) {
 
 // ------------------------------------------------------------------ roteiro
 
-const { url, anon } = credenciais();
+const { url, anon, correio } = credenciais();
 console.log(`servidor: ${url}`);
 const novoCliente = () => createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false } });
 const motor = await carregarMotor();
@@ -272,12 +292,22 @@ try {
   // 10. Ranqueado: convidado fica de fora; vinculado entra (ou 501 sem o motor).
   r = await api(B, "duelo.fila");
   confere(r.status === 403 && r.body.codigo === "convidado", "convidado fora do ranqueado (403)", r.body);
+  // Conta por código no e-mail (sem senha), como o app: A (convidado) vincula; D cria a conta.
   const email = `smoke-${Date.now()}@exemplo.test`;
-  const { data: vinc, error: ev } = await A.auth.updateUser({ email, password: "senha-do-smoke-123" });
-  confere(!ev && vinc.user?.is_anonymous === false, "A vinculou e-mail e senha (sem confirmação), mesmo id", ev?.message ?? vinc.user);
+  let desde = Date.now();
+  const { error: ep } = await A.auth.updateUser({ email });
+  confere(!ep, "A pediu o código para vincular o e-mail", ep?.message);
+  const { error: errado } = await A.auth.verifyOtp({ email, token: "000000", type: "email_change" });
+  confere(!!errado, "código errado não vincula", errado);
+  const { data: vinc, error: ev } = await A.auth.verifyOtp({ email, token: await codigoDoEmail(correio, email, desde), type: "email_change" });
+  confere(!ev && vinc.user?.id === sa.user.id && vinc.user?.is_anonymous === false, "A vinculou o e-mail pelo código, mesmo id", ev?.message ?? vinc.user);
   const D = novoCliente();
-  const { data: sd, error: ed } = await D.auth.signUp({ email: `smoke-d-${Date.now()}@exemplo.test`, password: "senha-do-smoke-123" });
-  confere(!ed && !!sd.session && sd.user?.is_anonymous === false, "D criou conta com e-mail e senha (sem confirmação)", ed?.message ?? sd);
+  const emailD = `smoke-d-${Date.now()}@exemplo.test`;
+  desde = Date.now();
+  const { error: eo } = await D.auth.signInWithOtp({ email: emailD, options: { shouldCreateUser: true } });
+  confere(!eo, "D pediu o código de conta nova", eo?.message);
+  const { data: sd, error: ed } = await D.auth.verifyOtp({ email: emailD, token: await codigoDoEmail(correio, emailD, desde), type: "email" });
+  confere(!ed && !!sd.session && sd.user?.is_anonymous === false, "D criou a conta pelo código", ed?.message ?? sd);
   await api(D, "conta.abrir");
   r = await api(A, "duelo.fila");
   confere(r.status === 200 && r.body.partida === null && typeof r.body.janela === "number", `A na fila (janela ${r.body.janela})`, r.body);

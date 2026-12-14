@@ -1,0 +1,15 @@
+<!--
+  Modelo único dos e-mails de login do Constelados: só o código, sem link. Vale para "Confirm sign up"
+  (conta nova pelo código), "Magic link" (entrar numa conta que já existe) e "Change email address"
+  (convidado vinculando o e-mail). Em produção, colar este HTML nos três modelos do painel
+  (Authentication > Emails), com o assunto "Seu código do Constelados". Ver docs/MULTIJOGADOR.md, "Contas".
+  Sem link de propósito: um link no e-mail também entraria na conta, e leitores de e-mail que abrem
+  links sozinhos gastariam o código.
+-->
+<div style="font-family: Arial, Helvetica, sans-serif; max-width: 420px; margin: 0 auto; padding: 24px; color: #1d2333">
+  <h2 style="margin: 0 0 16px; font-weight: normal; letter-spacing: 2px">CONSTELADOS</h2>
+  <p style="margin: 0 0 12px">Seu código para entrar no jogo:</p>
+  <p style="margin: 0 0 16px; font-size: 32px; font-weight: bold; letter-spacing: 8px">{{ .Token }}</p>
+  <p style="margin: 0 0 8px; color: #555">Digite no jogo. Ele vale por 10 minutos e só uma vez.</p>
+  <p style="margin: 0; color: #888; font-size: 13px">Não pediu? É só ignorar este e-mail: sem o código, ninguém entra.</p>
+</div>

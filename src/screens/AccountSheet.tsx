@@ -1,17 +1,18 @@
 import { CloudCheck, CloudOff, LogOut, Mail, RefreshCw, UserRound } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { HEROES, type HeroId } from "../game/data/heroes";
 import { ownedHeroIds } from "../game/core/save";
+import { googleLogin } from "../online/config";
 import {
+  confirmEmailCode,
   continueWithGoogle,
   deviceHasProgress,
-  linkEmail,
   playAsGuest,
   saveProfile,
-  signInWithEmail,
+  sendEmailCode,
   signOut,
-  signUpWithEmail,
   useOnline,
+  type EmailPurpose,
 } from "../online/session";
 import { useMeta } from "../store/meta";
 import { Button } from "../ui/Button";
@@ -54,15 +55,17 @@ function SignIn({ busy }: { busy: boolean }) {
         <UserRound size={17} /> {busy ? "Conectando…" : "Jogar como convidado"}
       </Button>
       {email ? (
-        <EmailForm mode="signin" bring={bring} />
+        <EmailForm purpose="entrar" bring={bring} />
       ) : (
-        <div className="grid grid-cols-2 gap-2">
+        <div className={googleLogin ? "grid grid-cols-2 gap-2" : ""}>
           <Button className="w-full text-[13px]" disabled={busy} onClick={() => setEmail(true)}>
-            <Mail size={16} /> E-mail
+            <Mail size={16} /> {googleLogin ? "E-mail" : "Entrar com e-mail"}
           </Button>
-          <Button className="w-full text-[13px]" disabled={busy} onClick={() => void continueWithGoogle().catch(() => {})}>
-            <GoogleMark /> Google
-          </Button>
+          {googleLogin && (
+            <Button className="w-full text-[13px]" disabled={busy} onClick={() => void continueWithGoogle().catch(() => {})}>
+              <GoogleMark /> Google
+            </Button>
+          )}
         </div>
       )}
       {error && <p className="px-1 text-[13px] text-danger">{error}</p>}
@@ -71,53 +74,113 @@ function SignIn({ busy }: { busy: boolean }) {
   );
 }
 
-/** Entrar, criar conta ou (convidado) vincular e-mail e senha. */
-function EmailForm({ mode, bring = false }: { mode: "signin" | "link"; bring?: boolean }) {
+/** Tamanho do código que o Supabase manda (`otp_length`). */
+const CODE_LENGTH = 6;
+/** Intervalo mínimo entre dois pedidos de código para o mesmo e-mail (o Supabase recusa antes). */
+const RESEND_SECONDS = 60;
+
+/**
+ * Conta por e-mail em duas etapas, sem senha: o e-mail recebe um código e quem o digita entra (ou, no
+ * convidado, vincula). `entrar` cria a conta se o e-mail ainda não tem uma.
+ */
+function EmailForm({ purpose, bring = false, onDone }: { purpose: EmailPurpose; bring?: boolean; onDone?(): void }) {
   const [address, setAddress] = useState("");
-  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [step, setStep] = useState<"email" | "code">("email");
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const ready = /.+@.+\..+/.test(address) && password.length >= 6;
-  const run = async (task: () => Promise<void>, done?: string) => {
+  const [message, setMessage] = useState<{ text: string; bad: boolean } | null>(null);
+  const [wait, setWait] = useState(0);
+  const tried = useRef("");
+  const email = address.trim().toLowerCase();
+  const digits = code.replace(/\D/g, "");
+
+  useEffect(() => {
+    if (wait <= 0) return;
+    const timer = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [wait]);
+
+  const run = async (task: () => Promise<void>, after?: () => void) => {
     setBusy(true);
     setMessage(null);
     try {
       await task();
-      if (done) setMessage(done);
+      after?.();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "não deu certo");
+      setMessage({ text: error instanceof Error ? error.message : "não deu certo", bad: true });
     } finally {
       setBusy(false);
     }
   };
+  const send = () =>
+    void run(
+      () => sendEmailCode(email, purpose),
+      () => {
+        setStep("code");
+        setCode("");
+        tried.current = "";
+        setWait(RESEND_SECONDS);
+        setMessage({ text: `Mandamos um código para ${email}. Se não chegar em 1 minuto, olhe o spam.`, bad: false });
+      },
+    );
+  const confirm = (value: string) => {
+    tried.current = value;
+    void run(() => confirmEmailCode(email, value, purpose, bring), onDone);
+  };
+
+  // Código completo confirma sozinho (uma vez por valor digitado).
+  useEffect(() => {
+    if (step === "code" && digits.length === CODE_LENGTH && !busy && tried.current !== digits) confirm(digits);
+  });
+
   const field = "interactive well h-11 w-full rounded-[14px] px-3.5 text-[14px] text-star outline-none placeholder:text-faint focus:ring-2 focus:ring-gold/50";
   return (
     <div className="space-y-2">
-      <input className={field} type="email" autoComplete="email" placeholder="e-mail" value={address} onChange={(e) => setAddress(e.target.value)} style={{ userSelect: "text" }} />
-      <input
-        className={field}
-        type="password"
-        autoComplete={mode === "link" ? "new-password" : "current-password"}
-        placeholder="senha (6 ou mais)"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        style={{ userSelect: "text" }}
-      />
-      {mode === "link" ? (
-        <Button variant="gold" className="w-full" disabled={!ready || busy} onClick={() => void run(() => linkEmail(address, password), "Conta vinculada. Agora é só entrar com esse e-mail em outro aparelho.")}>
-          Vincular
-        </Button>
+      {step === "email" ? (
+        <>
+          <input
+            className={field}
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            placeholder="seu e-mail"
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && /.+@.+\..+/.test(email) && !busy && send()}
+            style={{ userSelect: "text" }}
+          />
+          <Button variant="gold" className="w-full" disabled={!/.+@.+\..+/.test(email) || busy} onClick={send}>
+            {busy ? "Enviando…" : purpose === "vincular" ? "Vincular: mandar código" : "Mandar código"}
+          </Button>
+          <p className="px-1 text-[12px] text-faint">Sem senha: a cada entrada chega um código de {CODE_LENGTH} dígitos no e-mail.</p>
+        </>
       ) : (
-        <div className="grid grid-cols-2 gap-2">
-          <Button variant="gold" className="w-full text-[13px]" disabled={!ready || busy} onClick={() => void run(() => signInWithEmail(address, password))}>
-            Entrar
+        <>
+          <input
+            className={`${field} text-center text-[22px] tracking-[0.5em]`}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            placeholder={"•".repeat(CODE_LENGTH)}
+            maxLength={CODE_LENGTH + 2}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            style={{ userSelect: "text" }}
+            aria-label="Código do e-mail"
+          />
+          <Button variant="gold" className="w-full" disabled={digits.length !== CODE_LENGTH || busy} onClick={() => confirm(digits)}>
+            {busy ? "Conferindo…" : "Confirmar código"}
           </Button>
-          <Button className="w-full text-[13px]" disabled={!ready || busy} onClick={() => void run(() => signUpWithEmail(address, password, bring))}>
-            Criar conta
-          </Button>
-        </div>
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="ghost" className="w-full text-[12.5px]" disabled={busy} onClick={() => (setStep("email"), setMessage(null))}>
+              Trocar e-mail
+            </Button>
+            <Button variant="ghost" className="w-full text-[12.5px]" disabled={busy || wait > 0} onClick={send}>
+              {wait > 0 ? `Reenviar (${wait}s)` : "Reenviar código"}
+            </Button>
+          </div>
+        </>
       )}
-      {message && <p className="px-1 text-[13px] text-gold-soft">{message}</p>}
+      {message && <p className={`px-1 text-[13px] ${message.bad ? "text-danger" : "text-gold-soft"}`}>{message.text}</p>}
     </div>
   );
 }
@@ -201,10 +264,12 @@ function Signed() {
         <section className="space-y-2">
           <h3 className="label">Vincular conta</h3>
           <p className="text-[12.5px] text-dim">Convidado só existe neste aparelho. Vincule para não perder a conta e para entrar no ranqueado e na Arena.</p>
-          <EmailForm mode="link" />
-          <Button className="w-full text-[13px]" onClick={() => void continueWithGoogle().catch((e: Error) => setMessage(e.message))}>
-            <GoogleMark /> Vincular com Google
-          </Button>
+          <EmailForm purpose="vincular" onDone={() => setMessage("Conta vinculada. Em outro aparelho, é só entrar com este e-mail.")} />
+          {googleLogin && (
+            <Button className="w-full text-[13px]" onClick={() => void continueWithGoogle().catch((e: Error) => setMessage(e.message))}>
+              <GoogleMark /> Vincular com Google
+            </Button>
+          )}
         </section>
       )}
 

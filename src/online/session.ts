@@ -132,30 +132,43 @@ export async function playAsGuest(importLocal: boolean): Promise<void> {
   }, importLocal);
 }
 
-/** Entra numa conta com e-mail e senha. */
-export async function signInWithEmail(email: string, password: string): Promise<void> {
-  await enter(async (sb) => {
-    const { data, error } = await sb.auth.signInWithPassword({ email, password });
-    if (error || !data.session) throw error ?? new Error("e-mail ou senha não conferem");
-    return data.session;
-  }, false);
-}
+/**
+ * Conta por e-mail, sem senha: o servidor manda um código de 6 dígitos e quem o digita prova que o
+ * e-mail é seu. `entrar` serve para conta nova e para a que já existe (um botão só); `vincular`
+ * transforma o convidado em conta vinculada, no mesmo id. Ver docs/MULTIJOGADOR.md, "Contas".
+ */
+export type EmailPurpose = "entrar" | "vincular";
 
-/** Cria uma conta nova com e-mail e senha (sem passar por convidado). */
-export async function signUpWithEmail(email: string, password: string, importLocal: boolean): Promise<void> {
-  await enter(async (sb) => {
-    const { data, error } = await sb.auth.signUp({ email, password });
-    if (error || !data.session) throw error ?? new Error("não deu para criar a conta");
-    return data.session;
-  }, importLocal);
-}
-
-/** Convidado vira conta vinculada: põe e-mail e senha na mesma conta (o id não muda). */
-export async function linkEmail(email: string, password: string): Promise<void> {
+/** Pede o código. Sai sem erro quando o e-mail foi enviado. */
+export async function sendEmailCode(email: string, purpose: EmailPurpose): Promise<void> {
   const sb = await supabase();
-  const { data, error } = await sb.auth.updateUser({ email, password });
+  const { error } =
+    purpose === "vincular"
+      ? await sb.auth.updateUser({ email })
+      : await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
   if (error) throw new Error(translate(error.message));
-  if (data.user) set({ user: { id: data.user.id, anonymous: !!data.user.is_anonymous, email: data.user.email ?? email } });
+}
+
+/**
+ * Confere o código. `entrar` abre a conta (e sobe o progresso do aparelho se `importLocal` e a conta
+ * for nova); `vincular` troca a sessão do convidado pela da conta vinculada, que é a mesma conta.
+ */
+export async function confirmEmailCode(email: string, code: string, purpose: EmailPurpose, importLocal = false): Promise<void> {
+  const token = code.replace(/\D/g, "");
+  if (purpose === "entrar") {
+    await enter(async (sb) => {
+      const { data, error } = await sb.auth.verifyOtp({ email, token, type: "email" });
+      if (error || !data.session) throw error ?? new Error("código errado ou vencido");
+      return data.session;
+    }, importLocal);
+    return;
+  }
+  const sb = await supabase();
+  const { data, error } = await sb.auth.verifyOtp({ email, token, type: "email_change" });
+  if (error) throw new Error(translate(error.message));
+  // A sessão nova traz o token sem `is_anonymous`: é o que libera ranqueado e Arena no servidor.
+  const session = data.session ?? (await sb.auth.getSession()).data.session;
+  if (session) set({ user: userOf(session) });
 }
 
 /** Entra (ou vincula, se for convidado) com Google: sai para o Google e volta para o jogo. */
@@ -218,7 +231,12 @@ async function enter(signIn: (sb: SupabaseClient) => Promise<Session>, importLoc
 async function openAccount(session: Session, importLocal: boolean): Promise<void> {
   const user = userOf(session);
   const local = importLocal ? deviceSave() : null;
-  const reply = await call<AccountReply & { perfil: Profile }>("conta.abrir", local ? { importar: local } : {});
+  const reply = await call<AccountReply & { perfil: Profile }>("conta.abrir", local ? { importar: local } : {}).catch((error: unknown) => {
+    // Entrar pelo código numa conta que já tem progresso: o do aparelho fica no aparelho, e a conta
+    // abre como está (o servidor só importa na primeira abertura).
+    if (local && error instanceof ApiError && error.code === "importacao_tardia") return call<AccountReply & { perfil: Profile }>("conta.abrir", {});
+    throw error;
+  });
   setMarker(user.id);
   attachSync(user.id, reply.rev, reply.save);
   set({ phase: "on", user, profile: reply.perfil, error: null });
@@ -245,10 +263,14 @@ function messageOf(error: unknown): string {
 }
 
 /** As mensagens mais comuns do Supabase, em português. */
-function translate(message: string): string {
-  if (/invalid login credentials/i.test(message)) return "e-mail ou senha não conferem";
-  if (/already (been )?registered|already exists/i.test(message)) return "esse e-mail já tem conta";
-  if (/password should be at least/i.test(message)) return "a senha precisa de pelo menos 6 caracteres";
+export function translate(message: string): string {
+  if (/token has expired or is invalid|otp.*(expired|invalid)|invalid.*otp/i.test(message)) return "código errado ou vencido: confira, ou peça outro";
+  if (/already (been )?registered|already exists/i.test(message)) return "esse e-mail já tem conta: saia do convidado e entre com ele";
+  const wait = /only request this after (\d+) seconds?/i.exec(message);
+  if (wait) return `espere ${wait[1]} s para pedir outro código`;
+  if (/rate limit/i.test(message)) return "muitos e-mails agora: tente de novo daqui a pouco";
+  if (/unable to validate email|invalid format|email address .* is invalid/i.test(message)) return "esse e-mail não parece válido";
+  if (/signups not allowed|signup.*disabled/i.test(message)) return "o servidor não está aceitando contas novas agora";
   if (/anonymous sign-ins are disabled/i.test(message)) return "o servidor não aceita convidados agora";
   if (/failed to fetch|network/i.test(message)) return "sem conexão";
   return message;
