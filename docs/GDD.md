@@ -163,7 +163,7 @@ estrela nova, +5 Astrolábios; repetir, 20% dos Astrolábios (no mínimo 3) e um
 |---|---|
 | (nada) | o turno abre com o primeiro herói pronto já escolhido; depois de cada ação, o próximo |
 | tocar no herói | seleciona e mostra o alcance |
-| arrastar o herói | move; a peça flutua acima do dedo e o destino é a casa sob a peça |
+| arrastar o herói | move; a peça fica onde foi pega (não pula nem sobe) e acompanha o dedo; o destino é a casa sob a peça |
 | tocar numa casa azul | move o selecionado (alternativa ao arrasto) |
 | tocar no ícone da habilidade | arma e já mira no **melhor alvo** (mais dano e abates, cura e escudo, menos ataque caindo nos heróis), com a prévia na tela; o ícone ganha a faixa **USAR** |
 | tocar num inimigo ao alcance da habilidade (herói escolhido, nada armado) | arma a habilidade já mirando nele, com a prévia |

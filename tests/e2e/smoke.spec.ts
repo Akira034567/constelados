@@ -61,8 +61,8 @@ test("conta nova: invocar, montar esquadrão e lutar com toque", async ({ page }
   await page.waitForFunction(() => !!window.__constelados?.cellToScreen);
   await page.screenshot({ path: info.outputPath("batalha.png") });
 
-  // Arrasta um herói até uma casa alcançável. A peça flutua ~1 casa acima do dedo, então o dedo
-  // solta uma casa abaixo do destino.
+  // Arrasta um herói até uma casa alcançável. A peça fica onde foi pega e acompanha o dedo: pegando
+  // no centro, o dedo solta no centro do destino.
   const plan = await page.evaluate(() => {
     const { battle, core } = window.__constelados!;
     const state = battle!.useBattle.getState().state!;
@@ -75,7 +75,7 @@ test("conta nova: invocar, montar esquadrão e lutar com toque", async ({ page }
   });
   expect(plan).not.toBeNull();
   const from = await page.evaluate((p) => window.__constelados!.cellToScreen!(p.x, p.y), plan!.from);
-  const to = await page.evaluate((p) => window.__constelados!.cellToScreen!(p.x, p.y + 0.95), plan!.to);
+  const to = await page.evaluate((p) => window.__constelados!.cellToScreen!(p.x, p.y), plan!.to);
   await drag(page, from, to);
   await expect
     .poll(() => page.evaluate((id) => {

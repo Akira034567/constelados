@@ -75,8 +75,6 @@ const toCell = (p: THREE.Vector3): Pos => ({ x: Math.round(p.x + (BOARD_W - 1) /
 const toBoard = (p: { x: number; z: number }) => ({ x: p.x + (BOARD_W - 1) / 2, y: p.z + (BOARD_H - 1) / 2 });
 const inBoard = (p: Pos) => p.x >= 0 && p.y >= 0 && p.x < BOARD_W && p.y < BOARD_H;
 
-/** Quanto a peça arrastada sobe na tela em relação ao dedo (em casas). */
-const LIFT = 0.95;
 
 // ------------------------------------------------------------------ câmera
 
@@ -938,9 +936,10 @@ function UnitPiece({ unit }: { unit: Unit }) {
     }
 
     if (!visual.current) visual.current = target.clone();
+    // Arrastada: fica no chão, na altura de sempre, e acompanha o dedo de onde foi pega.
     if (dragId === unit.id) {
-      target = new THREE.Vector3(dragPointer.x, 0, dragPointer.z - LIFT);
-      hop = 0.5;
+      target = new THREE.Vector3(dragPointer.x, 0, dragPointer.z);
+      hop = 0;
     }
     const k = moving || dragId === unit.id ? 1 : 1 - Math.pow(0.0001, delta);
     visual.current.lerp(target, k);
@@ -1305,11 +1304,14 @@ const EDGE_BAND = 56;
 /** Rapidez dessa andada, em casas por segundo, com o dedo colado na borda. */
 const EDGE_SPEED = 7;
 
-/** A peça arrastada segue o dedo (um pouco acima dele), e a casa sob ela fica marcada. */
-function dragTo(heroId: string, x: number, z: number) {
-  dragPointer.x = x;
-  dragPointer.z = z;
-  const hovered = toCell(new THREE.Vector3(x, 0, z - LIFT));
+/**
+ * A peça arrastada fica onde foi pega e acompanha o dedo: `grab` é a distância (no chão) do ponto
+ * tocado ao centro da peça, guardada no toque. A casa sob a peça fica marcada como destino.
+ */
+function dragTo(heroId: string, x: number, z: number, grab: { x: number; z: number }) {
+  dragPointer.x = x + grab.x;
+  dragPointer.z = z + grab.z;
+  const hovered = toCell(new THREE.Vector3(dragPointer.x, 0, dragPointer.z));
   setDrag(heroId, inBoard(hovered) ? hovered : null);
 }
 
@@ -1322,6 +1324,8 @@ function InputPlane() {
     lastY: number;
     cell: Pos;
     heroId: string | null;
+    /** Do ponto tocado ao centro do herói (no chão): a peça não pula para o dedo. */
+    grab: { x: number; z: number };
     dragging: boolean;
     /** Uma habilidade estava armada: arrastar mira em vez de mover. */
     aimable: boolean;
@@ -1366,7 +1370,7 @@ function InputPlane() {
     const now = useBoardView.getState();
     const p = groundUnder(g.lastX, g.lastY, now.zoom, now.panX, now.panZ);
     if (!p) return;
-    if (g.dragging && g.heroId) dragTo(g.heroId, p.x, p.z);
+    if (g.dragging && g.heroId) dragTo(g.heroId, p.x, p.z, g.grab);
     else if (g.aiming) updateAim(toBoard(p));
   });
 
@@ -1386,6 +1390,7 @@ function InputPlane() {
       lastY: e.clientY,
       cell,
       heroId: canDrag ? unit!.id : null,
+      grab: unit ? { x: toWorld(unit.x, unit.y, unit.size).x - e.point.x, z: toWorld(unit.x, unit.y, unit.size).z - e.point.z } : { x: 0, z: 0 },
       dragging: false,
       aimable,
       aiming: false,
@@ -1449,7 +1454,7 @@ function InputPlane() {
       haptic("select");
     }
     if (g.dragging && g.heroId) {
-      dragTo(g.heroId, e.point.x, e.point.z);
+      dragTo(g.heroId, e.point.x, e.point.z, g.grab);
     } else if (distance > 12 && g.longPress) {
       clearTimeout(g.longPress);
       g.longPress = null;
