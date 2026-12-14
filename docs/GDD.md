@@ -41,6 +41,14 @@ no alto, ligados por uma trilha que se acende conforme o jogador avança. Cada e
 de uma estrela de verdade e é uma luta com o esquadrão de HP cheio. Vencer abre o seguinte; o 10º
 de cada capítulo é o chefe, e vencê-lo abre o próximo capítulo. A luta em andamento fica salva.
 
+Os capítulos são **mundos numa fileira que rola para o lado**, acima do mapa: cada um é uma esfera
+na cor do capítulo com o numeral no meio, e um anel em volta mostra quanto dele já foi vencido
+(dourado e cheio quando todo; um selo de estrela quando tem todas as estrelas). Os fechados são
+esferas escuras com cadeado, e tocar num deles diz o que falta para abrir. O mundo escolhido se abre
+numa pílula com o nome e as estrelas (`26/30`) e a fileira o traz para o meio da tela. Entre um mundo
+e o seguinte, o caminho fica dourado quando o de antes foi vencido. A fileira não aperta com mais
+capítulos: só fica mais comprida, e as pontas somem aos poucos para indicar que continua.
+
 | Capítulo | Nome | Inimigos | Reforço dos inimigos |
 |---|---|---|---|
 | I | Crepúsculo | Nv 1–9 | — |

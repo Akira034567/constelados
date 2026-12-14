@@ -7,7 +7,7 @@ import {
   Eclipse,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { eliteAny, eliteUnlocked, eliteWon } from "../game/core/elite";
 import { stageUnlocked } from "../game/core/campaign";
 import {
@@ -266,11 +266,25 @@ function TrackToggle({
 
 interface ChapterChip {
   open: boolean;
+  /** Todos os estágios do capítulo vencidos. */
   done: boolean;
   stars: number;
+  maxStars: number;
+  /** Quanto do capítulo já foi vencido, de 0 a 1 (o anel em volta do mundo). */
+  progress: number;
 }
 
-/** Os capítulos numa fileira: o escolhido aberto, os fechados com cadeado. */
+/** O diâmetro do mundo na fileira (px). */
+const ORB = 42;
+/** As pontas da fileira somem aos poucos: o que passa da tela fica sugerido, não cortado. */
+const STRIP_FADE = "linear-gradient(90deg, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%)";
+const SPRING = { type: "spring", stiffness: 520, damping: 44 } as const;
+
+/**
+ * Os capítulos como mundos numa fileira que rola para o lado: cada um é uma esfera na cor dele, com o
+ * anel do quanto já foi vencido. O escolhido se abre com o nome e as estrelas, e a fileira o traz para
+ * o meio. Cabe qualquer número de capítulos sem apertar nenhum.
+ */
 function ChapterStrip({
   chapterN,
   chapters,
@@ -282,60 +296,176 @@ function ChapterStrip({
   onPick(n: number): void;
   onLocked(c: ChapterDef): void;
 }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const items = useRef(new Map<number, HTMLElement>());
+  const opened = useRef(false);
+
+  // O mundo escolhido vai para o meio da fileira: na hora ao abrir a tela, deslizando ao trocar.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const item = items.current.get(chapterN);
+    if (!el || !item) return;
+    const left = item.offsetLeft - (el.clientWidth - item.offsetWidth) / 2;
+    el.scrollTo({ left, behavior: opened.current ? "smooth" : "auto" });
+    opened.current = true;
+  }, [chapterN]);
+
   return (
-    <div className="interactive mt-2 shrink-0 px-3">
-      <div className={`grid ${CHAPTERS.length > 8 ? "gap-[3px]" : "gap-1"}`} style={{ gridTemplateColumns: `repeat(${CHAPTERS.length}, minmax(0, 1fr))` }}>
-        {CHAPTERS.map((c, i) => {
-          const { open, done, stars } = chapters[i]!;
-          const on = c.n === chapterN;
-          return (
-            <button
-              key={c.n}
-              type="button"
-              aria-label={`Capítulo ${c.numeral}: ${c.name}${open ? "" : " (fechado)"}`}
-              aria-pressed={on}
-              onClick={() => {
-                if (!open) return onLocked(c);
-                if (on) return;
-                haptic("select");
-                sfx("select");
-                onPick(c.n);
-              }}
-              className={`relative flex h-[50px] flex-col items-center justify-center rounded-[14px] transition-colors ${on ? "panel" : "well"} ${open ? "" : "opacity-55"}`}
-              style={
-                on
-                  ? {
-                      boxShadow: `inset 0 0 0 1px ${c.tint}66, 0 0 22px -6px ${c.tint}88`,
-                    }
-                  : undefined
-              }
-            >
-              {open ? (
-                <span
-                  className={`display leading-none ${CHAPTERS.length > 8 ? "text-[12.5px]" : CHAPTERS.length > 5 ? "text-[14px]" : "text-[18px]"}`}
-                  style={{ color: on ? c.tint : undefined }}
+    <div className="interactive mt-2 shrink-0">
+      <motion.div
+        ref={scroller}
+        layoutScroll
+        className="no-scrollbar relative overflow-x-auto"
+        style={{ maskImage: STRIP_FADE, WebkitMaskImage: STRIP_FADE }}
+        role="group"
+        aria-label="Capítulos"
+      >
+        <div className="flex w-max items-center px-6 py-1">
+          {CHAPTERS.map((c, i) => {
+            const chip = chapters[i]!;
+            const on = c.n === chapterN;
+            return (
+              <Fragment key={c.n}>
+                {i > 0 && <WorldLink walked={chapters[i - 1]!.done} open={chip.open} />}
+                <motion.button
+                  layout
+                  transition={SPRING}
+                  ref={(node: HTMLButtonElement | null) => {
+                    if (node) items.current.set(c.n, node);
+                    else items.current.delete(c.n);
+                  }}
+                  type="button"
+                  aria-label={`Capítulo ${c.numeral}: ${c.name}${chip.open ? "" : " (fechado)"}`}
+                  aria-pressed={on}
+                  onClick={() => {
+                    if (!chip.open) return onLocked(c);
+                    if (on) return;
+                    haptic("select");
+                    sfx("select");
+                    onPick(c.n);
+                  }}
+                  className={`relative flex shrink-0 items-center ${on ? "panel gap-2.5 py-[3px] pr-4 pl-[3px]" : ""}`}
+                  style={{
+                    borderRadius: 999,
+                    boxShadow: on ? `inset 0 0 0 1px ${c.tint}70, 0 0 26px -8px ${c.tint}` : undefined,
+                  }}
                 >
-                  {c.numeral}
-                </span>
-              ) : (
-                <Lock size={14} className="text-faint" />
-              )}
-              <span
-                className={`mt-1 inline-flex items-center gap-0.5 text-[9.5px] font-bold tabular-nums ${done ? "text-gold-soft" : "text-dim"}`}
-              >
-                {open ? (
-                  <>
-                    <Star size={8} className="fill-current" /> {stars}
-                  </>
-                ) : (
-                  "—"
-                )}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+                  <WorldOrb chapter={c} chip={chip} on={on} />
+                  {on && (
+                    <motion.span
+                      layout="position"
+                      initial={{ opacity: 0, x: -6 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ duration: 0.22, delay: 0.06 }}
+                      className="flex flex-col items-start text-left leading-none"
+                    >
+                      <span className="display text-[15.5px] whitespace-nowrap" style={{ color: c.tint }}>
+                        {c.name}
+                      </span>
+                      <span className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-bold text-gold-soft tabular-nums">
+                        <Star size={9} className="fill-current" />
+                        <span>
+                          {chip.stars}
+                          <span className="text-faint">/{chip.maxStars}</span>
+                        </span>
+                      </span>
+                    </motion.span>
+                  )}
+                </motion.button>
+              </Fragment>
+            );
+          })}
+        </div>
+      </motion.div>
     </div>
+  );
+}
+
+/** O caminho entre dois mundos: dourado se o de antes já foi vencido, tracejado até o próximo abrir. */
+function WorldLink({ walked, open }: { walked: boolean; open: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="mx-1 h-[2px] w-3 shrink-0 rounded-full"
+      style={{
+        background: walked
+          ? "linear-gradient(90deg, #c9963d, #fbe5a8)"
+          : open
+            ? "rgba(220,228,255,0.22)"
+            : "repeating-linear-gradient(90deg, rgba(220,228,255,0.2) 0 3px, transparent 3px 6px)",
+        boxShadow: walked ? "0 0 6px rgba(237,197,107,0.55)" : undefined,
+      }}
+    />
+  );
+}
+
+/**
+ * Um mundo: a esfera na cor do capítulo (escura e com cadeado enquanto fechado), o numeral no meio e
+ * o anel do progresso, dourado e cheio quando o capítulo foi todo vencido. Todas as estrelas: o selo.
+ */
+function WorldOrb({ chapter, chip, on }: { chapter: ChapterDef; chip: ChapterChip; on: boolean }) {
+  const { tint, numeral } = chapter;
+  const center = ORB / 2;
+  const r = center - 1.5;
+  const length = 2 * Math.PI * r;
+  const perfect = chip.done && chip.stars >= chip.maxStars;
+  return (
+    <motion.span layout="position" transition={SPRING} className="relative grid shrink-0 place-items-center" style={{ width: ORB, height: ORB }}>
+      <span
+        className="absolute inset-[5px] rounded-full"
+        style={
+          chip.open
+            ? {
+                background: `radial-gradient(circle at 34% 30%, ${tint} 0%, ${tint}b3 30%, ${tint}40 62%, #070a1c 100%)`,
+                boxShadow: `0 0 ${on ? 18 : 9}px -2px ${tint}${on ? "b3" : "59"}, inset -3px -4px 8px rgba(0,0,0,0.45)`,
+              }
+            : {
+                background: "radial-gradient(circle at 34% 30%, #2b3056, #0b0e22 78%)",
+                boxShadow: "inset -3px -4px 8px rgba(0,0,0,0.5)",
+              }
+        }
+      />
+      <svg className="absolute inset-0" width={ORB} height={ORB} viewBox={`0 0 ${ORB} ${ORB}`} aria-hidden="true">
+        <circle
+          cx={center}
+          cy={center}
+          r={r}
+          fill="none"
+          stroke={chip.open ? "rgba(255,255,255,0.13)" : "rgba(220,228,255,0.16)"}
+          strokeWidth={2}
+          strokeDasharray={chip.open ? undefined : "2 4"}
+        />
+        {chip.open && chip.progress > 0 && (
+          <circle
+            cx={center}
+            cy={center}
+            r={r}
+            fill="none"
+            stroke={chip.done ? "#edc56b" : tint}
+            strokeWidth={2.4}
+            strokeLinecap="round"
+            strokeDasharray={`${length * Math.min(1, chip.progress)} ${length}`}
+            transform={`rotate(-90 ${center} ${center})`}
+            style={chip.done ? { filter: "drop-shadow(0 0 3px rgba(237,197,107,0.7))" } : undefined}
+          />
+        )}
+      </svg>
+      {chip.open ? (
+        <span
+          className="display relative leading-none text-white"
+          style={{ fontSize: numeral.length >= 4 ? 12 : 14, textShadow: "0 1px 3px rgba(0,0,0,0.75)" }}
+        >
+          {numeral}
+        </span>
+      ) : (
+        <Lock size={14} className="relative text-faint" />
+      )}
+      {perfect && (
+        <span className="absolute -right-0.5 -bottom-0.5 grid size-[15px] place-items-center rounded-full bg-gold text-ink-950 shadow-[0_0_6px_rgba(237,197,107,0.8)]">
+          <Star size={8} className="fill-current" strokeWidth={0} />
+        </span>
+      )}
+    </motion.span>
   );
 }
 
@@ -349,11 +479,16 @@ function NormalTrack({ onLocked }: { onLocked(text: string): void }) {
   const [chapterN, setChapterN] = useState(STAGES[current]!.chapter);
   const [preview, setPreview] = useState<StageDef | null>(null);
   const chapter = CHAPTERS[chapterN - 1]!;
-  const chapters = CHAPTERS.map((c) => ({
-    open: (c.n - 1) * 10 <= cleared,
-    done: cleared >= c.n * 10,
-    stars: stagesOf(c.n).reduce((sum, st) => sum + (byStage[st.index] ?? 0), 0),
-  }));
+  const chapters = CHAPTERS.map((c) => {
+    const list = stagesOf(c.n);
+    return {
+      open: (c.n - 1) * 10 <= cleared,
+      done: cleared >= c.n * 10,
+      stars: list.reduce((sum, st) => sum + (byStage[st.index] ?? 0), 0),
+      maxStars: list.length * 3,
+      progress: Math.max(0, Math.min(1, (cleared - list[0]!.index) / list.length)),
+    };
+  });
   const stages = stagesOf(chapter.n);
   const here = cleared - stages[0]!.index; // posição do próximo estágio dentro do capítulo (pode passar de 9)
 
@@ -436,11 +571,17 @@ function EliteTrack({ onLocked }: { onLocked(text: string): void }) {
   const done = cleared[chapterN - 1] ?? 0;
   const stages = eliteOf(chapterN);
   const distortion = distortionOf(stages[0]!);
-  const chapters = CHAPTERS.map((c) => ({
-    open: chapterOpen(c.n),
-    done: (cleared[c.n - 1] ?? 0) >= ELITE_PER_CHAPTER,
-    stars: eliteOf(c.n).reduce((sum, st) => sum + (byStage[st.index] ?? 0), 0),
-  }));
+  const chapters = CHAPTERS.map((c) => {
+    const list = eliteOf(c.n);
+    const won = cleared[c.n - 1] ?? 0;
+    return {
+      open: chapterOpen(c.n),
+      done: won >= ELITE_PER_CHAPTER,
+      stars: list.reduce((sum, st) => sum + (byStage[st.index] ?? 0), 0),
+      maxStars: list.length * 3,
+      progress: Math.min(1, won / ELITE_PER_CHAPTER),
+    };
+  });
 
   return (
     <>
