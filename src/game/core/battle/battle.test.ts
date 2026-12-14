@@ -259,15 +259,15 @@ describe("Escorpião", () => {
   });
 
   it("Bote Final salta em envenenado distante e executa abaixo de 30%", () => {
-    const f = foe("buraco", 4, 0, { poison: 1, hp: 6 });
+    const f = foe("buraco", 4, 0, { poison: 1, hp: 20, maxHp: 20 });
     const s0 = board([hero("escorpiao", 0, 5, { ult: 4 }), f]);
     expect(skillTargets(s0, "h:escorpiao", "ult")).toContainEqual({ x: 4, y: 0 });
     const s = applyCommand(s0, ult("h:escorpiao", { x: 4, y: 0 })).state;
-    // 6 − 4 = 2 de HP, abaixo de 30% de 6 (1,8 → 1)? Não: 2 > 1, então sobrevive.
-    expect(hp(s, f.id)).toBe(2);
-    const g = foe("buraco", 4, 0, { poison: 1, hp: 5 });
+    // O bote fere o dobro do ataque (3): 20 − 6 = 14, acima de 30% de 20 (6): sobrevive.
+    expect(hp(s, f.id)).toBe(14);
+    const g = foe("buraco", 4, 0, { poison: 1, hp: 12, maxHp: 20 });
     const s2 = applyCommand(board([hero("escorpiao", 0, 5, { ult: 4 }), g]), ult("h:escorpiao", { x: 4, y: 0 })).state;
-    expect(hp(s2, g.id)).toBe(0); // 5 − 4 = 1 ≤ 1: executado
+    expect(hp(s2, g.id)).toBe(0); // 12 − 6 = 6 ≤ 6: executado
     expect(byId(s2, "h:escorpiao")!.ult).toBe(0);
   });
 

@@ -205,7 +205,8 @@ const escorpiaoUlt: SkillLogic = {
       if (landing) teleport(ctx, u, landing);
     }
     ctx.events.push({ t: "attack", id: u.id, to: pick!, style: "dark" });
-    damage(ctx, target, 4, { source: u });
+    // O bote fere o dobro do ataque.
+    damage(ctx, target, 2 * u.atk, { source: u });
     // Execução: 30% do HP, ou 40% com Shaula (5º Despertar).
     const limit = (ratio: number) => Math.floor(target.maxHp * ratio);
     if (alive(target) && target.hp <= limit(aw(u, 5) ? 0.4 : 0.3)) {
@@ -323,6 +324,8 @@ function rotateArea(ctx: Ctx, u: Unit, center: Pos, turns: 1 | 2 | 3) {
     }
   }
   mirror(ctx, u, moved);
+  // O giro do Trono fere com o ataque da Cassiopeia cada inimigo que tirou do lugar.
+  for (const m of moved) if (m.side === "enemy") damage(ctx, m, u.atk, { source: u });
 }
 
 /** Trono; com a Coroa Completa (6º Despertar) ganha um segundo passo: o sentido. */

@@ -220,7 +220,14 @@ export function skillTargets(s: BattleState, unitId: string, slot: SkillSlot, pi
   const u = byId(s, unitId);
   if (!u || s.phase !== "player" || u.side !== "hero" || !alive(u) || u.acted) return [];
   if (slot === "ult" && (u.ultCost === 0 || u.ult < u.ultCost)) return [];
-  return skillLogic(u, slot)?.targets(s, u, picks) ?? [];
+  const logic = skillLogic(u, slot);
+  if (!logic) return [];
+  // Só oferece a escolha que dá para levar até o fim: numa ação de vários passos, um primeiro alvo
+  // sem segundo possível (o Cordão com um aliado só) deixaria o jogador preso no meio da mira.
+  const completes = (chosen: Pos[]): boolean =>
+    chosen.length >= logic.steps || logic.targets(s, u, chosen).some((p) => completes([...chosen, p]));
+  const options = logic.targets(s, u, picks);
+  return picks.length + 1 >= logic.steps ? options : options.filter((p) => completes([...picks, p]));
 }
 
 /**

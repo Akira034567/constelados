@@ -30,12 +30,13 @@ describe("Águia", () => {
     expect(procs(events)).toEqual(expect.arrayContaining([1, 3, 6]));
   });
 
-  it("Tarazed: a Rapina larga a até 4 casas e a queda fere 4", () => {
+  it("Tarazed: a Rapina larga a até 4 casas e a queda fere +2", () => {
     const f = tank(0, 0);
     const s0 = board([hero("aguia", 4, 5, { ult: 3, awakening: 5 }), f]);
     expect(skillTargets(s0, "h:aguia", "ult", [{ x: 0, y: 0 }])).toContainEqual({ x: 0, y: 4 });
     const s = playUlt(s0, "aguia", { x: 0, y: 0 }, { x: 0, y: 4 }).state;
-    expect(hp(s, f.id)).toBe(16);
+    // 2 × 3 de ataque + 2.
+    expect(hp(s, f.id)).toBe(12);
   });
 
   it("Alshain: na fileira de trás, começa o turno com 1 de escudo", () => {
@@ -271,10 +272,13 @@ describe("Hércules", () => {
     expect(herc.stacks).toBe(4);
   });
 
-  it("Kornephoros: o arremessado leva o ataque do Hércules", () => {
+  it("Kornephoros: os inimigos colados onde o arremessado cai levam o ataque do Hércules", () => {
     const f = tank(2, 2);
-    const s = playUlt(board([hero("hercules", 2, 3, { ult: 3, awakening: 5 }), f]), "hercules", { x: 2, y: 2 }, { x: 0, y: 2 }).state;
-    expect(hp(s, f.id)).toBe(17);
+    const near = tank(0, 1);
+    const s = playUlt(board([hero("hercules", 2, 3, { ult: 3, awakening: 5 }), f, near]), "hercules", { x: 2, y: 2 }, { x: 0, y: 2 }).state;
+    // O arremessado leva o dobro do ataque (3); o vizinho de onde ele cai, o ataque.
+    expect(hp(s, f.id)).toBe(14);
+    expect(hp(s, near.id)).toBe(17);
   });
 });
 

@@ -200,6 +200,9 @@ export function healOne(opts: HealOptions): SkillLogic {
 /** Promessa (Cabeleira de Berenice): depois que um aliado cai, as curas dela ganham +2. */
 export const healBonus = (u: Unit) => (u.kind === "cabeleira_de_berenice" && hasFlag(u, "promessa") ? 2 : 0);
 
+/** +1 a cada 10 níveis: o quanto as curas fixas das ults crescem com o nível (como o Acorde da Lira). */
+export const levelBonus = (u: Unit) => Math.floor((u.level ?? 1) / 10);
+
 /** Habilidade em si mesmo (mira na própria casa). */
 export function selfCast(style: FxStyle, resolve: (ctx: Ctx, u: Unit) => void, usable?: (s: BattleState, u: Unit) => boolean): SkillLogic {
   return {

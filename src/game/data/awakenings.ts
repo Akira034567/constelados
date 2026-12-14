@@ -52,7 +52,7 @@ const SPECIAL: Partial<Record<HeroId, Special[]>> = {
     { star: "Bellatrix", name: "Luz Guardiã", desc: "Aliados atravessados pela Lança de Luz ganham 1 de escudo." },
     { star: "Rigel", name: "Caçada Veloz", desc: "A Caçada também devolve 2 de movimento." },
     { star: "Mintaka", name: "Impacto", desc: "A Lança de Luz empurra 1 casa o último inimigo que atravessa." },
-    { star: "Alnilam", name: "Cinturão", desc: "As Três Marias custam 4 cargas." },
+    { star: "Alnilam", name: "Cinturão", desc: "As Três Marias custam 3 cargas." },
     { star: "Alnitak", name: "Ricochete", desc: "Tiro do Órion que abate ricocheteia: 2 de dano no inimigo mais próximo." },
     {
       star: "Betelgeuse",
@@ -91,7 +91,7 @@ const SPECIAL: Partial<Record<HeroId, Special[]>> = {
     { star: "Acubens", name: "Pinça Dupla", desc: "Com um só inimigo colado, ele leva as duas pinças." },
     { star: "Zubanah", name: "Aperto", desc: "Inimigos atingidos pelas Pinças ficam presos." },
     { star: "Asellus Australis", name: "Maré Cedo", desc: "A Maré Alta custa 3 cargas." },
-    { star: "Tarf", name: "Ressaca", desc: "Os inimigos puxados pela Maré Alta levam dano igual ao ataque do Câncer." },
+    { star: "Tarf", name: "Ressaca", desc: "Os inimigos puxados pela Maré Alta ficam presos." },
     { name: "Casco de Espinhos", desc: "O dano que a Carapaça zera volta para quem atacou." },
   ],
   leao: [
@@ -123,14 +123,14 @@ const SPECIAL: Partial<Record<HeroId, Special[]>> = {
     { star: "Albaldah", name: "Seta Marcada", desc: "A Seta Curva deixa o alvo marcado." },
     { star: "Ascella", name: "Pontaria", desc: "A Seta Curva fere +1." },
     { star: "Kaus Borealis", name: "Céu Pronto", desc: "O Centro da Galáxia custa 3 cargas." },
-    { star: "Nunki", name: "Chuva de Flechas", desc: "O Centro da Galáxia fere 3." },
+    { star: "Nunki", name: "Chuva de Flechas", desc: "O Centro da Galáxia fere +1." },
     { star: "Kaus Australis", name: "Caçador", desc: "Uma vez por turno, a Seta Curva num inimigo já marcado não gasta a ação." },
   ],
   capricornio: [
     { star: "Prima Giedi", name: "Coice Duro", desc: "Colisões do Coice doem +1." },
     { star: "Wei", name: "Redemoinho Fundo", desc: "O Redemoinho alcança 4 casas e deixa o inimigo marcado." },
     { star: "Nashira", name: "Muda", desc: "Ao trocar de forma, ganha 1 de escudo (uma vez por turno)." },
-    { star: "Dabih", name: "Solstício Cedo", desc: "O Solstício custa 4 cargas." },
+    { star: "Dabih", name: "Solstício Cedo", desc: "O Solstício custa 3 cargas." },
     { star: "Yen", name: "Solstício Pleno", desc: "O Solstício também dá 2 de escudo a todos os aliados." },
     { star: "Deneb Algedi", name: "Cabra-Peixe", desc: "As duas naturezas de uma vez: a armadura da Cabra e o movimento do Peixe valem sempre." },
   ],
@@ -139,7 +139,7 @@ const SPECIAL: Partial<Record<HeroId, Special[]>> = {
     { star: "Ancha", name: "Banho", desc: "Aliados atingidos pelo Jorro curam 2." },
     { star: "Sadaltager", name: "Jato Forte", desc: "O Jorro fere +1." },
     { star: "Sadachbia", name: "Cheia Rápida", desc: "O Dilúvio custa 3 cargas." },
-    { star: "Sadalmelik", name: "Dilúvio Bravo", desc: "O Dilúvio fere 2 todos os inimigos." },
+    { star: "Sadalmelik", name: "Dilúvio Bravo", desc: "O Dilúvio fere +2 cada inimigo." },
     { star: "Sadalsuud", name: "Sorte das Sortes", desc: "Inimigo que o Aquário faz dar a volta pela borda leva 3 de dano." },
   ],
   peixes: [
@@ -147,7 +147,7 @@ const SPECIAL: Partial<Record<HeroId, Special[]>> = {
     { star: "Torcular", name: "Laço Curativo", desc: "O Cordão cura 3 cada um." },
     { star: "Fumalsamakah", name: "Nó Firme", desc: "A parte do dano que passa pelo Cordão perde 1." },
     { star: "Revati", name: "Maré Rápida", desc: "A Maré Viva custa 3 cargas." },
-    { star: "Alpherg", name: "Maré Cheia", desc: "A Maré Viva cura 5 e dá 1 de escudo a todos os aliados." },
+    { star: "Alpherg", name: "Maré Cheia", desc: "A Maré Viva cura +1 e dá 1 de escudo a todos os aliados." },
     { star: "Alrescha", name: "Nó de Alrescha", desc: "Dois Cordões ao mesmo tempo: um Cordão novo só desfaz o mais antigo." },
   ],
   cruzeiro_do_sul: [
@@ -181,7 +181,7 @@ const SPECIAL: Partial<Record<HeroId, Special[]>> = {
     { star: "Alshain", name: "Ninho Alto", desc: "Na fileira de trás, a Águia começa o turno com 1 de escudo." },
     { star: "Almizan", name: "Visão Aguda", desc: "O Olhar de Altair deixa o alvo marcado." },
     { star: "Al Thalimain Prior", name: "Voo Rasante", desc: "A Rapina custa 3 cargas." },
-    { star: "Tarazed", name: "Garras de Ferro", desc: "A Rapina larga o inimigo a até 4 casas, e a queda fere 4." },
+    { star: "Tarazed", name: "Garras de Ferro", desc: "A Rapina larga o inimigo a até 4 casas, e a queda fere +2." },
     { star: "Altair", name: "Raio de Altair", desc: "O Olhar de Altair fere todos os inimigos da linha escolhida, até a borda." },
   ],
   andromeda: [
@@ -253,7 +253,7 @@ const SPECIAL: Partial<Record<HeroId, Special[]>> = {
     { star: "γ Phe", name: "Cinzas Quentes", desc: "As Cinzas ferem 4 e curam 3." },
     { star: "β Phe", name: "Queimadura", desc: "O alvo da Labareda fica envenenado por 2 rodadas." },
     { star: "ε Phe", name: "Asas Rápidas", desc: "O Voo de Fogo custa 3 cargas." },
-    { star: "δ Phe", name: "Rastro de Fogo", desc: "O Voo de Fogo alcança 5 casas e fere 3 cada inimigo." },
+    { star: "δ Phe", name: "Rastro de Fogo", desc: "O Voo de Fogo alcança 5 casas e fere +1 cada inimigo." },
     { star: "Ankaa", name: "Renascer", desc: "Uma vez por luta, ao cair, a Fênix explode em Cinzas e renasce com metade do HP." },
   ],
   hercules: [
@@ -261,7 +261,7 @@ const SPECIAL: Partial<Record<HeroId, Special[]>> = {
     { star: "Rutilicus", name: "Pele do Leão", desc: "Cada abate do Hércules dá 2 de escudo a ele." },
     { star: "Rasalgethi", name: "Doze Trabalhos", desc: "Os Trabalhos vão até +5 de ataque." },
     { star: "π Her", name: "Braço Forte", desc: "O Segura o Céu custa 3 cargas." },
-    { star: "Kornephoros", name: "Atlas", desc: "O inimigo arremessado pelo Segura o Céu leva dano igual ao ataque do Hércules." },
+    { star: "Kornephoros", name: "Atlas", desc: "Os inimigos colados onde o arremessado pelo Segura o Céu cai levam o ataque do Hércules." },
     { name: "Semideus", desc: "A Clava golpeia todos os inimigos colados e empurra cada um 2 casas para longe." },
   ],
   hidra: [
@@ -277,7 +277,7 @@ const SPECIAL: Partial<Record<HeroId, Special[]>> = {
     { star: "Alcyone", name: "Verão Forte", desc: "O Verão dá 2 de escudo." },
     { star: "Aldebaran", name: "Pancada", desc: "O Bastão fere 2 o inimigo empurrado." },
     { star: "Bellatrix", name: "Chuva Cedo", desc: "A Chegada das Chuvas custa 3 cargas." },
-    { star: "Betelgeuse", name: "Tempestade", desc: "Inimigos que a Chegada das Chuvas troca de lado levam 2 de dano." },
+    { star: "Betelgeuse", name: "Tempestade", desc: "Inimigos que a Chegada das Chuvas troca de lado levam +2 de dano." },
     { star: "Rigel", name: "Verão Eterno", desc: "O Verão protege todos os aliados feridos, não só o mais ferido." },
   ],
   ofiuco: [
@@ -285,7 +285,7 @@ const SPECIAL: Partial<Record<HeroId, Special[]>> = {
     { star: "Sabik", name: "Escama Protetora", desc: "O aliado curado pelo Antídoto ganha 1 de escudo." },
     { star: "Yed Posterior", name: "Peçonha Viva", desc: "O veneno nos inimigos fere 3 por rodada em vez de 2." },
     { star: "Saik", name: "Serpente Pronta", desc: "O Bastão de Asclépio custa 3 cargas." },
-    { star: "Sinistra", name: "Serpente Longa", desc: "O Bastão de Asclépio cura 4 e envenena por 3 rodadas." },
+    { star: "Sinistra", name: "Serpente Longa", desc: "O Bastão de Asclépio cura +1 e envenena por 3 rodadas." },
     { star: "Rasalhague", name: "Serpentário Pleno", desc: "Cada cura do Ofiúco também envenena os inimigos colados no aliado curado." },
   ],
   pegaso: [
@@ -309,7 +309,7 @@ const SPECIAL: Partial<Record<HeroId, Special[]>> = {
     { star: "Electra", name: "Sete Irmãs", desc: "A Irmandade dá 2 de escudo." },
     { star: "Maia", name: "Cura Plena", desc: "O Aglomerado cura 3." },
     { star: "Merope", name: "Reencontro Rápido", desc: "O Reencontro custa 3 cargas." },
-    { star: "Atlas", name: "Pai Atlas", desc: "O Reencontro traz até 4 aliados e cura 4." },
+    { star: "Atlas", name: "Pai Atlas", desc: "O Reencontro traz até 4 aliados e cura +1." },
     { star: "Alcyone", name: "Irmandade Total", desc: "Toda cura das Plêiades dá o escudo da Irmandade, com HP cheio ou não." },
   ],
   ursa_maior: [
