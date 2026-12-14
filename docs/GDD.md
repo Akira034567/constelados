@@ -180,6 +180,7 @@ estrela nova, +5 Astrolábios; repetir, 20% dos Astrolábios (no mínimo 3) e um
 | arrastar o campo com zoom | move a vista (o ponto sob o dedo acompanha o dedo), sem passar da borda do tabuleiro; sem zoom, nada muda |
 | arrastar herói ou mira até a borda, com zoom | a vista anda sozinha para aquele lado (só para a borda para onde o dedo foi) |
 | botão ⤡ no alto do campo (só com zoom) | volta ao campo inteiro, deslizando; cada luta começa sem zoom |
+| primeira luta num campo de 9+ casas | uma dica no topo ensina a pinça; some ao fechar ou quando o jogador aproxima o campo pela primeira vez (e não volta) |
 | tocar num ataque da fila (chip), com zoom | além de mostrar o inimigo, a vista desliza até ele e as casas que ele vai acertar |
 
 **Câmera dirigida.** Com zoom, na vez do Eclipse, a vista desliza até cada inimigo que ataca (a

@@ -75,6 +75,7 @@ import {
   battleCode,
   battleMode,
   completeTutorial,
+  dismissTip,
   dropUnplayed,
   startFight,
   useMeta,
@@ -103,6 +104,7 @@ import { Button } from "../ui/Button";
 import { haptic, sfx, sfxStar, type Sound } from "../ui/feedback";
 import { EnemyPortrait, Portrait } from "../ui/Portrait";
 import { Sheet } from "../ui/Sheet";
+import { Tip } from "../ui/Tip";
 import { KIND_COLOR, SkillIcon } from "../ui/SkillIcon";
 import { setCampaignTrack, setExpeditionView } from "./Expedition";
 
@@ -212,6 +214,7 @@ export function Battle() {
             <Coach key="coach" step={coach} state={state} />
           )}
         </AnimatePresence>
+        {!coach && !outcome && state.w >= 9 && <PinchTip />}
       </div>
       <PhaseBanner phase={state.phase} turn={state.turn} />
       <div className="relative flex-1">
@@ -2044,6 +2047,22 @@ function ResultOverlay({ outcome }: { outcome: BattleReport }) {
         </div>
       </div>
     </motion.div>
+  );
+}
+
+/**
+ * Primeira luta num campo grande: ensina a pinça. Some quando o jogador fecha ou quando ele mesmo
+ * aproxima o campo (aprendeu).
+ */
+function PinchTip() {
+  const zoomed = useBoardView(isZoomed);
+  useEffect(() => {
+    if (zoomed) dismissTip("pinch");
+  }, [zoomed]);
+  return (
+    <Tip id="pinch" className="mx-3 mt-1.5">
+      Campo grande: <strong>pince</strong> (ou a roda do mouse) para aproximar e arraste para andar.
+    </Tip>
   );
 }
 
