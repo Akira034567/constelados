@@ -40,6 +40,8 @@ interface Props {
   reward: { label: string; items: ReactNode };
   open: boolean;
   lockedLabel: string;
+  /** Algo embaixo do botão de lutar (a varredura dos estágios de 3 estrelas). */
+  footer?: ReactNode;
   start(): BattleState;
   onClose(): void;
 }
@@ -193,6 +195,7 @@ export function FightPreview(p: Props) {
           </>
         )}
       </Button>
+      {p.footer}
     </div>
   );
 }

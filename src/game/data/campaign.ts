@@ -197,3 +197,11 @@ export const starBonus = (stage: StageDef) => round5(stage.fragments * 0.25);
 
 /** Prêmio de repetir um estágio já vencido. */
 export const replayReward = (stage: StageDef) => ({ fragments: round5(stage.fragments * 0.15), elixirs: Math.max(1, Math.ceil(stage.elixirs / 3)) });
+
+/**
+ * Varreduras por dia, somando todos os estágios. O limite (e a varredura não dar Fragmentos) é o que
+ * impede a Carta Celeste de virar fonte de gemas e de Elixires sem jogar.
+ */
+export const SWEEPS_PER_DAY = 10;
+/** O que uma varredura rende: os Elixires da repetição e nenhum Fragmento (a experiência vem à parte). */
+export const sweepReward = (stage: StageDef) => ({ elixirs: replayReward(stage).elixirs });

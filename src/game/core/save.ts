@@ -89,6 +89,13 @@ export interface DailyLogin {
   count: number;
 }
 
+/** Varreduras da Carta Celeste: o dia (de Brasília) e quantas já foram feitas nele. */
+export interface SweepLog {
+  /** −1: nunca varreu. */
+  day: number;
+  used: number;
+}
+
 /** Boas-vindas: quantos dos dez presentes já recebeu e o dia do último. */
 export interface WelcomeProgress {
   claimed: number;
@@ -192,6 +199,7 @@ export interface SaveData {
   challenge: ChallengeBattle | null;
   daily: DailyLogin;
   welcome: WelcomeProgress;
+  sweeps: SweepLog;
   /** Contador de lutas da Elite e do Evento (semente de cada uma). */
   challengeCount: number;
   settings: Settings;
@@ -235,6 +243,7 @@ export function createDefaultSave(seed = randomSeed(), now = new Date()): SaveDa
     challengeCount: 0,
     daily: { lastDay: -1, count: 0 },
     welcome: { claimed: 0, lastDay: -1 },
+    sweeps: { day: -1, used: 0 },
     settings: defaultSettings(),
     stats: { pulls: 0, battlesWon: 0, bossCleared: false },
     tutorial: { intro: false, battle: false, level: false },
@@ -417,6 +426,7 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
     claimed: [...new Set((Array.isArray(eventDoc.claimed) ? eventDoc.claimed : []).map((n) => num(n, -1, -1)))].filter((i) => i >= 0 && i < EVENT_MILESTONES.length),
   };
   const dailyDoc = isRecord(doc.daily) ? doc.daily : {};
+  const sweepsDoc = isRecord(doc.sweeps) ? doc.sweeps : {};
   const welcomeDoc = isRecord(doc.welcome) ? doc.welcome : {};
   const shopDoc = isRecord(doc.shop) ? doc.shop : {};
   const bought: Record<string, number> = {};
@@ -459,6 +469,7 @@ export function sanitizeSave(raw: unknown, now = new Date()): SaveData {
     challengeCount: num(doc.challengeCount, 0),
     daily: { lastDay: num(dailyDoc.lastDay, -1, -1), count: num(dailyDoc.count, 0) },
     welcome: { claimed: Math.min(WELCOME_GIFTS.length, num(welcomeDoc.claimed, 0)), lastDay: num(welcomeDoc.lastDay, -1, -1) },
+    sweeps: { day: num(sweepsDoc.day, -1, -1), used: num(sweepsDoc.used, 0) },
     settings: {
       quality,
       reducedMotion: bool(settingsDoc.reducedMotion, base.settings.reducedMotion),

@@ -92,6 +92,12 @@ do tabuleiro, quantos destroços há e a armadura e o escudo de cada inimigo.
   capítulo) e Elixires (3 + 2 por capítulo; o chefe, o triplo);
 - **cada estrela nova** (a 2ª e a 3ª): +25% dos Fragmentos do estágio;
 - **repetir um estágio vencido:** 15% dos Fragmentos e um terço dos Elixires.
+- **varredura** (só nos estágios com as 3 estrelas): a vitória sem jogar a luta, na folha do estágio,
+  1 de cada vez ou 5 de uma vez. Rende os Elixires da repetição e a experiência do esquadrão, **nunca
+  Fragmentos**, e só **10 por dia** somando todos os estágios (o dia vira à 0h de Brasília, como o
+  login diário; o contador fica no save). Por quê: sem isso, a Carta Celeste viraria fonte infinita de
+  gemas sem jogar, e de Elixires que tirariam o sentido das Nebulosas. Gema continua vindo de jogar:
+  primeira vitória, estrelas e a repetição jogada.
 
 A folha do estágio mostra os inimigos (com HP e ataque já reforçados), o nível médio do esquadrão
 contra o da luta ("Equilibrado", "Desafiador", "Muito difícil"), as três estrelas e os prêmios.

@@ -1,4 +1,4 @@
-import { chapterOf, CHAPTERS, replayReward, starBonus, STAGES, type ChapterDef, type StageDef } from "../data/campaign";
+import { chapterOf, CHAPTERS, replayReward, starBonus, STAGES, SWEEPS_PER_DAY, sweepReward, type ChapterDef, type StageDef } from "../data/campaign";
 import { ENCOUNTERS } from "../data/encounters";
 import { HEROES, type HeroId } from "../data/heroes";
 import { battleXp } from "../data/progression";
@@ -6,7 +6,8 @@ import { createBattle, type BattleState } from "./battle";
 import { squadSetup } from "./party";
 import { grantXp, type XpGain } from "./progression";
 import { seedState } from "./rng";
-import { battleInProgress, type SaveData } from "./save";
+import { dayNumber } from "../data/gifts";
+import { battleInProgress, squadMembers, type SaveData } from "./save";
 
 /** Luta de um estágio da Carta Celeste, guardada para sobreviver ao fechar o app. */
 export interface StageBattle {
@@ -116,6 +117,42 @@ export function finishStage(save: SaveData, battle: BattleState): StageOutcome {
   }
   save.stage = null;
   return { stage, won, stars, newStars, firstClear, fragments, elixirs, xp, unlocked, chapterCleared };
+}
+
+/** Varreduras que ainda dá para fazer hoje (todos os estágios somados; o dia vira à 0h de Brasília). */
+export const sweepsLeft = (save: Pick<SaveData, "sweeps">, now = new Date()) =>
+  save.sweeps.day === dayNumber(now) ? Math.max(0, SWEEPS_PER_DAY - save.sweeps.used) : SWEEPS_PER_DAY;
+
+/** O estágio aceita varredura: vencido e com as 3 estrelas. */
+export const sweepable = (save: SaveData, index: number) =>
+  index >= 0 && index < STAGES.length && index < save.campaign.cleared && (save.campaign.stars[index] ?? 0) >= 3;
+
+export interface SweepOutcome {
+  stage: StageDef;
+  /** Quantas varreduras saíram (pode ser menos que o pedido, no fim do limite do dia). */
+  times: number;
+  elixirs: number;
+  xp: XpGain[];
+}
+
+/**
+ * Varredura: a vitória de um estágio de 3 estrelas sem jogar a luta. Rende os Elixires da repetição e
+ * a experiência do esquadrão, **nunca Fragmentos**, e só `SWEEPS_PER_DAY` por dia, somando todos os
+ * estágios: quem quer gemas joga (a primeira vitória, as estrelas, a repetição jogada).
+ */
+export function sweepStage(save: SaveData, index: number, times = 1, now = new Date()): SweepOutcome {
+  const stage = STAGES[index];
+  const left = sweepsLeft(save, now);
+  if (!stage || !sweepable(save, index)) throw new Error(`estágio ${index} sem varredura (precisa das 3 estrelas)`);
+  if (left <= 0) throw new Error("as varreduras de hoje acabaram");
+  const n = Math.max(1, Math.min(Math.floor(times) || 1, left));
+  const today = dayNumber(now);
+  save.sweeps = { day: today, used: (save.sweeps.day === today ? save.sweeps.used : 0) + n };
+  const elixirs = sweepReward(stage).elixirs * n;
+  save.elixirs += elixirs;
+  const squad = squadMembers(save.squad).map((m) => m.heroId);
+  const xp = grantXp(save, squad, battleXp(stage.level, stage.boss) * n);
+  return { stage, times: n, elixirs, xp };
 }
 
 /** Capítulos abertos: o primeiro e os que vêm depois de um Eclipse vencido. */

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { battleSummary, type BattleState, type BattleSummary } from "../game/core/battle";
-import { finishStage, startStage as beginStage } from "../game/core/campaign";
+import { finishStage, startStage as beginStage, sweepStage, type SweepOutcome } from "../game/core/campaign";
 import { eliteUnlocked, finishElite, startElite as beginElite } from "../game/core/elite";
 import { finishProva, startProva as beginProva } from "../game/core/event";
 import { claimDaily, claimWelcome } from "../game/core/gifts";
@@ -211,6 +211,15 @@ export function dismissTip(id: string): void {
 }
 
 // ------------------------------------------------------------------ lutas
+
+/** Varre um estágio de 3 estrelas `times` vezes (até o limite do dia). */
+export function sweep(index: number, times = 1): SweepOutcome {
+  let outcome: SweepOutcome | null = null;
+  update((save) => {
+    outcome = sweepStage(save, index, times);
+  });
+  return outcome!;
+}
 
 /** Entra num estágio da Carta Celeste e devolve a luta para a tela carregar. */
 export function startStage(index: number): BattleState {

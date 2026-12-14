@@ -1,5 +1,6 @@
 import {
   Cloud,
+  FastForward,
   Lock,
   Map as MapIcon,
   Shield,
@@ -9,7 +10,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { eliteAny, eliteUnlocked, eliteWon } from "../game/core/elite";
-import { stageUnlocked } from "../game/core/campaign";
+import { stageUnlocked, sweepsLeft, type SweepOutcome } from "../game/core/campaign";
 import {
   CHAPTERS,
   replayReward,
@@ -17,6 +18,8 @@ import {
   stagesOf,
   STAR_RULES,
   starBonus,
+  SWEEPS_PER_DAY,
+  sweepReward,
   type ChapterDef,
   type StageDef,
 } from "../game/data/campaign";
@@ -28,8 +31,9 @@ import {
   eliteReplay,
   type EliteStageDef,
 } from "../game/data/elite";
-import { eliteCode, startElite, startStage, useMeta } from "../store/meta";
+import { eliteCode, startElite, startStage, sweep, useMeta } from "../store/meta";
 import { Astrolabes, Dust, Elixirs, Fragments } from "../ui/bits";
+import { Button } from "../ui/Button";
 import { haptic, sfx } from "../ui/feedback";
 import { OngoingBattle } from "../ui/OngoingBattle";
 import { Sheet } from "../ui/Sheet";
@@ -989,7 +993,64 @@ function StagePreview({
       lockedLabel="Vença o estágio anterior"
       start={() => startStage(stage.index)}
       onClose={onClose}
+      footer={won && <SweepBar stage={stage} stars={stars} />}
     />
+  );
+}
+
+/** Quantas varreduras o botão grande faz de uma vez. */
+const SWEEP_BATCH = 5;
+
+/**
+ * A varredura de um estágio de 3 estrelas: a vitória sem jogar, que rende os Elixires da repetição e
+ * a experiência do esquadrão, nunca Fragmentos, até um limite por dia somando todos os estágios.
+ */
+function SweepBar({ stage, stars }: { stage: StageDef; stars: number }) {
+  const left = useMeta((s) => sweepsLeft(s.save));
+  const [last, setLast] = useState<SweepOutcome | null>(null);
+  if (stars < 3)
+    return (
+      <p className="mt-2.5 flex items-center justify-center gap-1.5 text-[11.5px] text-faint">
+        <FastForward size={12} /> Com as 3 estrelas, este estágio ganha a varredura.
+      </p>
+    );
+  const batch = Math.min(SWEEP_BATCH, left);
+  const run = (times: number) => {
+    try {
+      setLast(sweep(stage.index, times));
+      sfx("elixir");
+      haptic("select");
+    } catch {
+      sfx("error");
+    }
+  };
+  return (
+    <div className="well mt-2 rounded-[16px] p-2.5" data-testid="sweep">
+      <div className="flex items-center gap-2 px-0.5 text-[12.5px] leading-tight whitespace-nowrap">
+        <FastForward size={15} className="shrink-0 text-cyan" />
+        <span className="font-semibold text-star">Varredura</span>
+        <span className="ml-auto text-dim">{left > 0 ? `${left} de ${SWEEPS_PER_DAY} hoje` : "voltam amanhã"}</span>
+      </div>
+      <p className="mt-0.5 pl-[25px] text-[11.5px] leading-snug text-dim">
+        Vitória sem jogar: <Elixirs value={sweepReward(stage).elixirs} size={11} /> e experiência cada, sem Fragmentos.
+      </p>
+      <div className="mt-2 flex gap-2">
+        <Button variant="glass" className="!min-h-10 flex-1 !rounded-full text-[13px]" sound={null} disabled={left === 0} onClick={() => run(1)}>
+          <FastForward size={14} /> Varrer
+        </Button>
+        {batch > 1 && (
+          <Button variant="glass" className="!min-h-10 flex-1 !rounded-full text-[13px]" sound={null} onClick={() => run(batch)}>
+            Varrer ×{batch}
+          </Button>
+        )}
+      </div>
+      {last && (
+        <p className="mt-1.5 text-center text-[11.5px] font-semibold text-heal" role="status">
+          {last.times === 1 ? "Varrido" : `Varrido ${last.times}×`}: +{last.elixirs} Elixires e +{last.xp[0]?.amount ?? 0} XP
+          para cada herói do esquadrão.
+        </p>
+      )}
+    </div>
   );
 }
 
