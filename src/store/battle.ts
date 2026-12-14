@@ -5,6 +5,7 @@ import {
   applyCommand,
   byId,
   canTransform,
+  intentCells,
   moveOptions,
   nearestTarget,
   same,
@@ -19,9 +20,10 @@ import {
   type StepResult,
 } from "../game/core/battle";
 import type { Dir, Pos } from "../game/core/types";
+import { boardBridge } from "../game/render/boardBridge";
 import { threatOn } from "../ui/battleInfo";
 import { battleSfx, haptic, sfx, stopBattleSfx } from "../ui/feedback";
-import { battleNow, battleRate, battleWait, HURRY_RATE, realTimeOf, setBattleRate } from "./battleClock";
+import { battleNow, battleRate, battleWait, clearSlow, HURRY_RATE, realTimeOf, setBattleRate, slowWindow } from "./battleClock";
 import { finishBattle, persistBattle, updateSettings, useMeta, type BattleReport } from "./meta";
 
 export interface FxItem {
@@ -129,8 +131,40 @@ function gap(event: BattleEvent): number {
   }
 }
 
-/** Agenda os eventos na linha do tempo (no relógio da batalha) e devolve quanto tudo dura. */
-function pushFx(events: BattleEvent[]): number {
+/** O golpe final: o relógio anda devagar em volta da queda do último inimigo (ms da batalha). */
+const FINALE = { before: 200, after: 320, rate: 0.35 };
+
+/**
+ * Câmera lenta e close no golpe que vence a luta: marca a janela lenta no relógio (antes de agendar
+ * os sons, para eles caírem junto) e o close da câmera em quem caiu por último. Devolve a hora em
+ * que a câmera terminou de voltar (o resultado só abre depois), ou 0 sem inimigo caindo.
+ */
+function markFinale(items: FxItem[], state: BattleState): number {
+  const last = [...items].reverse().find((i) => i.event.t === "death" && byId(state, i.event.id)?.side === "enemy");
+  if (!last || last.event.t !== "death") return 0;
+  const u = byId(state, last.event.id);
+  if (!u) return 0;
+  slowWindow(last.at - FINALE.before, last.at + FINALE.after, FINALE.rate);
+  const cue = {
+    at: last.at - FINALE.before,
+    rise: 200,
+    hold: FINALE.before + FINALE.after - 80,
+    fall: 420,
+    x: u.x,
+    y: u.y,
+    size: u.size,
+    zoom: 1.4,
+    pull: 0.6,
+  };
+  boardBridge.cues = [cue];
+  return cue.at + cue.rise + cue.hold + cue.fall;
+}
+
+/**
+ * Agenda os eventos na linha do tempo (no relógio da batalha) e devolve quanto tudo dura. `won`: o
+ * estado de um passo que venceu a luta (o golpe final ganha câmera lenta).
+ */
+function pushFx(events: BattleEvent[], won: BattleState | null = null): number {
   const now = battleNow();
   let t = 0;
   const items: FxItem[] = [];
@@ -138,6 +172,8 @@ function pushFx(events: BattleEvent[]): number {
     items.push({ seq: ++seq, at: now + t, event });
     t += gap(event);
   }
+  // O golpe final segura o fim da luta até a câmera voltar.
+  if (won) t = Math.max(t, markFinale(items, won) - now);
   const keep = get().fx.filter((item) => item.at > now - 2500);
   set({ fx: [...keep, ...items] });
   // Cada som no instante em que a animação dele começa (na hora da página, no ritmo de agora).
@@ -150,7 +186,7 @@ function pushFx(events: BattleEvent[]): number {
   );
   if (ult) haptic("heavy");
   const hit = items.find((i) => i.event.t === "damage");
-  if (hit) setTimeout(() => haptic("hit"), Math.max(0, (hit.at - now) / battleRate()));
+  if (hit) setTimeout(() => haptic("hit"), Math.max(0, realTimeOf(hit.at) - performance.now()));
   return t;
 }
 
@@ -178,6 +214,9 @@ export function loadBattle(state: BattleState): void {
   session++;
   queued = null;
   setBattleRate(1);
+  clearSlow();
+  boardBridge.cues = [];
+  boardBridge.follow?.(null);
   set({
     state,
     selectedId: null,
@@ -199,7 +238,8 @@ export function loadBattle(state: BattleState): void {
 }
 
 function commit(result: StepResult, opts: { keepUndo?: boolean } = {}): number {
-  const duration = pushFx(result.events);
+  const won = result.state.phase === "won" && !get().finished;
+  const duration = pushFx(result.events, won ? result.state : null);
   set((s) => ({ state: result.state, undo: opts.keepUndo ? s.undo : [] }));
   if (result.state.phase === "player") persistBattle(result.state);
   checkEnd(duration);
@@ -223,6 +263,7 @@ function checkEnd(delay: number): void {
     .then(() => {
     if (current !== session) return;
     setBattleRate(1);
+    clearSlow();
     const outcome = finishBattle(state);
     sfx(outcome.won ? "victory" : "defeat");
     haptic(outcome.won ? 5 : "heavy");
@@ -559,6 +600,22 @@ export function endTurn(): void {
 /** A velocidade escolhida para a vez do Eclipse (1×, 2× ou 3×). */
 const enemySpeed = (): number => useMeta.getState().save.settings.battleSpeed;
 
+/** Quem ataca agora na vez do Eclipse: as casas da peça e as do golpe (para a câmera ir até lá). */
+function actingCells(state: BattleState): Pos[] | null {
+  for (let i = state.enemyCursor; i < state.intents.length; i++) {
+    const intent = state.intents[i]!;
+    const u = byId(state, intent.unitId);
+    if (!u || u.hp <= 0) continue;
+    const own: Pos[] = [];
+    for (let dx = 0; dx < u.size; dx++) for (let dy = 0; dy < u.size; dy++) own.push({ x: u.x + dx, y: u.y + dy });
+    return [...own, ...intentCells(state, intent)];
+  }
+  return null;
+}
+
+/** Quanto a câmera leva para chegar em quem ataca, antes do golpe sair (ms da batalha). */
+const FOLLOW_LEAD = 240;
+
 /**
  * A fase inimiga anda um ataque por vez, com pausa para cada um ser lido, no ritmo escolhido (o
  * relógio da batalha corre 1×, 2× ou 3×). Um toque no campo apressa o ataque em curso.
@@ -571,12 +628,18 @@ async function runEnemyPhase(current: number): Promise<void> {
   while (state && state.phase === "enemy") {
     if (current !== session) return;
     setBattleRate(enemySpeed());
+    // Com zoom, a vista vai até quem ataca (e o que ele acerta) antes do golpe sair.
+    if (boardBridge.follow?.(actingCells(state))) {
+      await battleWait(FOLLOW_LEAD);
+      if (current !== session) return;
+    }
     const result = advanceEnemyPhase(state);
     const duration = commit(result);
     state = result.state;
     await battleWait(duration + 260);
   }
   if (current !== session) return;
+  boardBridge.follow?.(null);
   if (!get().finished) {
     setBattleRate(1);
     set({ busy: false, selectedId: state ? nextReady(state) : null });
@@ -669,6 +732,9 @@ export function setDrag(id: string | null, hovered: Pos | null = null): void {
 export function leaveBattle(): void {
   session++;
   setBattleRate(1);
+  clearSlow();
+  boardBridge.cues = [];
+  boardBridge.follow?.(null);
   stopBattleSfx();
   aimBase = null;
   queued = null;

@@ -34,7 +34,9 @@ import { useNav } from "../app/nav";
 import {
   canTransform,
   canUse,
+  cells,
   heroes,
+  intentCells,
   skillLogic,
   threatens,
   type BattleState,
@@ -703,7 +705,13 @@ function IntentChip({ info, selected }: { info: IntentInfo; selected: boolean })
       type="button"
       role="listitem"
       whileTap={{ scale: 0.94 }}
-      onClick={() => (selected ? focusReady() : select(info.unit.id))}
+      onClick={() => {
+        // Com zoom, a vista vai até o inimigo e as casas que ele vai acertar.
+        const state = useBattle.getState().state;
+        if (!selected && state) boardBridge.focus?.([...cells(info.unit), ...intentCells(state, info.intent)]);
+        if (selected) focusReady();
+        else select(info.unit.id);
+      }}
       animate={{ scale: info.current ? 1.06 : 1, opacity: info.done ? 0.4 : 1 }}
       className={`flex h-9 shrink-0 items-center gap-1.5 rounded-full py-1 pr-2 pl-1 text-[12px] font-extrabold ${
         info.current ? "bg-danger text-white" : selected ? "bg-danger/25 ring-1 ring-danger" : "glass"

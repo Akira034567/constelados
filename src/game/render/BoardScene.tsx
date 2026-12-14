@@ -214,11 +214,125 @@ function viewKeeping(anchor: THREE.Vector3, clientX: number, clientY: number, zo
   setView(z, view.panX + anchor.x - under.x, view.panZ + anchor.z - under.z);
 }
 
+// ------------------------------------------------------------------ câmera dirigida
+
+/** O deslocamento que põe estas casas no meio do vão livre da tela, com o zoom dado (dentro dos limites). */
+function panToCenter(cells: Pos[], zoom: number): { panX: number; panZ: number } | null {
+  const dom = framing.dom;
+  const limits = panLimits(zoom);
+  if (!dom || !limits || cells.length === 0) return null;
+  const rect = dom.getBoundingClientRect();
+  const top = rect.top + boardBridge.insets.top;
+  const bottom = Math.max(top + 40, rect.bottom - boardBridge.insets.bottom);
+  // O chão sob o meio do vão com a vista centrada: deslocar a vista desloca esse ponto igual.
+  const center = groundUnder((rect.left + rect.right) / 2, (top + bottom) / 2, zoom, 0, 0);
+  if (!center) return null;
+  const xs = cells.map((c) => c.x);
+  const ys = cells.map((c) => c.y);
+  const mid = toWorld((Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2);
+  return { panX: clamp(mid.x - center.x, limits.x), panZ: clamp(mid.z - center.z, limits.z) };
+}
+
+type ViewPose = { zoom: number; panX: number; panZ: number };
+const samePose = (a: ViewPose, b: ViewPose | null) =>
+  !!b && Math.abs(a.zoom - b.zoom) < 1e-4 && Math.abs(a.panX - b.panX) < 1e-4 && Math.abs(a.panZ - b.panZ) < 1e-4;
+
+/**
+ * A câmera da vez do Eclipse. Com zoom, a vista desliza até quem ataca (e as casas que ele acerta)
+ * e, no fim da vez, volta para onde o jogador tinha deixado. Se o jogador mexe na vista no meio
+ * (pinça, arrasto, o botão de voltar ao campo inteiro), a câmera solta: a vista fica com ele.
+ */
+const director: { saved: ViewPose | null; wrote: ViewPose | null; yielded: boolean } = { saved: null, wrote: null, yielded: false };
+
+function directTo(pose: ViewPose) {
+  director.wrote = pose;
+  useBoardView.setState({ ...pose, ease: true });
+}
+
+function follow(cells: Pos[] | null): boolean {
+  if (!cells) {
+    if (director.saved && !director.yielded) directTo(director.saved);
+    director.saved = director.wrote = null;
+    director.yielded = false;
+    return false;
+  }
+  if (director.yielded) return false;
+  const view = useBoardView.getState();
+  if (!director.saved) {
+    if (!isZoomed(view)) return false;
+    director.saved = { zoom: view.zoom, panX: view.panX, panZ: view.panZ };
+  }
+  const pan = panToCenter(cells, view.zoom);
+  if (!pan) return false;
+  const moved = Math.hypot(pan.panX - view.panX, pan.panZ - view.panZ) > 0.25;
+  directTo({ zoom: view.zoom, ...pan });
+  return moved;
+}
+
+/** Toque no chip da intenção, com zoom: a vista vai até o inimigo e o que ele acerta, e fica lá. */
+function focus(cells: Pos[]) {
+  const view = useBoardView.getState();
+  if (!isZoomed(view)) return;
+  const pan = panToCenter(cells, view.zoom);
+  if (pan) useBoardView.setState({ zoom: view.zoom, ...pan, ease: true });
+}
+
+/** O close da ultimate: a câmera chega perto de quem a usa e volta enquanto o golpe sai. */
+const ULT_CLOSE = { rise: 220, hold: 320, fall: 480, zoom: 1.3, pull: 0.55 };
+
+const smoothstep = (t: number) => t * t * (3 - 2 * t);
+/** De 0 a 1 e de volta: sobe em `rise`, fica `hold` e desce em `fall`. */
+function envelope(t: number, rise: number, hold: number, fall: number): number {
+  if (t <= 0 || t >= rise + hold + fall) return 0;
+  if (t < rise) return smoothstep(t / rise);
+  if (t < rise + hold) return 1;
+  return 1 - smoothstep((t - rise - hold) / fall);
+}
+
+/** O close de agora (o mais forte, se houver dois): a ultimate e o golpe final. */
+function cinemaCue(now: number): { x: number; z: number; w: number; zoom: number; pull: number } | null {
+  const { fx, state } = useBattle.getState();
+  if (!state) return null;
+  let best: { x: number; z: number; w: number; zoom: number; pull: number } | null = null;
+  for (const f of fx) {
+    if (f.event.t !== "ult" && f.event.t !== "supernova") continue;
+    const w = envelope(now - f.at, ULT_CLOSE.rise, ULT_CLOSE.hold, ULT_CLOSE.fall);
+    const u = w > 0 ? byId(state, f.event.id) : undefined;
+    if (!u || (best && best.w >= w)) continue;
+    const p = toWorld(u.x, u.y, u.size);
+    best = { x: p.x, z: p.z, w, zoom: ULT_CLOSE.zoom, pull: ULT_CLOSE.pull };
+  }
+  for (const c of boardBridge.cues) {
+    const w = envelope(now - c.at, c.rise, c.hold, c.fall);
+    if (w <= 0 || (best && best.w >= w)) continue;
+    const p = toWorld(c.x, c.y, c.size);
+    best = { x: p.x, z: p.z, w, zoom: c.zoom, pull: c.pull };
+  }
+  return best;
+}
+
 function BattleCamera() {
   const { camera, size, gl } = useThree();
   const reduced = useReducedMotion();
   const framed = useRef("");
   const shown = useRef({ zoom: 1, panX: 0, panZ: 0 });
+
+  // A câmera dirigida: a vez do Eclipse e o chip da intenção. Qualquer mudança na vista que não foi
+  // dela (o jogador mexeu) solta a câmera até a vez acabar.
+  useEffect(() => {
+    boardBridge.follow = follow;
+    boardBridge.focus = focus;
+    const unsubscribe = useBoardView.subscribe((v) => {
+      if (director.saved && !director.yielded && !samePose(v, director.wrote)) director.yielded = true;
+    });
+    return () => {
+      unsubscribe();
+      if (boardBridge.follow === follow) delete boardBridge.follow;
+      if (boardBridge.focus === focus) delete boardBridge.focus;
+      director.saved = director.wrote = null;
+      director.yielded = false;
+    };
+  }, []);
 
   useEffect(() => {
     const cam = camera as THREE.PerspectiveCamera;
@@ -254,8 +368,16 @@ function BattleCamera() {
       s.panX = view.panX;
       s.panZ = view.panZ;
     }
-    const look = placeCamera(cam, s.zoom, s.panX, s.panZ);
     const now = battleNow();
+    // Os closes passageiros (ultimate, golpe final) vão por cima da vista, sem mexer nela.
+    let { zoom, panX, panZ } = s;
+    const cue = reduced ? null : cinemaCue(now);
+    if (cue) {
+      zoom *= 1 + (cue.zoom - 1) * cue.w;
+      panX += (cue.x - (LOOK.x + panX)) * cue.pull * cue.w;
+      panZ += (cue.z - (LOOK.z + panZ)) * cue.pull * cue.w;
+    }
+    const look = placeCamera(cam, zoom, panX, panZ);
     const shake = useBattle
       .getState()
       .fx.filter((f) => f.event.t === "damage" && now >= f.at && now - f.at < 180)

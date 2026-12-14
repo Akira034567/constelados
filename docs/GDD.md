@@ -180,6 +180,17 @@ estrela nova, +5 Astrolábios; repetir, 20% dos Astrolábios (no mínimo 3) e um
 | arrastar o campo com zoom | move a vista (o ponto sob o dedo acompanha o dedo), sem passar da borda do tabuleiro; sem zoom, nada muda |
 | arrastar herói ou mira até a borda, com zoom | a vista anda sozinha para aquele lado (só para a borda para onde o dedo foi) |
 | botão ⤡ no alto do campo (só com zoom) | volta ao campo inteiro, deslizando; cada luta começa sem zoom |
+| tocar num ataque da fila (chip), com zoom | além de mostrar o inimigo, a vista desliza até ele e as casas que ele vai acertar |
+
+**Câmera dirigida.** Com zoom, na vez do Eclipse, a vista desliza até cada inimigo que ataca (a
+peça e as casas do golpe, dentro da borda do tabuleiro), dá um respiro para chegar antes do golpe e,
+no fim da vez, volta para onde o jogador tinha deixado. Se o jogador mexe na vista no meio (pinça,
+arrasto, ⤡), a câmera solta e a vista fica com ele. Sem zoom, a câmera não anda. Por cima da vista,
+sem mexer nela, há dois closes passageiros (fora com movimento reduzido): a **ultimate** aproxima
+1,3× de quem a usa e volta enquanto o golpe sai, e o **golpe final** — o que derruba o último
+inimigo — aproxima 1,4× de quem cai, em **câmera lenta** (0,35× por meio segundo em volta da
+queda). A câmera lenta é uma janela marcada de antemão no relógio da batalha, então os sons do
+golpe caem junto com a cena, e o resultado só abre depois de a câmera voltar.
 
 **Miniatura na ficha do herói.** Arrastar gira a miniatura; pinçar (ou a roda do mouse, ou os botões
 + e −) aproxima até 3×, com a câmera indo do corpo inteiro ao rosto; toque duplo alterna entre corpo
