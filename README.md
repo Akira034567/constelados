@@ -92,8 +92,11 @@ réplica mais cara (a Arena) fica perto de 0,1 s.
 3. Authentication → URL Configuration: Site URL `https://akira034567.github.io/constelados/` e, nos
    Redirect URLs, o mesmo endereço e os de desenvolvimento (`http://localhost:*`).
 4. No GitHub, Settings → Secrets and variables → Actions:
-   - **Variables:** `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` (Project Settings → API);
-   - **Secrets:** `SUPABASE_ACCESS_TOKEN` (Account → Access Tokens), `SUPABASE_DB_PASSWORD` (a senha
+   - **Variables:** `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` (a chave publicável, `sb_publishable_…`,
+     em Project Settings → API Keys) e `SUPABASE_POOLER_HOST` (Connect → Direct → Session pooler,
+     o `host`: o runner do GitHub só tem IPv4, e o host direto do banco só IPv6);
+   - **Secrets:** `SUPABASE_ACCESS_TOKEN` (Account → Access Tokens; escopo só no projeto, com
+     Edge Functions em Read and write), `SUPABASE_DB_PASSWORD` (a senha
      do banco) e `SUPABASE_PROJECT_REF` (o id do projeto, na URL do painel).
 5. Rodar o workflow **Deploy do servidor (Supabase)** (Actions → Run workflow), que aplica as
    migrations e publica a função. Depois ele roda sozinho a cada push em `main` que mexa no servidor
