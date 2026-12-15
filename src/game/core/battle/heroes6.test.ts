@@ -154,13 +154,13 @@ describe("★6 Nova", () => {
     const hive = board([hero("cancer", 2, 3, { facing: UP }), hero("corvo", 2, 4), foe("fragmento", 0, 0)]);
     startPlayerTurn(ctxOf(hive));
     expect(byId(hive, "h:corvo")!.shield).toBe(1);
-    const near = foe("fragmento", 2, 3);
-    const far = foe("fragmento", 2, 0);
+    const near = foe("fragmento", 2, 3, { hp: 9, maxHp: 9 });
+    const far = foe("fragmento", 2, 0, { hp: 9, maxHp: 9 });
     const tide = runUlt(board([hero("cancer", 2, 5, { ult: 4 }), near, far]), "cancer", { x: 2, y: 4 });
     expect(at(tide, near.id)).toEqual({ x: 2, y: 4 });
     expect(at(tide, far.id)).toEqual({ x: 2, y: 3 });
-    // Os puxados levam o ataque do Câncer (3).
-    expect([hp(tide, near.id), hp(tide, far.id)]).toEqual([2, 2]);
+    // Os puxados levam o ataque do Câncer (3) + 2.
+    expect([hp(tide, near.id), hp(tide, far.id)]).toEqual([4, 4]);
     expect(byId(tide, "h:cancer")!.facing).toBe(UP);
   });
 

@@ -47,12 +47,12 @@ describe("Águia", () => {
 });
 
 describe("Andrômeda", () => {
-  it("Almach e Correntes do Mar: o puxado leva 1 por casa e, preso, +1 de tudo", () => {
+  it("Almach e Correntes do Mar: o puxado leva +1 por casa e, preso, +1 de tudo", () => {
     const f = tank(2, 1);
     const s = play(board([hero("andromeda", 2, 5, { awakening: 6 }), f]), "andromeda", { x: 2, y: 1 }).state;
     expect(at(s, f.id)).toEqual({ x: 2, y: 4 });
-    // 3 casas arrastadas, +1 por estar preso.
-    expect(hp(s, f.id)).toBe(16);
+    // Metade do ataque (1) e 3 casas arrastadas, cada golpe +1 por estar preso.
+    expect(hp(s, f.id)).toBe(20 - (1 + 1) - (3 + 1));
   });
 
   it("Mirach: aliado puxado pela Corrente ganha 2 de escudo", () => {
@@ -318,11 +318,12 @@ describe("Homem Velho", () => {
     expect(byId(s, "h:homem_velho")!.shield).toBe(0);
   });
 
-  it("Aldebaran: o Bastão fere 2", () => {
+  it("Aldebaran: o Bastão fere +2", () => {
     const f = tank(2, 2);
     const s = play(board([hero("homem_velho", 2, 4, { awakening: 3 }), f]), "homem_velho", { x: 2, y: 2 }, { x: 1, y: 2 }).state;
     expect(at(s, f.id)).toEqual({ x: 1, y: 2 });
-    expect(hp(s, f.id)).toBe(18);
+    // Metade do ataque (1) + 2, num golpe só.
+    expect(hp(s, f.id)).toBe(17);
   });
 });
 

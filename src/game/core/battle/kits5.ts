@@ -60,6 +60,13 @@ function pushAway(ctx: Ctx, from: Pos, units: Unit[], opts: { steps?: number; bo
 }
 
 /**
+ * Metade do ataque, para cima: o que as habilidades de puxar e empurrar (Corrente, Tragada, Cajado,
+ * Bastão) causam no inimigo deslocado. Sem fogo amigo, deslocar um inimigo para a frente de outro
+ * deixou de feri-lo; este golpe é o que repõe esse valor.
+ */
+export const meioAtaque = (u: Unit) => Math.ceil(u.atk / 2);
+
+/**
  * Puxa para colado o primeiro alvo em linha a até `range` (Corrente, Tragada, Cajado). O alcance pode
  * depender do herói (Despertares); `after` recebe quantas casas o alvo foi arrastado.
  */
@@ -580,7 +587,7 @@ const hidraUlt = selfCast(
 
 // ------------------------------------------------------------------ Homem Velho
 
-/** Bastão: empurra 1 casa, para o lado que quiser, um inimigo a até 2 casas (Hatysa, 1º Despertar: 3; Aldebaran, 3º: e fere 2). */
+/** Bastão: empurra 1 casa, para o lado que quiser, um inimigo a até 2 casas, e o fere com metade do ataque (Hatysa, 1º Despertar: 3 casas; Aldebaran, 3º: +2 de dano). */
 const homemVelho: SkillLogic = {
   steps: 2,
   aim: "cell",
@@ -595,10 +602,9 @@ const homemVelho: SkillLogic = {
     attackFx(ctx, u, first!, "magic");
     if (aw(u, 1) && manhattan(first!, here(u)) > 2) proc(ctx, u, 1);
     push(ctx, target, dirOf(first!, second!), { source: u });
-    if (aw(u, 3) && alive(target)) {
-      proc(ctx, u, 3);
-      damage(ctx, target, 2, { source: u, via: "ranged" });
-    }
+    if (!alive(target)) return;
+    if (aw(u, 3)) proc(ctx, u, 3);
+    damage(ctx, target, meioAtaque(u) + (aw(u, 3) ? 2 : 0), { source: u, via: "ranged" });
   },
 };
 
@@ -876,8 +882,9 @@ const ursaMenorUlt = selfCast("gold", (ctx, u) => {
 
 export const KITS5 = {
   aguia: { skill: aguia, ult: aguiaUlt },
-  // Corrente: puxa uma unidade a até 4 em linha (Nembus, 1º: 5). Elos: inimigo puxado por ela fica
-  // preso (Almach, 2º: e leva 1 por casa arrastada). Mirach (3º): aliado puxado ganha 2 de escudo.
+  // Corrente: puxa uma unidade a até 4 em linha (Nembus, 1º: 5); o inimigo puxado leva metade do
+  // ataque dela. Elos: inimigo puxado por ela fica preso (Almach, 2º: e leva +1 por casa arrastada).
+  // Mirach (3º): aliado puxado ganha 2 de escudo.
   andromeda: {
     skill: lasso((u) => (aw(u, 1) ? 5 : 4), {
       anyone: true,
@@ -891,7 +898,8 @@ export const KITS5 = {
         }
         if (!isFoe(target, u)) return;
         root(ctx, target);
-        if (aw(u, 2) && moved > 0) {
+        if (alive(target)) damage(ctx, target, meioAtaque(u), { source: u, via: "pull" });
+        if (aw(u, 2) && moved > 0 && alive(target)) {
           proc(ctx, u, 2);
           damage(ctx, target, moved, { source: u, via: "pull" });
         }
@@ -900,15 +908,15 @@ export const KITS5 = {
     ult: andromedaUlt,
   },
   argo_navis: { skill: argo, ult: argoUlt },
-  // Tragada: puxa para colado um inimigo a até 3 em linha (Menkar, 1º: 4). Diphda (2º): ele leva o
-  // ataque dela. Dheneb (3º): ela ganha 2 de escudo.
+  // Tragada: puxa para colado um inimigo a até 3 em linha (Menkar, 1º: 4), que leva metade do ataque
+  // dela. Diphda (2º): o ataque inteiro. Dheneb (3º): ela ganha 2 de escudo.
   baleia: {
     skill: lasso((u) => (aw(u, 1) ? 4 : 3), {
       base: 3,
       after(ctx, u, target) {
-        if (aw(u, 2) && alive(target)) {
-          proc(ctx, u, 2);
-          damage(ctx, target, u.atk, { source: u });
+        if (alive(target)) {
+          if (aw(u, 2)) proc(ctx, u, 2);
+          damage(ctx, target, aw(u, 2) ? u.atk : meioAtaque(u), { source: u });
         }
         if (!aw(u, 3)) return;
         proc(ctx, u, 3);
@@ -917,15 +925,16 @@ export const KITS5 = {
     }),
     ult: baleiaUlt,
   },
-  // Cajado: puxa um inimigo a até 2 em linha (Izar, 1º: 3); ele passa a mirar o Boieiro. Muphrid
-  // (2º): o cajado bate. Seginus (3º): os inimigos colados nele também viram para o Boieiro.
+  // Cajado: puxa um inimigo a até 2 em linha (Izar, 1º: 3), que leva metade do ataque dele e passa
+  // a mirar o Boieiro. Muphrid (2º): o ataque inteiro. Seginus (3º): os inimigos colados nele também
+  // viram para o Boieiro.
   boieiro: {
     skill: lasso((u) => (aw(u, 1) ? 3 : 2), {
       base: 2,
       after(ctx, u, target) {
-        if (aw(u, 2) && alive(target)) {
-          proc(ctx, u, 2);
-          damage(ctx, target, u.atk, { source: u });
+        if (alive(target)) {
+          if (aw(u, 2)) proc(ctx, u, 2);
+          damage(ctx, target, aw(u, 2) ? u.atk : meioAtaque(u), { source: u });
         }
         const herd = aw(u, 3) ? foesOf(ctx.s, u).filter((e) => e !== target && isAdjacent(e, target)) : [];
         if (herd.length > 0) proc(ctx, u, 3);

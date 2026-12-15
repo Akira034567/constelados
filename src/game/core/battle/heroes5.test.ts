@@ -32,14 +32,17 @@ describe("★5 Supergigante", () => {
     expect(hp(s, f.id)).toBe(3);
   });
 
-  it("Andrômeda — Corrente puxa qualquer unidade; Elos: o inimigo puxado fica preso", () => {
+  it("Andrômeda — Corrente puxa qualquer unidade e fere o inimigo com metade do ataque; Elos: ele fica preso", () => {
     const f = foe("fragmento", 2, 1);
     const s = run(board([hero("andromeda", 2, 5), f]), "andromeda", { x: 2, y: 1 });
     expect(at(s, f.id)).toEqual({ x: 2, y: 4 });
     expect(byId(s, f.id)!.rooted).toBe(2);
+    // Metade do ataque dela (2), para cima.
+    expect(hp(s, f.id)).toBe(4);
     const ally = run(board([hero("andromeda", 2, 5), hero("corvo", 0, 5), foe("fragmento", 4, 0)]), "andromeda", { x: 0, y: 5 });
     expect(at(ally, "h:corvo")).toEqual({ x: 1, y: 5 });
     expect(byId(ally, "h:corvo")!.rooted ?? 0).toBe(0);
+    expect(hp(ally, "h:corvo")).toBe(CORVO);
   });
 
   it("Andrômeda — Galáxia Vizinha puxa quem está a 2 casas e fere os inimigos puxados; colisões +1", () => {
@@ -72,10 +75,15 @@ describe("★5 Supergigante", () => {
     expect(at(s, f.id)).toEqual({ x: 2, y: 0 });
   });
 
-  it("Baleia — Tragada puxa até 3; Mira: armadura 2 nas ímpares, +1 de dano nas pares", () => {
+  it("Baleia — Tragada puxa até 3 e fere com metade do ataque; Mira: armadura 2 nas ímpares, +1 de dano nas pares", () => {
     const f = foe("fragmento", 2, 2);
     const s0 = board([hero("baleia", 2, 5), f]);
-    expect(at(run(s0, "baleia", { x: 2, y: 2 }), f.id)).toEqual({ x: 2, y: 4 });
+    const pulled = run(s0, "baleia", { x: 2, y: 2 });
+    expect(at(pulled, f.id)).toEqual({ x: 2, y: 4 });
+    expect(hp(pulled, f.id)).toBe(4);
+    // A metade arredonda para cima: com 3 de ataque, 2.
+    const g = foe("fragmento", 2, 2);
+    expect(hp(run(board([hero("baleia", 2, 5, { atk: 3 }), g]), "baleia", { x: 2, y: 2 }), g.id)).toBe(3);
     expect(armorOf(s0, byId(s0, "h:baleia")!)).toBe(2);
     const even = { ...s0, turn: 2 };
     expect(armorOf(even, byId(even, "h:baleia")!)).toBe(1);
@@ -92,10 +100,11 @@ describe("★5 Supergigante", () => {
     expect(hp(s, "h:corvo")).toBe(CORVO);
   });
 
-  it("Boieiro — Cajado puxa e provoca; Arcturo: escudo por inimigo que o mira", () => {
+  it("Boieiro — Cajado puxa, fere com metade do ataque e provoca; Arcturo: escudo por inimigo que o mira", () => {
     const f = foe("fragmento", 2, 3);
     const s = run(board([hero("boieiro", 2, 5), f], [{ unitId: f.id, kind: "strike", dir: LEFT }]), "boieiro", { x: 2, y: 3 });
     expect(at(s, f.id)).toEqual({ x: 2, y: 4 });
+    expect(hp(s, f.id)).toBe(4);
     expect(s.intents[0]!.dir).toBe(DOWN);
     const ctx = ctxOf(s);
     startPlayerTurn(ctx);
@@ -261,10 +270,11 @@ describe("★5 Supergigante", () => {
     expect(byId(s, far.id)!.rooted ?? 0).toBe(0);
   });
 
-  it("Homem Velho — Bastão empurra para qualquer lado; Verão: escudo no mais ferido", () => {
+  it("Homem Velho — Bastão empurra para qualquer lado e fere com metade do ataque; Verão: escudo no mais ferido", () => {
     const f = foe("fragmento", 2, 3);
     const s = run(board([hero("homem_velho", 2, 5), f]), "homem_velho", { x: 2, y: 3 }, { x: 1, y: 3 });
     expect(at(s, f.id)).toEqual({ x: 1, y: 3 });
+    expect(hp(s, f.id)).toBe(4);
     const s1 = board([hero("homem_velho", 2, 5), hero("corvo", 0, 5, { hp: 2 }), hero("lince", 4, 5, { hp: 10 }), foe("fragmento", 0, 0)]);
     startPlayerTurn(ctxOf(s1));
     expect(byId(s1, "h:corvo")!.shield).toBe(1);

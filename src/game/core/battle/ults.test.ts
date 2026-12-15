@@ -70,7 +70,7 @@ describe("ults", () => {
     const far = tank(2, 0);
     const s = runUlt(board([hero("cancer", 2, 5, { ult: 3, awakening: 5 }), far]), "cancer", { x: 2, y: 4 });
     expect(at(s, far.id)).toEqual({ x: 2, y: 4 });
-    expect(hp(s, far.id)).toBe(17);
+    expect(hp(s, far.id)).toBe(15);
     expect(byId(s, far.id)!.rooted).toBe(2);
   });
 

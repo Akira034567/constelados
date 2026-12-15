@@ -274,7 +274,7 @@ const cancer: SkillLogic = {
   },
 };
 
-/** Maré Alta: vira para o lado escolhido, puxa para colados todos os inimigos em linha à frente e os belisca com o ataque (Tarf, 5º: e ficam presos). */
+/** Maré Alta: vira para o lado escolhido, puxa para colados todos os inimigos em linha à frente e os belisca com o ataque +2 (Tarf, 5º: e ficam presos). */
 const cancerUlt: SkillLogic = {
   steps: 1,
   aim: "dir",
@@ -299,7 +299,7 @@ const cancerUlt: SkillLogic = {
       if (gap > 0) push(ctx, e, opposite(d), { steps: gap, source: u });
       pulled.push(e);
     }
-    for (const e of pulled) damage(ctx, e, u.atk, { source: u });
+    for (const e of pulled) damage(ctx, e, u.atk + 2, { source: u });
     const held = aw(u, 5) ? pulled.filter(alive) : [];
     if (held.length > 0) proc(ctx, u, 5);
     for (const e of held) root(ctx, e);

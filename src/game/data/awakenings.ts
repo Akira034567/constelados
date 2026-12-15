@@ -186,7 +186,7 @@ const SPECIAL: Partial<Record<HeroId, Special[]>> = {
   ],
   andromeda: [
     { star: "Nembus", name: "Corrente Longa", desc: "A Corrente alcança 5 casas." },
-    { star: "Almach", name: "Elos Pesados", desc: "Inimigo puxado pela Corrente leva 1 de dano por casa arrastada." },
+    { star: "Almach", name: "Elos Pesados", desc: "Inimigo puxado pela Corrente leva +1 de dano por casa arrastada." },
     { star: "Mirach", name: "Resgate", desc: "Aliado puxado pela Corrente ganha 2 de escudo." },
     { star: "δ And", name: "Galáxia Próxima", desc: "A Galáxia Vizinha custa 3 cargas." },
     { star: "Alpheratz", name: "Grande Galáxia", desc: "A Galáxia Vizinha também puxa quem está a 3 casas, e os inimigos puxados ficam presos." },
@@ -202,7 +202,7 @@ const SPECIAL: Partial<Record<HeroId, Special[]>> = {
   ],
   baleia: [
     { star: "Menkar", name: "Bocarra", desc: "A Tragada alcança 4 casas." },
-    { star: "Diphda", name: "Engolir", desc: "O inimigo trazido pela Tragada leva dano igual ao ataque da Baleia." },
+    { star: "Diphda", name: "Engolir", desc: "O inimigo trazido pela Tragada leva o ataque inteiro da Baleia, não a metade." },
     { star: "Dheneb", name: "Barbatana", desc: "A Tragada dá 2 de escudo à Baleia." },
     { star: "Baten Kaitos", name: "Fôlego", desc: "A Rabanada custa 3 cargas." },
     { star: "Kaffaljidhma", name: "Rabanada Dupla", desc: "A Rabanada também empurra a coluna da Baleia." },
@@ -210,7 +210,7 @@ const SPECIAL: Partial<Record<HeroId, Special[]>> = {
   ],
   boieiro: [
     { star: "Izar", name: "Cajado Longo", desc: "O Cajado alcança 3 casas." },
-    { star: "Muphrid", name: "Golpe de Cajado", desc: "O inimigo puxado pelo Cajado leva dano igual ao ataque do Boieiro." },
+    { star: "Muphrid", name: "Golpe de Cajado", desc: "O inimigo puxado pelo Cajado leva o ataque inteiro do Boieiro, não a metade." },
     { star: "Seginus", name: "Rebanho", desc: "O Cajado também faz os inimigos colados no puxado mirarem o Boieiro." },
     { star: "Nekkar", name: "Pastor Atento", desc: "O Pastoreio custa 3 cargas." },
     { star: "Thiba", name: "Estouro do Gado", desc: "O Pastoreio empurra 2 casas." },
@@ -275,7 +275,7 @@ const SPECIAL: Partial<Record<HeroId, Special[]>> = {
   homem_velho: [
     { star: "Hatysa", name: "Bastão Longo", desc: "O Bastão alcança 3 casas." },
     { star: "Alcyone", name: "Verão Forte", desc: "O Verão dá 2 de escudo." },
-    { star: "Aldebaran", name: "Pancada", desc: "O Bastão fere 2 o inimigo empurrado." },
+    { star: "Aldebaran", name: "Pancada", desc: "O Bastão fere +2 o inimigo empurrado." },
     { star: "Bellatrix", name: "Chuva Cedo", desc: "A Chegada das Chuvas custa 3 cargas." },
     { star: "Betelgeuse", name: "Tempestade", desc: "Inimigos que a Chegada das Chuvas troca de lado levam +2 de dano." },
     { star: "Rigel", name: "Verão Eterno", desc: "O Verão protege todos os aliados feridos, não só o mais ferido." },

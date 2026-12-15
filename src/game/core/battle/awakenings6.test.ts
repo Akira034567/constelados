@@ -139,7 +139,8 @@ describe("Câncer", () => {
     const s = playUlt(board([hero("cancer", 2, 5, { ult: 3, awakening: 5 }), near, far]), "cancer", { x: 2, y: 4 }).state;
     expect(at(s, near.id)).toEqual({ x: 2, y: 4 });
     expect(at(s, far.id)).toEqual({ x: 2, y: 3 });
-    expect([hp(s, near.id), hp(s, far.id)]).toEqual([17, 17]);
+    // O ataque do Câncer (3) + 2.
+    expect([hp(s, near.id), hp(s, far.id)]).toEqual([15, 15]);
   });
 
   it("Asellus Borealis: a Colmeia dá 2", () => {

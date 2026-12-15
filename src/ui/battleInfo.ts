@@ -198,6 +198,10 @@ export function skillTags(heroId: HeroId, slot: "skill" | "ult", unit: Unit): st
   // Curas fixas das ults crescem +1 a cada 10 níveis; o 5º Despertar mexe no número de várias ults.
   const lv = Math.floor((unit.level ?? 1) / 10);
   const a5 = (unit.awakening ?? 0) >= 5;
+  // Puxões e empurrões ferem com metade do ataque (Diphda e Muphrid: inteiro; Aldebaran: +2).
+  const half = Math.ceil(atk / 2);
+  const a2 = (unit.awakening ?? 0) >= 2;
+  const a3 = (unit.awakening ?? 0) >= 3;
   const tags: Record<HeroId, { skill: string[]; ult?: string[] }> = {
     lince: { skill: ["avança 2", `${atk} dano`, "empurra"] },
     flecha: { skill: ["linha · 4 casas", `${atk} dano`] },
@@ -271,10 +275,10 @@ export function skillTags(heroId: HeroId, slot: "skill" | "ult", unit: Unit): st
     vela: { skill: ["sopra aliado 2", "até 3 casas"] },
     // ★5
     aguia: { skill: ["qualquer um em linha", `${atk} dano`, "por cima"], ult: ["agarra e larga", `até ${a5 ? 4 : 3} casas`, `${2 * atk + (a5 ? 2 : 0)} de queda`] },
-    andromeda: { skill: ["puxa até 4", "prende inimigo"], ult: [`puxa quem está a ${a5 ? "2 ou 3" : 2}`, `${Math.ceil(atk / 2)} nos inimigos puxados`] },
+    andromeda: { skill: ["puxa até 4", `${half} no inimigo`, "prende"], ult: [`puxa quem está a ${a5 ? "2 ou 3" : 2}`, `${Math.ceil(atk / 2)} nos inimigos puxados`] },
     argo_navis: { skill: ["troca com aliado", "até 4 casas", "+2 escudo"], ult: ["anda 3 com os colados", "empurra", `colisão ${atk}`] },
-    baleia: { skill: ["puxa até 3", "linha"], ult: ["empurra a fileira 2", `colisão ${atk + 1}`] },
-    boieiro: { skill: ["puxa até 2", "provoca"], ult: ["empurra todos os inimigos 1", `colisão ${atk}`] },
+    baleia: { skill: ["puxa até 3", "linha", `${a2 ? atk : half} dano`], ult: ["empurra a fileira 2", `colisão ${atk + 1}`] },
+    boieiro: { skill: ["puxa até 2", `${a2 ? atk : half} dano`, "provoca"], ult: ["empurra todos os inimigos 1", `colisão ${atk}`] },
     cao_maior: { skill: ["corpo a corpo", `${atk} dano`, "+2 se já ferido"], ult: ["atordoa até 2", "empurra 1", `colisão ${atk}`] },
     cefeu: { skill: ["linha · 4 casas (5 em Sombra)", `${atk} dano`, "+1 por casa"], ult: ["empurra 2", "linha e coluna", `colisão ${atk}`] },
     centauro: { skill: ["2 casas em linha", `${atk} dano`], ult: ["frente e diagonais", `${atk} dano`, "empurra 2", `colisão ${atk}`] },
@@ -282,7 +286,7 @@ export function skillTags(heroId: HeroId, slot: "skill" | "ult", unit: Unit): st
     fenix: { skill: ["linha", `${atk} dano`, "1 nos vizinhos"], ult: [`atravessa ${a5 ? 5 : 4}`, `${atk + (a5 ? 1 : 0)} dano cada`, "troca com o último"] },
     hercules: { skill: ["corpo a corpo", `${atk} dano`, "empurra 2"], ult: ["arremessa colado", "até 3 casas", "atordoa", `${2 * atk} dano`] },
     hidra: { skill: ["corpo a corpo", `${atk} dano`, "prende"], ult: ["prende 3×3", `${atk} dano`] },
-    homem_velho: { skill: ["empurra para qualquer lado", "até 2 casas"], ult: ["espelha uma fileira", `${atk + (a5 ? 2 : 0)} em quem troca`] },
+    homem_velho: { skill: ["empurra para qualquer lado", "até 2 casas", `${half + (a3 ? 2 : 0)} dano`], ult: ["espelha uma fileira", `${atk + (a5 ? 2 : 0)} em quem troca`] },
     ofiuco: { skill: ["cura 3", "até 3 casas", "limpa"], ult: ["linha", `cura ${3 + lv + (a5 ? 1 : 0)} aliados`, "envenena inimigos"] },
     pegaso: { skill: ["fonte até 2 casas", "cura 3"], ult: ["2×2", `cura ${4 + lv}`, "empurra para fora", `colisão ${atk}`] },
     perseu: { skill: ["corpo a corpo", `${atk} dano`, "×2 em atordoado/preso"], ult: ["linha", "petrifica", `${atk} dano`] },
@@ -293,7 +297,7 @@ export function skillTags(heroId: HeroId, slot: "skill" | "ult", unit: Unit): st
     aries: { skill: ["corpo a corpo", `${atk} dano`, "arremessa até bater"], ult: ["avança até a borda", "joga para os lados", `colisão ${atk}+`] },
     touro: { skill: ["corpo a corpo", `${atk} dano`, "empurra até imóvel", "atordoa se bater"], ult: ["corre até a borda", `${2 * atk} dano`, "joga para os lados"] },
     gemeos: { skill: ["os dois golpeiam", `${atk} dano cada`], ult: ["trocam de lugar", `${2 * atk + (a5 ? 1 : 0)} nos colados`] },
-    cancer: { skill: ["dois colados", `${atk} dano cada`], ult: ["vira", "puxa a linha da frente", `${atk} dano`] },
+    cancer: { skill: ["dois colados", `${atk} dano cada`], ult: ["vira", "puxa a linha da frente", `${atk + 2} dano`] },
     leao: { skill: ["corpo a corpo", `${atk} dano`, "ruge se abater"], ult: ["salta até 4", `${2 * atk + (a5 ? 1 : 0)} nos colados`] },
     virgem: { skill: ["cura 3", "+1 escudo", "até 3 casas"], ult: ["revive um caído", "metade do HP"] },
     libra: { skill: ["escudo = dano de um inimigo", "até 3 casas"], ult: ["troca a % de HP", "de duas unidades"] },
