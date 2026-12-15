@@ -29,8 +29,8 @@
 - **Vinculada:** o convidado vincula o e-mail **por código**, sem senha: `updateUser({ email })` manda
   um código de 6 dígitos para o e-mail e `verifyOtp({ type: "email_change" })` o confere. O id não
   muda, então nada se perde, e a sessão nova já vem sem `is_anonymous` (libera ranqueado e Arena).
-  Google também vincula, mas o botão só aparece com `VITE_LOGIN_GOOGLE=1` (precisa configurar o
-  provedor no Supabase antes).
+  Google também vincula (`linkIdentity`); o botão só aparece com `VITE_LOGIN_GOOGLE=1`, ligado desde
+  15/12/2026 (o provedor está configurado no Supabase; passo a passo no README).
 - **Entrar por e-mail:** em outro aparelho, ou sem passar por convidado: `signInWithOtp` manda o
   código (cria a conta se o e-mail ainda não tem uma) e `verifyOtp({ type: "email" })` entra. Não há
   senha para esquecer, e ninguém vincula um e-mail que não é seu. Se a conta já tem progresso, o do

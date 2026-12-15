@@ -88,8 +88,15 @@ réplica mais cara (a Arena) fica perto de 0,1 s.
 1. Criar o projeto no Supabase, região **South America (São Paulo)**.
 2. Authentication → Sign In / Providers: ligar **Anonymous sign-ins**, **Manual linking** e **Confirm
    email** (a conta por e-mail é por código, sem senha). No provedor **Email**, **Email OTP
-   expiration** em `600` (os e-mails dizem 10 minutos). Google é opcional: client id e secret do Google
-   Cloud no provedor, e a variável `VITE_LOGIN_GOOGLE=1` para o botão aparecer no jogo.
+   expiration** em `600` (os e-mails dizem 10 minutos) e **Email OTP length** em `6` (o padrão é 8, e o
+   jogo confirma sozinho aos 6 dígitos).
+   - **Google** (opcional): no Google Cloud, um projeto com a tela de consentimento **Externa** e
+     **publicada** (página inicial do jogo, link de `privacidade.html` e os domínios autorizados
+     `akira034567.github.io` e `<ref>.supabase.co`; sem a política o Google não deixa publicar) e um
+     cliente OAuth **Aplicativo da Web** com origem `https://akira034567.github.io` e retorno
+     `https://<ref>.supabase.co/auth/v1/callback`. O Client ID e o Client Secret vão no provedor
+     Google do Supabase, e a variável `VITE_LOGIN_GOOGLE=1` faz o botão aparecer no jogo. Hoje o
+     projeto do Google Cloud é o `constelados`, na conta do Gmail do jogo.
    - **E-mail pelo Gmail** (o serviço padrão do Supabase só entrega para a equipe do projeto): na conta
      Google que vai mandar os códigos, ligar a verificação em duas etapas e criar uma **senha de app**
      (https://myaccount.google.com/apppasswords). Em Authentication → Emails → SMTP Settings: host

@@ -36,11 +36,17 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
 
   if (request.mode === "navigate") {
+    // Só a página do jogo vira a cópia offline: abrir outra página do site (a de privacidade) não
+    // pode tomar o lugar dela.
+    const raiz = new URL("./", self.location).pathname;
+    const ehJogo = url.pathname === raiz || url.pathname === `${raiz}index.html`;
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put("./", copy));
+          if (ehJogo && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE).then((cache) => cache.put("./", copy));
+          }
           return response;
         })
         .catch(() => caches.match("./").then((hit) => hit || Response.error())),
