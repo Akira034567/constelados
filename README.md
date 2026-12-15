@@ -109,7 +109,9 @@ réplica mais cara (a Arena) fica perto de 0,1 s.
 5. Rodar o workflow **Deploy do servidor (Supabase)** (Actions → Run workflow), que aplica as
    migrations e publica a função. Depois ele roda sozinho a cada push em `main` que mexa no servidor
    ou no motor.
-6. Conferir no painel: a extensão `pg_cron` ligada (a migration liga) e a tarefa de limpeza agendada.
+6. Conferir no painel (Integrations → Cron): as duas tarefas que as migrations agendam,
+   `constelados-encerrar-abandonadas` (a cada minuto) e `delete-job-run-details` (limpa o log do
+   pg_cron uma vez por dia). Não precisa clicar em "Enable cleanup": a migration já cria a limpeza.
 
 O plano grátis atende bem o começo (50 mil usuários ativos por mês, banco de 500 MB), mas pausa o
 projeto depois de uma semana sem uso: abrir o jogo de vez em quando, ou o plano pago, evita isso.

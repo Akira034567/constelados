@@ -216,7 +216,7 @@ direta só onde está dito.
 
 Concorrência: cada escrita confere a `rev` da linha (`update ... where rev = $esperada`); conflito
 recarrega e tenta de novo. Prazos são conferidos a cada chamada; uma tarefa agendada (pg_cron)
-encerra partida abandonada.
+encerra partida abandonada, e outra apaga, uma vez por dia, o log do pg_cron com mais de 7 dias.
 
 ### No app: a partida em tempo real (`src/online/live.ts`)
 
