@@ -2,7 +2,7 @@
  * Kit dos testes do servidor: a API sobre o armazenamento de memória, um relógio que o teste avança,
  * usuários e motores de brinquedo (duelo, cooperativo, Arena) que seguem a interface de `engines.ts`.
  */
-import { advanceEnemyPhase, applyCommand, enemies, skillTargets, heroes, type BattleState } from "../game/core/battle";
+import { advanceEnemyPhase, applyCommand, byId, enemies, skillTargets, heroes, type BattleState, type Command } from "../game/core/battle";
 import { approach } from "../game/core/battle/testkit";
 import { createApi, type ApiResponse } from "./api";
 import type { ArenaEngine, CoopEngine, DuelEngine, Engines } from "./engines";
@@ -51,17 +51,36 @@ export function montar(engines?: Partial<Engines>) {
 const vidaInimiga = (s: BattleState) => enemies(s).reduce((soma, e) => soma + e.hp, 0);
 
 /** A primeira mira da habilidade que fere algum inimigo (ou encerra a luta); sem nenhuma, `null`. */
-function golpe(s: BattleState, unitId: string): BattleState | null {
+function golpeQueFere(s: BattleState, unitId: string): { comando: Command; next: BattleState } | null {
   for (const alvo of skillTargets(s, unitId, "skill")) {
+    const comando: Command = { type: "skill", unitId, slot: "skill", picks: [alvo] };
     let next: BattleState;
     try {
-      next = applyCommand(s, { type: "skill", unitId, slot: "skill", picks: [alvo] }).state;
+      next = applyCommand(s, comando).state;
     } catch {
       continue; // habilidade de dois passos: o robô não usa
     }
-    if (vidaInimiga(next) < vidaInimiga(s) || next.phase !== "player") return next;
+    if (vidaInimiga(next) < vidaInimiga(s) || next.phase !== "player") return { comando, next };
   }
   return null;
+}
+
+const golpe = (s: BattleState, unitId: string): BattleState | null => golpeQueFere(s, unitId)?.next ?? null;
+
+/**
+ * Os comandos do robô para um herói, sem aplicá-los, para quem joga pelas rotas (a Expedição a dois):
+ * o golpe que fere; senão, andar até o inimigo mais perto e o golpe de lá, se houver.
+ */
+export function comandosDoRobo(s: BattleState, unitId: string): Command[] {
+  const perto = golpeQueFere(s, unitId);
+  if (perto) return [perto.comando];
+  const andou = approach(s, unitId);
+  const antes = byId(s, unitId)!;
+  const depois = byId(andou, unitId)!;
+  const comandos: Command[] = depois.x === antes.x && depois.y === antes.y ? [] : [{ type: "move", unitId, to: { x: depois.x, y: depois.y } }];
+  const dali = golpeQueFere(andou, unitId);
+  if (dali) comandos.push(dali.comando);
+  return comandos;
 }
 
 /**

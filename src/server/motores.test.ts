@@ -3,12 +3,11 @@
  * prova de que o app, refazendo o `inicio` com os comandos do canal, chega ao mesmo estado do servidor.
  */
 import { describe, expect, it } from "vitest";
-import { moveOptions, skillTargets } from "../game/core/battle";
 import { coopCommand, type CoopState } from "../game/core/coop";
 import { activatable, duelCommand, type DuelState } from "../game/core/pvp";
 import { ARENA_IDS } from "../game/data/arenas";
 import { bindEngines } from "./bindings";
-import { montar, novoUsuario } from "./testkit";
+import { comandosDoRobo, montar, novoUsuario } from "./testkit";
 import type { Comando, User } from "./types";
 
 type T = ReturnType<typeof montar>;
@@ -85,20 +84,22 @@ describe("motores de verdade nas rotas", () => {
     const doOutro = (p0.estado as CoopState).battle.units.find((u) => u.side === "hero" && u.player === 1)!;
     expect((await t.chamar(a, "coop.comando", { partida: id, seq: 0, comando: { type: "move", unitId: doOutro.id, to: { x: 0, y: 0 } } })).status).toBe(400);
 
+    // O robô de `comandosDoRobo`: bate se fere, senão anda até o inimigo mais perto. O que só andava
+    // para o último passo e mirava o primeiro alvo empatava às vezes (a semente é sorteada): sem fogo
+    // amigo, uma Lente no canto não morria nunca.
     const users = [a, b];
+    const batalha = () => (t.store.data.partidas.get(id)!.estado as CoopState).battle;
+    const acabou = () => t.store.data.partidas.get(id)!.status === "fim" || batalha().phase !== "player";
     for (let guard = 0; guard < 60; guard++) {
       if (t.store.data.partidas.get(id)!.status === "fim") break;
       for (const jogador of [0, 1] as const) {
-        const minhas = () => (t.store.data.partidas.get(id)!.estado as CoopState).battle.units.filter((u) => u.side === "hero" && u.player === jogador && u.hp > 0);
-        for (const h of minhas()) {
-          const s = () => (t.store.data.partidas.get(id)!.estado as CoopState).battle;
-          if (t.store.data.partidas.get(id)!.status === "fim" || s().phase !== "player") break;
-          const passos = [...moveOptions(s(), h.id).values()];
-          const ultimo = passos[passos.length - 1];
-          if (ultimo && ultimo.length > 1) await t.chamar(users[jogador]!, "coop.comando", { partida: id, seq: 0, comando: { type: "move", unitId: h.id, to: ultimo[ultimo.length - 1] } });
-          if (t.store.data.partidas.get(id)!.status === "fim") break;
-          const alvo = skillTargets(s(), h.id, "skill")[0];
-          if (alvo) await t.chamar(users[jogador]!, "coop.comando", { partida: id, seq: 0, comando: { type: "skill", unitId: h.id, slot: "skill", picks: [alvo] } });
+        const minhas = batalha().units.filter((u) => u.side === "hero" && u.player === jogador && u.hp > 0);
+        for (const h of minhas) {
+          if (acabou()) break;
+          for (const comando of comandosDoRobo(batalha(), h.id)) {
+            if (acabou()) break;
+            await t.ok(users[jogador]!, "coop.comando", { partida: id, seq: 0, comando });
+          }
         }
       }
       for (const jogador of [0, 1] as const) {
