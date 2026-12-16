@@ -11,6 +11,11 @@ const TABS: { screen: Screen; label: string; icon: LucideIcon }[] = [
   { screen: "expedition", label: "Expedição", icon: MapIcon },
 ];
 
+/**
+ * Barra de baixo com as quatro abas em colunas iguais. Sem botão elevado: com quatro abas não há
+ * coluna do meio, e o botão alto ficava torto e por cima do botão da campanha. A aba ativa ganha
+ * uma pílula dourada que desliza de uma aba para a outra.
+ */
 export function BottomNav() {
   const screen = useNav((s) => s.screen);
   const go = useNav((s) => s.go);
@@ -19,7 +24,7 @@ export function BottomNav() {
 
   return (
     <motion.nav
-      className="glass safe-bottom interactive relative z-30 mx-3 mb-2 grid grid-cols-4 items-end rounded-[26px] px-1 pt-2"
+      className="glass safe-bottom interactive relative z-30 mx-3 mb-2 grid grid-cols-4 rounded-[24px] px-1.5 pt-1.5"
       initial={{ y: "160%" }}
       animate={{ y: 0 }}
       exit={{ y: "160%", transition: { duration: 0.18 } }}
@@ -27,50 +32,43 @@ export function BottomNav() {
       aria-label="Navegação principal"
     >
       {TABS.map(({ screen: target, label, icon: Icon }) => {
-        // As Nebulosas ficam "dentro" da aba Expedição; o Evento e a Loja, dentro do Início.
+        // As Nebulosas ficam "dentro" da aba Expedição; o Evento, a Loja e a Arena, dentro do Início.
         const active =
           screen === target ||
           (target === "expedition" && screen === "nebulae") ||
-          (target === "home" && (screen === "event" || screen === "shop"));
-        const center = target === "observatory";
+          (target === "home" && (screen === "event" || screen === "shop" || screen === "arena"));
         const dot = (target === "observatory" && canPull) || (target === "expedition" && runActive);
         return (
           <motion.button
             key={target}
             type="button"
-            whileTap={{ scale: 0.9 }}
+            whileTap={{ scale: 0.92 }}
             onClick={() => {
               if (screen === target) return;
               haptic("tap");
               sfx("tap");
               go(target);
             }}
-            className="relative flex min-h-12 flex-col items-center justify-end gap-1 pb-1"
+            className="relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 pb-0.5"
             aria-current={active ? "page" : undefined}
           >
-            {center ? (
-              <span className="relative -mt-7 grid size-[58px] place-items-center rounded-full p-[1.5px]" style={{ background: "linear-gradient(160deg,#fbe5a8,#b98a35 60%,#fbe5a8)" }}>
-                <span
-                  className={`grid size-full place-items-center rounded-full ${active ? "btn-gold" : "bg-ink-900"}`}
-                  style={{ boxShadow: active ? "0 0 26px rgba(237,197,107,0.55)" : "0 0 22px rgba(237,197,107,0.22), inset 0 1px 0 rgba(255,255,255,0.08)" }}
-                >
-                  <Icon size={24} className={active ? "text-[#241703]" : "text-gold"} strokeWidth={1.8} />
-                </span>
-                {dot && <span className="absolute top-0.5 right-0.5 size-2.5 rounded-full border-2 border-ink-900 bg-gold" />}
-              </span>
-            ) : (
-              <span className="relative grid h-7 w-12 place-items-center">
-                {active && (
-                  <motion.span
-                    layoutId="tab-glow"
-                    className="absolute -top-2 h-[3px] w-6 rounded-full bg-gold shadow-[0_0_10px_rgba(237,197,107,0.9)]"
-                    transition={{ type: "spring", stiffness: 500, damping: 36 }}
-                  />
-                )}
-                <Icon size={21} strokeWidth={active ? 2 : 1.7} className={active ? "text-gold" : "text-dim"} />
-                {dot && <span className="absolute top-0 right-2 size-2 rounded-full bg-gold shadow-[0_0_8px_#edc56b]" />}
-              </span>
-            )}
+            <span className="relative grid h-8 w-14 place-items-center">
+              {active && (
+                <motion.span
+                  layoutId="tab-pill"
+                  className="absolute inset-0 rounded-full bg-gradient-to-b from-gold/25 to-gold/10 ring-1 ring-gold/40 shadow-[0_0_16px_rgba(237,197,107,0.28)]"
+                  transition={{ type: "spring", stiffness: 520, damping: 38 }}
+                />
+              )}
+              <Icon
+                size={20}
+                strokeWidth={active ? 2.1 : 1.7}
+                className={`relative ${active ? "text-gold" : "text-dim"}`}
+              />
+              {dot && (
+                <span className="absolute top-0.5 right-2.5 size-2 rounded-full bg-gold ring-2 ring-ink-950 shadow-[0_0_8px_#edc56b]" />
+              )}
+            </span>
             <span className={`text-[10px] font-semibold tracking-wide ${active ? "text-star" : "text-faint"}`}>{label}</span>
           </motion.button>
         );
