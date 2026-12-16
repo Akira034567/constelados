@@ -1,5 +1,6 @@
 import {
   ChevronRight,
+  ClipboardPaste,
   Cloud,
   Gift,
   Map as MapIcon,
@@ -35,7 +36,8 @@ import { giftsWaiting, GiftsSheet } from "./GiftsSheet";
 import { AccountSheet } from "./AccountSheet";
 import { SettingsSheet } from "./SettingsSheet";
 import { onlineConfigured } from "../online/config";
-import { useInvite } from "../online/invite";
+import { iosBridge, pasteInvite, useInvite } from "../online/invite";
+import { Sheet } from "../ui/Sheet";
 import { useOnline } from "../online/session";
 
 /** O dia em que os Presentes já abriram sozinhos (uma vez por dia, por sessão). */
@@ -144,6 +146,8 @@ export function Home() {
         </div>
         <div className="absolute top-1 right-3 flex flex-col items-center gap-2.5">
           <EventButton />
+          {/* No app do iPhone, o link do convite abre no Safari: o convite vem pela área de transferência. */}
+          {onlineConfigured && iosBridge() === "app" && <PasteInviteButton />}
         </div>
       </div>
 
@@ -329,6 +333,47 @@ function EventButton() {
         </span>
       </span>
     </RailButton>
+  );
+}
+
+/**
+ * Convite (só no app da tela inicial do iPhone): cola o convite que o Safari copiou e entra na sala,
+ * pela folha do convite. Sem convite copiado, explica o caminho.
+ */
+function PasteInviteButton() {
+  const go = useNav((s) => s.go);
+  const [help, setHelp] = useState(false);
+  return (
+    <>
+      <RailButton
+        label="Convite"
+        onClick={() => void pasteInvite().then((found) => !found && setHelp(true))}
+        aria-label="Colar convite para uma sala"
+      >
+        <span className="glass grid size-12 place-items-center rounded-full ring-1 ring-cyan/40">
+          <ClipboardPaste size={21} className="text-cyan" />
+        </span>
+      </RailButton>
+      <Sheet open={help} onClose={() => setHelp(false)} title="Colar convite" label="Colar convite">
+        <div className="space-y-3 pb-2 text-[13.5px] text-dim">
+          <p>Não achei um convite copiado.</p>
+          <p>
+            Toque no link que mandaram para você. Ele abre no Safari: lá, toque em <b className="text-star">Copiar convite para o app</b> e
+            volte aqui, no botão <b className="text-star">Convite</b>.
+          </p>
+          <p>Também dá para digitar o código da sala na Arena.</p>
+          <Button
+            className="w-full"
+            onClick={() => {
+              setHelp(false);
+              go("arena");
+            }}
+          >
+            <Swords size={16} className="text-[#ff9b9b]" /> Ir para a Arena
+          </Button>
+        </div>
+      </Sheet>
+    </>
   );
 }
 

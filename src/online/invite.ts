@@ -36,6 +36,38 @@ export function inviteText(invite: Invite): string {
   return `${call} Toque no link para entrar na sala (código ${invite.code}):`;
 }
 
+/** O texto do convite inteiro: a mensagem e o link (o que se compartilha e o que a ponte do iPhone copia). */
+export function inviteMessage(invite: Invite, page: string): string {
+  return `${inviteText(invite)} ${inviteLink(invite, page)}`;
+}
+
+/** O convite dentro de um texto colado (a mensagem do convite, ou só o link), ou nulo. */
+export function inviteFromText(text: string): Invite | null {
+  for (const match of text.matchAll(/https?:\/\/\S+/g)) {
+    try {
+      const invite = parseInvite(new URL(match[0]).search);
+      if (invite) return invite;
+    } catch {
+      // pedaço que parece link mas não é
+    }
+  }
+  return null;
+}
+
+/**
+ * O iPhone (e o iPad) nunca abre um link no app da tela inicial: abre no Safari, que guarda os dados
+ * separado do app. A ponte é a área de transferência: no Safari, o convite oferece copiar; no app, o
+ * botão Convite cola e entra. `browser`: iOS no navegador; `app`: iOS pelo ícone da tela inicial.
+ */
+export function iosBridge(): "browser" | "app" | null {
+  if (typeof navigator === "undefined") return null;
+  const ua = navigator.userAgent;
+  // O iPad se apresenta como Mac: o que o denuncia é o toque.
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  if (!ios) return null;
+  return document.documentElement.classList.contains("is-standalone") ? "app" : "browser";
+}
+
 /** O convite de uma barra de endereço, ou nulo. */
 export function parseInvite(search: string): Invite | null {
   const params = new URLSearchParams(search);
@@ -63,11 +95,7 @@ function takeInvite(): Invite | null {
   const fromUrl = parseInvite(location.search);
   if (fromUrl) {
     history.replaceState(null, "", `${location.pathname}${withoutInvite(location.search)}${location.hash}`);
-    try {
-      sessionStorage.setItem(KEY, JSON.stringify({ ...fromUrl, at: Date.now() }));
-    } catch {
-      // sem armazenamento: o convite vale só nesta abertura
-    }
+    remember(fromUrl);
     return fromUrl;
   }
   try {
@@ -85,9 +113,35 @@ function takeInvite(): Invite | null {
   return null;
 }
 
+function remember(invite: Invite): void {
+  try {
+    sessionStorage.setItem(KEY, JSON.stringify({ ...invite, at: Date.now() }));
+  } catch {
+    // sem armazenamento: o convite vale só nesta abertura
+  }
+}
+
 export const useInvite = create<{ invite: Invite | null }>(() => ({
   invite: typeof window === "undefined" ? null : takeInvite(),
 }));
+
+/**
+ * O botão Convite do app no iPhone: lê a área de transferência (o iOS pede para o jogador tocar em
+ * "Colar") e, achando um convite, segue como se o jogo tivesse aberto pelo link. Devolve se achou.
+ */
+export async function pasteInvite(): Promise<boolean> {
+  let text = "";
+  try {
+    text = await navigator.clipboard.readText();
+  } catch {
+    return false;
+  }
+  const invite = inviteFromText(text);
+  if (!invite) return false;
+  remember(invite);
+  useInvite.setState({ invite });
+  return true;
+}
 
 /** O convite deu certo, foi recusado ou o jogador desistiu: some da aba. */
 export function dropInvite(): void {

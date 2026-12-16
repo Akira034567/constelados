@@ -14,6 +14,7 @@ import { Nebulae } from "../screens/Nebulae";
 import { Observatory } from "../screens/Observatory";
 import { Shop } from "../screens/Shop";
 import { onlineConfigured } from "../online/config";
+import { useInvite } from "../online/invite";
 import { leaveBattle } from "../store/battle";
 import { useMeta } from "../store/meta";
 import { useSummon } from "../store/summon";
@@ -69,6 +70,7 @@ export function Shell() {
   );
   const reduced = useMeta((s) => s.save.settings.reducedMotion);
   const intro = useMeta((s) => !s.save.tutorial.intro);
+  const invited = useInvite((s) => onlineConfigured && !!s.invite);
   const Current = SCREENS[screen];
   const showNav = screen !== "battle" && screen !== "match" && screen !== "hero" && !summoning;
 
@@ -121,7 +123,8 @@ export function Shell() {
           {showNav && <BottomNav />}
         </AnimatePresence>
         <AnimatePresence>
-          {intro && screen !== "battle" && !summoning && <Intro key="intro" />}
+          {/* Com um convite na fila (ou já na partida dele), a abertura espera: o duelo vem antes. */}
+          {intro && !invited && screen !== "battle" && screen !== "match" && !summoning && <Intro key="intro" />}
         </AnimatePresence>
         {/* Abriu por um link de convite: entra na sala do duelo (ou do cooperativo) sozinho. */}
         {onlineConfigured && <InviteSheet />}

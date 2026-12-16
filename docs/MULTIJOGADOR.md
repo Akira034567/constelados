@@ -23,6 +23,15 @@ com o link da página do jogo e o código, `?duelo=<código>` ou `?junto=<códig
 sozinho; sem conta, a folha do convite oferece entrar (convidado já basta) e entra logo depois. O
 convite sai da barra de endereço na hora e fica guardado na aba por até 10 minutos, o prazo da sala, o
 que cobre a ida e volta do login com o Google. A prévia do link vem das tags `og:` do `index.html`.
+Com convite na fila (e durante a partida dele), a abertura do tutorial espera: o convidado novo duela
+primeiro e vê o tutorial na volta.
+
+**iPhone:** o iOS nunca abre um link no app da tela inicial (abre no Safari, que guarda os dados
+separado do app). A ponte é a área de transferência: no Safari do iPhone, a folha do convite oferece
+"Copiar convite para o app"; no app pela tela inicial, o botão **Convite** do início lê o convite
+copiado (o iOS pede o toque em "Colar") e segue como se o jogo tivesse aberto pelo link
+(`iosBridge` e `pasteInvite` em `src/online/invite.ts`). No Android, o app instalado pelo Chrome já
+recebe os links do endereço dele.
 
 ## Contas
 

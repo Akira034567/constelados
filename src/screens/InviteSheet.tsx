@@ -1,11 +1,10 @@
-import { DoorOpen, Loader2, Swords, Users } from "lucide-react";
+import { Check, ClipboardCopy, DoorOpen, Loader2, Swords, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../online/api";
-import { dropInvite, useInvite } from "../online/invite";
+import { dropInvite, inviteMessage, iosBridge, useInvite, type Invite } from "../online/invite";
 import { enterMatch } from "../online/match";
 import { joinCoopRoom, joinFriendlyRoom } from "../online/modes";
 import { flushAccount, useOnline } from "../online/session";
-import { useMeta } from "../store/meta";
 import { Button } from "../ui/Button";
 import { sfx } from "../ui/feedback";
 import { Sheet } from "../ui/Sheet";
@@ -14,18 +13,19 @@ import { SignIn } from "./AccountSheet";
 /**
  * O jogo abriu por um link de convite (`src/online/invite.ts`): com a conta online de pé, entra na
  * sala sozinho e vai para a partida. Sem conta, oferece entrar (convidado já duela) e entra logo em
- * seguida. Espera a abertura do tutorial terminar, para não brigar com ela.
+ * seguida; no Safari do iPhone, oferece também levar o convite para o app da tela inicial. Vem antes
+ * da abertura do tutorial (o Shell a segura enquanto há convite): quem foi chamado para duelar duela
+ * primeiro.
  */
 export function InviteSheet() {
   const invite = useInvite((s) => s.invite);
   const phase = useOnline((s) => s.phase);
-  const intro = useMeta((s) => !s.save.tutorial.intro);
   const [error, setError] = useState<string | null>(null);
   // Um pedido por convite: o efeito roda de novo a cada troca de fase da conta.
   const tried = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!invite || phase !== "on" || intro || error) return;
+    if (!invite || phase !== "on" || error) return;
     const key = `${invite.kind}:${invite.code}`;
     if (tried.current === key) return;
     tried.current = key;
@@ -47,7 +47,7 @@ export function InviteSheet() {
         setError(e instanceof Error ? e.message : "não deu para entrar na sala");
       }
     })();
-  }, [invite, phase, intro, error]);
+  }, [invite, phase, error]);
 
   const close = () => {
     dropInvite();
@@ -62,7 +62,7 @@ export function InviteSheet() {
   const duel = invite?.kind !== "coop";
   const title = duel ? "Convite para um duelo" : "Convite para jogar junto";
   return (
-    <Sheet open={!!invite && !intro} onClose={close} title={title} label={title} maxHeight={0.9}>
+    <Sheet open={!!invite} onClose={close} title={title} label={title} maxHeight={0.9}>
       <div className="space-y-4 pb-2">
         <div className="well flex items-center gap-3 rounded-[16px] px-3.5 py-3">
           {duel ? <Swords size={20} className="shrink-0 text-[#ff9b9b]" /> : <Users size={20} className="shrink-0 text-gold" />}
@@ -83,6 +83,7 @@ export function InviteSheet() {
           </>
         ) : phase === "off" ? (
           <>
+            {invite && iosBridge() === "browser" && <OpenInApp invite={invite} />}
             <p className="text-[13.5px] text-star">
               {duel ? "Para aceitar o duelo, entre no modo online." : "Para jogar junto, entre no modo online."} Como convidado já dá.
             </p>
@@ -95,5 +96,42 @@ export function InviteSheet() {
         )}
       </div>
     </Sheet>
+  );
+}
+
+/**
+ * A ponte do iPhone, no Safari: o iOS não abre o link no app da tela inicial, e o app não enxerga o
+ * que o Safari guarda. Copia o convite; no app, o botão Convite da tela inicial cola e entra na sala.
+ */
+function OpenInApp({ invite }: { invite: Invite }) {
+  const [copied, setCopied] = useState<boolean | null>(null);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteMessage(invite, location.href));
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <div className="well space-y-2.5 rounded-[18px] p-3.5 ring-1 ring-gold/25">
+      <p className="text-[14px] font-semibold text-star">Tem o Constelados na tela inicial?</p>
+      {copied ? (
+        <p className="flex gap-2 text-[13px] text-star">
+          <Check size={17} className="mt-px shrink-0 text-gold" />
+          <span>
+            Convite copiado. Agora abra o Constelados pelo ícone da tela inicial e toque em <b className="text-gold">Convite</b>.
+          </span>
+        </p>
+      ) : (
+        <>
+          <p className="text-[12.5px] text-dim">O iPhone abre o link aqui no Safari. Para jogar no app, copie o convite e cole lá.</p>
+          <Button className="w-full ring-1 ring-gold/40" onClick={() => void copy()}>
+            <ClipboardCopy size={17} className="text-gold" /> Copiar convite para o app
+          </Button>
+          {copied === false && <p className="text-[12px] text-danger">Não deu para copiar. Digite o código {invite.code} na Arena do app.</p>}
+        </>
+      )}
+    </div>
   );
 }
