@@ -32,7 +32,7 @@ export function AccountSheet({ open, onClose }: { open: boolean; onClose(): void
   );
 }
 
-function SignIn({ busy }: { busy: boolean }) {
+export function SignIn({ busy }: { busy: boolean }) {
   const error = useOnline((s) => s.error);
   const [bring, setBring] = useState(deviceHasProgress());
   const [email, setEmail] = useState(false);

@@ -35,6 +35,7 @@ import { giftsWaiting, GiftsSheet } from "./GiftsSheet";
 import { AccountSheet } from "./AccountSheet";
 import { SettingsSheet } from "./SettingsSheet";
 import { onlineConfigured } from "../online/config";
+import { useInvite } from "../online/invite";
 import { useOnline } from "../online/session";
 
 /** O dia em que os Presentes já abriram sozinhos (uma vez por dia, por sessão). */
@@ -61,6 +62,8 @@ export function Home() {
   useEffect(() => {
     const today = dayNumber(new Date());
     if (!tutorialDone || giftsShownOn === today || !giftsWaiting(useMeta.getState().save)) return;
+    // Abriu por um convite: a folha do convite vem primeiro, e os Presentes ficam para a volta.
+    if (useInvite.getState().invite) return;
     giftsShownOn = today;
     setGifts(true);
   }, [tutorialDone]);

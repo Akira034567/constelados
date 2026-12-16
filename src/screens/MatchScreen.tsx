@@ -1,4 +1,4 @@
-import { Check, Copy, Crown, DoorOpen, Hourglass, Loader2, Swords, Users } from "lucide-react";
+import { Check, Copy, Crown, DoorOpen, Hourglass, Loader2, Share2, Swords, Users } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { useNav } from "../app/nav";
@@ -8,6 +8,7 @@ import { STAGES } from "../game/data/campaign";
 import { HEROES, MAGNITUDE, type HeroId } from "../game/data/heroes";
 import { nebulaById } from "../game/data/nebulae";
 import { raidOfWeek } from "../game/data/raid";
+import { inviteLink, inviteText, type Invite } from "../online/invite";
 import { closeLive, leaveLive, openLive, pickLive, useLive, type LiveEnd } from "../online/live";
 import { useMatch } from "../online/match";
 import { useMeta } from "../store/meta";
@@ -116,8 +117,8 @@ function Lobby() {
     return (
       <div className="mt-8 flex flex-col items-center gap-4 text-center">
         <Users size={30} className="text-cyan" />
-        <p className="text-[14px] text-dim">{kind === "duel" ? "Mande o código para quem vai duelar com você." : "Mande o código para quem vai jogar com você."}</p>
-        {code && <RoomCode code={code} />}
+        <p className="text-[14px] text-dim">{kind === "duel" ? "Mande o convite para quem vai duelar com você." : "Mande o convite para quem vai jogar com você."}</p>
+        {code && <RoomInvite invite={{ kind: kind === "coop" ? "coop" : "duel", code }} />}
         <p className="flex items-center gap-1.5 text-[12.5px] text-faint">
           <Loader2 size={13} className="animate-spin" /> Esperando o outro entrar{left !== null ? ` · ${clock(left)}` : ""}
         </p>
@@ -129,27 +130,50 @@ function Lobby() {
   return <Picker />;
 }
 
-function RoomCode({ code }: { code: string }) {
-  const [copied, setCopied] = useState(false);
+/**
+ * O convite da sala: um link que, tocado, abre o jogo e já entra nesta sala (`src/online/invite.ts`),
+ * pelo compartilhar do celular (WhatsApp, mensagem...). Sem ele (no PC), o link vai para a área de
+ * transferência. O código fica embaixo, para quem preferir digitar; tocar nele copia.
+ */
+function RoomInvite({ invite }: { invite: Invite }) {
+  const [copied, setCopied] = useState<"link" | "code" | null>(null);
+  const flash = (what: "link" | "code") => {
+    setCopied(what);
+    setTimeout(() => setCopied(null), 1800);
+  };
   const share = async () => {
-    haptic("tap");
-    const text = `Vem jogar Constelados comigo: código ${code}`;
+    const text = inviteText(invite);
+    const url = inviteLink(invite, location.href);
     try {
-      if (navigator.share) await navigator.share({ text });
+      if (navigator.share) await navigator.share({ title: "Constelados", text, url });
       else {
-        await navigator.clipboard.writeText(code);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1800);
+        await navigator.clipboard.writeText(`${text} ${url}`);
+        flash("link");
       }
     } catch {
       // o jogador desistiu de compartilhar
     }
   };
+  const copyCode = async () => {
+    haptic("tap");
+    try {
+      await navigator.clipboard.writeText(invite.code);
+      flash("code");
+    } catch {
+      // sem área de transferência
+    }
+  };
   return (
-    <button type="button" onClick={() => void share()} className="interactive glass flex items-center gap-3 rounded-[20px] px-5 py-3 ring-1 ring-gold/30">
-      <span className="font-mono text-[30px] font-bold tracking-[0.3em] text-gold-soft">{code}</span>
-      {copied ? <Check size={18} className="text-gold" /> : <Copy size={18} className="text-dim" />}
-    </button>
+    <div className="flex w-full max-w-[300px] flex-col items-center gap-2.5">
+      <Button variant="gold" className="h-14 w-full text-[16px]" sound="confirm" onClick={() => void share()}>
+        {copied === "link" ? <Check size={18} /> : <Share2 size={18} />} {copied === "link" ? "Link copiado" : "Enviar convite"}
+      </Button>
+      <button type="button" onClick={() => void copyCode()} className="interactive flex items-center gap-2.5 rounded-full px-3 py-1.5" aria-label={`Copiar o código ${invite.code}`}>
+        <span className="text-[12px] text-faint">ou o código</span>
+        <span className="font-mono text-[20px] font-bold tracking-[0.3em] text-gold-soft">{invite.code}</span>
+        {copied === "code" ? <Check size={15} className="text-gold" /> : <Copy size={15} className="text-dim" />}
+      </button>
+    </div>
   );
 }
 

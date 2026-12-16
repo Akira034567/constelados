@@ -17,6 +17,13 @@
 | **Expedição a dois** | cooperativo, 2 + 2 heróis, estágio que o anfitrião já venceu | qualquer um | recompensa de repetição + bônus |
 | **Raide do Eclipse** | cooperativo semanal, 4 + 4 heróis no 10×10 | qualquer um | recompensa semanal |
 
+**Convite por link** (duelo amistoso e cooperativo): na sala, "Enviar convite" compartilha uma mensagem
+com o link da página do jogo e o código, `?duelo=<código>` ou `?junto=<código>`
+(`src/online/invite.ts`). Quem toca no link abre o jogo (o app instalado, no Android) e entra na sala
+sozinho; sem conta, a folha do convite oferece entrar (convidado já basta) e entra logo depois. O
+convite sai da barra de endereço na hora e fica guardado na aba por até 10 minutos, o prazo da sala, o
+que cobre a ida e volta do login com o Google. A prévia do link vem das tags `og:` do `index.html`.
+
 ## Contas
 
 ### Local, convidado e vinculada

@@ -8,10 +8,12 @@ import { EventScreen } from "../screens/Event";
 import { Expedition } from "../screens/Expedition";
 import { HeroDetail } from "../screens/HeroDetail";
 import { Home } from "../screens/Home";
+import { InviteSheet } from "../screens/InviteSheet";
 import { Intro } from "../screens/Intro";
 import { Nebulae } from "../screens/Nebulae";
 import { Observatory } from "../screens/Observatory";
 import { Shop } from "../screens/Shop";
+import { onlineConfigured } from "../online/config";
 import { leaveBattle } from "../store/battle";
 import { useMeta } from "../store/meta";
 import { useSummon } from "../store/summon";
@@ -121,6 +123,8 @@ export function Shell() {
         <AnimatePresence>
           {intro && screen !== "battle" && !summoning && <Intro key="intro" />}
         </AnimatePresence>
+        {/* Abriu por um link de convite: entra na sala do duelo (ou do cooperativo) sozinho. */}
+        {onlineConfigured && <InviteSheet />}
       </div>
     </div>
   );
