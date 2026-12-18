@@ -16,6 +16,7 @@
     "preview": "vite preview",
     "icons": "node scripts/make-icons.mjs",
     "portraits": "node scripts/render-portraits.mjs",
+    "rostos": "node scripts/rostos-conceito.mjs",
     "nebulae": "node scripts/render-nebulae.mjs",
     "motor": "node scripts/build-motor.mjs",
     "smoke:servidor": "node scripts/smoke-servidor.mjs",

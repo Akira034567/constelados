@@ -107,7 +107,7 @@ import {
 import { Button } from "../ui/Button";
 import { haptic, sfx, sfxStar, type Sound } from "../ui/feedback";
 import { FormationSheet } from "../ui/Formation";
-import { EnemyPortrait, Portrait } from "../ui/Portrait";
+import { EnemyPortrait, HeroFace, Portrait } from "../ui/Portrait";
 import { Sheet } from "../ui/Sheet";
 import { Tip } from "../ui/Tip";
 import { KIND_COLOR, SkillIcon } from "../ui/SkillIcon";
@@ -487,7 +487,7 @@ function HitFaces({ info, size = "size-6", light = false }: { info: IntentInfo; 
     <span className="flex items-center">
       {hit.slice(0, 3).map((u, i) =>
         u.side === "hero" ? (
-          <Portrait key={u.id} heroId={u.kind as HeroId} twin={twinOf(u)} zoom={1.7} className={`${size} rounded-full ring-[1.5px] ring-danger ${i > 0 ? "-ml-1.5" : ""}`} />
+          <HeroFace key={u.id} heroId={u.kind as HeroId} twin={twinOf(u)} className={`${size} rounded-full ring-[1.5px] ring-danger ${i > 0 ? "-ml-1.5" : ""}`} />
         ) : u.side === "neutral" ? (
           <BlockThumb key={u.id} className={`${size} rounded-full ${i > 0 ? "-ml-1.5" : ""}`} />
         ) : (
@@ -1386,7 +1386,7 @@ function HeroChip({ unit, selected, playerTurn }: { unit: Unit; selected: boolea
         if (press.consumed() || selected) return;
         select(unit.id);
       }}
-      className={`relative h-[64px] overflow-hidden rounded-2xl p-[1.5px] text-left [--face-y:46%] [--zoom:1.9] short:h-[54px] short:[--zoom:1.75] ${
+      className={`relative h-[64px] overflow-hidden rounded-2xl p-[1.5px] text-left short:h-[54px] ${
         selected ? "bg-gradient-to-b from-[#fff3cf] via-gold to-gold-deep shadow-[0_0_18px_rgba(237,197,107,0.5)]" : ultReady ? "holo" : "bg-white/10"
       }`}
       aria-label={`${def.name}, ${unit.hp} de ${unit.maxHp} de HP${acted ? ", já agiu" : ready ? ", pode agir" : ""}${ultReady ? ", ultimate pronta" : ""}`}
@@ -1394,14 +1394,13 @@ function HeroChip({ unit, selected, playerTurn }: { unit: Unit; selected: boolea
       <div className={`flex size-full flex-col overflow-hidden rounded-[14px] bg-ink-950 ${down ? "opacity-35 grayscale" : acted ? "grayscale-[0.85] brightness-[0.6]" : ""}`}>
         <div className="relative min-h-0 flex-1">
           {unit.kind === "gemeos" ? (
-            // Uma carta para as duas peças: Castor de um lado, Pólux do outro. Cada metade tem metade da
-            // largura, então o close é maior, para o rosto sair do tamanho dos outros.
-            <div className="absolute inset-0 flex gap-px [--zoom:2.6] short:[--zoom:2.4]">
-              <Portrait heroId="gemeos" twin="castor" zoom="css" className="h-full flex-1" />
-              <Portrait heroId="gemeos" twin="polux" zoom="css" className="h-full flex-1" />
+            // Uma carta para as duas peças: Castor de um lado, Pólux do outro, cada um com o seu rosto.
+            <div className="absolute inset-0 flex gap-px">
+              <HeroFace heroId="gemeos" twin="castor" className="h-full flex-1" />
+              <HeroFace heroId="gemeos" twin="polux" className="h-full flex-1" />
             </div>
           ) : (
-            <Portrait heroId={unit.kind as HeroId} zoom="css" className="absolute inset-0" />
+            <HeroFace heroId={unit.kind as HeroId} className="absolute inset-0" />
           )}
           {unit.ultCost > 0 && (
             <UltStars
