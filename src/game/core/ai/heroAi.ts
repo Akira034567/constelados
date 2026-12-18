@@ -65,7 +65,7 @@ function mix(h: number, n: number): number {
 function tieBreaker(d: DuelState): (i: number) => number {
   let seed = mix(0x2545f491, d.round);
   for (const n of d.battle.rng) seed = mix(seed, n);
-  seed = mix(seed, d.activated.length);
+  seed = mix(seed, d.used.length + 8 * d.turn);
   return (i) => (mix(seed, i) / 4294967296) * 1e-6;
 }
 

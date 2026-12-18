@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ARENA_IDS } from "../../data/arenas";
+import { DUEL_ACTIONS, DUEL_FIRST_ACTIONS, DUEL_OPENER_CHARGE, DUEL_ROUNDS, ECLIPSE_START } from "../../data/pvp";
 import { HERO_IDS, type HeroId } from "../../data/heroes";
 import { Rng } from "../rng";
 import type { Pos } from "../types";
@@ -7,7 +8,8 @@ import { applyCommand, moveOptions, skillLogic, skillTargets, type HeroSetup } f
 import { flipBattle } from "../battle/frame";
 import { byId, cells, manhattan, teamOf } from "../battle/grid";
 import type { BattleState, SkillSlot } from "../battle/types";
-import { activatable, createDuel, duelCommand, duelView, eclipseAt, remainingActivations, replayDuel, viewEvents } from "./duel";
+import { LOSE_ACTION_FLAG } from "../battle/status";
+import { actionsLeft, activatable, createDuel, duelCommand, duelView, eclipseAt, replayDuel, viewEvents } from "./duel";
 import { setupOf } from "./testkit";
 import type { DuelCommand, DuelSetup, DuelState, DuelTeam, EngineCommand } from "./types";
 
@@ -20,19 +22,19 @@ const setup = (teams: [HeroSetup[], HeroSetup[]], extra: Partial<DuelSetup> = {}
 });
 const squad = (...ids: HeroId[]) => ids.map((id, i) => setupOf(id, 0, i));
 const run = (d: DuelState, ...cmds: [DuelTeam, DuelCommand][]) => cmds.reduce((s, [team, cmd]) => duelCommand(s, team, cmd).state, d);
-/** Herói de vida grande: aguenta o Eclipse até a rodada 12. */
+/** Herói de vida grande: aguenta o Eclipse até a rodada final. */
 const sturdy = (id: HeroId, hp: number): HeroSetup => ({ ...setupOf(id), hp, maxHp: hp });
 
 describe("montagem", () => {
-  it("time 0 embaixo com `h:`, time 1 em cima com `t1:`, na mesma formação girada; o segundo ganha +1 de carga", () => {
+  it("time 0 embaixo com `h:`, time 1 em cima com `t1:`, na mesma formação girada; só quem abre ganha carga a mais", () => {
     const d = createDuel(setup([squad("lince", "escorpiao"), squad("lince", "escorpiao")])).state;
     const s = d.battle;
     expect(byId(s, "h:lince")).toMatchObject({ x: 1, y: 7, team: 0 });
     expect(byId(s, "t1:lince")).toMatchObject({ x: 4, y: 0, team: 1 });
-    expect(byId(s, "h:escorpiao")!.ult).toBe(0);
-    expect(byId(s, "t1:escorpiao")!.ult).toBe(1);
+    expect(byId(s, "h:escorpiao")!.ult).toBe(DUEL_OPENER_CHARGE);
+    expect(byId(s, "t1:escorpiao")!.ult).toBe(0);
     expect(s.pvp).toEqual({ active: null });
-    expect(d).toMatchObject({ round: 1, turn: 0, active: null, winner: null });
+    expect(d).toMatchObject({ round: 1, turn: 0, actions: 1, used: [], active: null, winner: null });
     // JSON puro.
     expect(JSON.parse(JSON.stringify(d))).toEqual(d);
   });
@@ -58,21 +60,46 @@ describe("montagem", () => {
 });
 
 describe("vez e ativações", () => {
-  it("alterna as ativações; quem abre a rodada é sempre o mesmo; quem tem mais heróis joga o resto em seguida", () => {
-    let d = createDuel(setup([squad("lince"), squad("corvo", "lebre", "flecha")], { first: 1 })).state;
-    const order: string[] = [];
-    const step = (team: DuelTeam, id: string) => {
-      expect(d.turn).toBe(team);
-      d = run(d, [team, { type: "activate", unitId: id }], [team, { type: "finish" }]);
-      order.push(id);
-    };
-    step(1, "t1:corvo");
-    step(0, "h:lince");
-    step(1, "t1:lebre");
-    step(1, "t1:flecha");
-    expect(d.round).toBe(2);
-    expect(d.turn).toBe(1);
-    expect(order).toHaveLength(4);
+  const step = (d: DuelState, team: DuelTeam, id: string) => {
+    expect(d.turn).toBe(team);
+    return run(d, [team, { type: "activate", unitId: id }], [team, { type: "finish" }]);
+  };
+
+  it("quem abre joga 1 ação; depois, 2 para cada um; na mesma vez um herói ativa uma vez só, na seguinte de novo", () => {
+    let d = createDuel(setup([squad("lince", "corvo", "lebre"), squad("lince", "corvo", "lebre")], { first: 1 })).state;
+    expect(actionsLeft(d, 1)).toBe(1);
+    expect(actionsLeft(d, 0)).toBe(0);
+    d = step(d, 1, "t1:lince");
+    // Rodada 1: o segundo joga 2.
+    expect(d).toMatchObject({ round: 1, turn: 0, actions: 2, used: [] });
+    d = step(d, 0, "h:lince");
+    expect(d).toMatchObject({ turn: 0, actions: 1, used: ["h:lince"] });
+    expect(activatable(d, 0)).toEqual(["h:corvo", "h:lebre"]);
+    expect(() => duelCommand(d, 0, { type: "activate", unitId: "h:lince" })).toThrow();
+    d = step(d, 0, "h:corvo");
+    // Rodada 2: quem abriu joga 2, e pode repetir quem usou na vez passada.
+    expect(d).toMatchObject({ round: 2, turn: 1, actions: 2 });
+    d = step(d, 1, "t1:lince");
+    d = step(d, 1, "t1:corvo");
+    expect(d).toMatchObject({ round: 2, turn: 0, actions: 2 });
+    d = step(d, 0, "h:lince");
+    d = step(d, 0, "h:corvo");
+    expect(d).toMatchObject({ round: 3, turn: 1 });
+    // A vez nova chega com quantas ações tem.
+    const turn = duelCommand(run(d, [1, { type: "activate", unitId: "t1:lebre" }]), 1, { type: "pass" }).events.find((e) => e.t === "turn");
+    expect(turn).toEqual({ t: "turn", team: 0, actions: 2 });
+  });
+
+  it("herói caído não tira ação de ninguém; com 1 de pé, sobra 1", () => {
+    let d = createDuel(setup([squad("lince"), squad("corvo", "lebre")])).state;
+    d = step(d, 0, "h:lince");
+    d = step(d, 1, "t1:corvo");
+    d = step(d, 1, "t1:lebre");
+    expect(d).toMatchObject({ round: 2, turn: 0, actions: 2 });
+    expect(actionsLeft(d, 0)).toBe(1);
+    // A ativação do único herói encerra a vez.
+    d = step(d, 0, "h:lince");
+    expect(d).toMatchObject({ turn: 1, actions: 2 });
   });
 
   it("recusa fora da vez, peça que não é a ativa, herói já ativado e comando sem ativação", () => {
@@ -105,15 +132,43 @@ describe("vez e ativações", () => {
     expect(on.battle.phase).toBe("player");
   });
 
-  it("passar abre mão de uma ativação; com herói ativo, passar é encerrar", () => {
-    let d = createDuel(setup([squad("lince", "corvo"), squad("lince")])).state;
+  it("encerrar a vez abre mão das ações que sobram; com herói ativo, conclui e encerra", () => {
+    let d = createDuel(setup([squad("lince", "corvo"), squad("lince", "corvo")])).state;
     d = run(d, [0, { type: "pass" }]);
-    expect(remainingActivations(d, 0)).toBe(1);
-    d = run(d, [1, { type: "activate", unitId: "t1:lince" }], [1, { type: "pass" }]);
-    expect(d.activated).toContain("t1:lince");
-    expect(d.turn).toBe(0);
+    expect(d).toMatchObject({ round: 1, turn: 1, actions: 2 });
+    const r = duelCommand(run(d, [1, { type: "activate", unitId: "t1:lince" }]), 1, { type: "pass" });
+    expect(r.events.map((e) => e.t)).toEqual(expect.arrayContaining(["finish", "pass", "round", "turn"]));
+    expect(r.state).toMatchObject({ round: 2, turn: 0, actions: 2, active: null });
+    // Sem ação sobrando, concluir já encerra a vez (sem o aviso de "passou").
+    d = step(step(r.state, 0, "h:lince"), 0, "h:corvo");
+    expect(d.turn).toBe(1);
+  });
+
+  it("Atraso (Relógio): o herói atrasado não pode ser a primeira ação da vez; no fim dela, a marca sai", () => {
+    let d = createDuel(setup([squad("lince", "corvo"), squad("lince", "corvo")])).state;
     d = run(d, [0, { type: "pass" }]);
-    expect(d.round).toBe(2);
+    const late = (s: DuelState) => ({ ...s, battle: { ...s.battle, units: s.battle.units.map((u) => (u.id === "t1:lince" ? { ...u, flags: ["atraso@1"] } : u)) } });
+    d = late(d);
+    expect(activatable(d, 1)).toEqual(["t1:corvo"]);
+    d = run(d, [1, { type: "activate", unitId: "t1:corvo" }], [1, { type: "finish" }]);
+    expect(activatable(d, 1)).toEqual(["t1:lince"]);
+    d = run(d, [1, { type: "pass" }]);
+    expect(byId(d.battle, "t1:lince")!.flags ?? []).toEqual([]);
+    // Sozinho de pé, o atrasado ativa.
+    let alone = createDuel(setup([squad("lince"), squad("lince")])).state;
+    alone = late(run(alone, [0, { type: "pass" }]));
+    expect(activatable(alone, 1)).toEqual(["t1:lince"]);
+  });
+
+  it("Cruzeiro do Sul: quem perdeu a ação começa a vez seguinte já sem ela (ainda anda)", () => {
+    let d = createDuel(setup([squad("lince", "corvo"), squad("lince", "corvo")])).state;
+    d = { ...d, battle: { ...d.battle, units: d.battle.units.map((u) => (u.id === "t1:lince" ? { ...u, flags: [LOSE_ACTION_FLAG] } : u)) } };
+    d = run(d, [0, { type: "pass" }]);
+    const lince = byId(d.battle, "t1:lince")!;
+    expect(lince.acted).toBe(true);
+    expect(lince.mp).toBeGreaterThan(0);
+    expect(lince.flags ?? []).toEqual([]);
+    expect(byId(d.battle, "t1:corvo")!.acted).toBe(false);
   });
 
   it("desfazer volta ao começo da ativação enquanto o herói não agiu; depois de agir, não", () => {
@@ -138,6 +193,7 @@ describe("vez e ativações", () => {
     let d = createDuel(setup([squad("lince"), squad("lince")])).state;
     for (let i = 0; i < 2; i++) d = run(d, [0, { type: "timeout" }], [1, { type: "pass" }]);
     expect(d.timeouts).toEqual([2, 0]);
+    expect(d).toMatchObject({ round: 3, turn: 0 });
     const lost = run(d, [0, { type: "timeout" }]);
     expect(lost).toMatchObject({ winner: 1, end: "timeout" });
     // Encerrar zera a contagem.
@@ -151,17 +207,18 @@ describe("vez e ativações", () => {
 });
 
 describe("o Eclipse avança e o fim", () => {
-  it("da rodada 6 em diante, a borda; a cada 2 rodadas, uma volta a mais e +1 de dano", () => {
+  it("da rodada do Eclipse em diante, a borda; a cada 2 rodadas, uma volta a mais e +1 de dano", () => {
     const b = { w: 6, h: 8 };
-    expect(eclipseAt(b, 5).cells).toHaveLength(0);
-    expect(eclipseAt(b, 6)).toMatchObject({ power: 2 });
-    expect(eclipseAt(b, 6).cells).toHaveLength(24);
-    expect(eclipseAt(b, 7).cells).toHaveLength(24);
-    expect(eclipseAt(b, 8)).toMatchObject({ power: 3 });
-    expect(eclipseAt(b, 8).cells).toHaveLength(24 + 16);
-    expect(eclipseAt(b, 10).cells).toHaveLength(48);
+    const e = ECLIPSE_START;
+    expect(eclipseAt(b, e - 1).cells).toHaveLength(0);
+    expect(eclipseAt(b, e)).toMatchObject({ power: 2 });
+    expect(eclipseAt(b, e).cells).toHaveLength(24);
+    expect(eclipseAt(b, e + 1).cells).toHaveLength(24);
+    expect(eclipseAt(b, e + 2)).toMatchObject({ power: 3 });
+    expect(eclipseAt(b, e + 2).cells).toHaveLength(24 + 16);
+    expect(eclipseAt(b, e + 4).cells).toHaveLength(48);
     // Destroço na borda não é casa tomada.
-    expect(eclipseAt({ ...b, walls: [{ x: 0, y: 3 }] }, 6).cells).toHaveLength(23);
+    expect(eclipseAt({ ...b, walls: [{ x: 0, y: 3 }] }, e).cells).toHaveLength(23);
   });
 
   const passAll = (d: DuelState) => {
@@ -173,19 +230,19 @@ describe("o Eclipse avança e o fim", () => {
   it("sem ninguém agir, o Eclipse derruba os dois times juntos: empate", () => {
     const d = passAll(createDuel(setup([squad("lince", "corvo"), squad("lince", "corvo")])).state);
     expect(d).toMatchObject({ winner: "draw", end: "elimination" });
-    expect(d.round).toBeGreaterThanOrEqual(6);
+    expect(d.round).toBeGreaterThanOrEqual(ECLIPSE_START);
   });
 
-  it("na rodada 12 sem eliminação, vence quem tem mais HP em %; igual, empate", () => {
+  it("na rodada final sem eliminação, vence quem tem mais HP em %; igual, empate", () => {
     const tie = passAll(createDuel(setup([[sturdy("lince", 100)], [sturdy("lince", 100)]])).state);
-    expect(tie).toMatchObject({ winner: "draw", end: "score", round: 12 });
+    expect(tie).toMatchObject({ winner: "draw", end: "score", round: DUEL_ROUNDS });
     const win = passAll(createDuel(setup([[sturdy("lince", 100)], [sturdy("lince", 200)]])).state);
-    expect(win).toMatchObject({ winner: 1, end: "score", round: 12 });
+    expect(win).toMatchObject({ winner: 1, end: "score", round: DUEL_ROUNDS });
   });
 
-  it("a casa tomada aparece no começo da rodada 6 e fere no fim dela", () => {
+  it("a casa tomada aparece no começo da rodada do Eclipse e fere no fim dela", () => {
     let d = createDuel(setup([[sturdy("lince", 100)], [sturdy("lince", 100)]])).state;
-    while (d.round < 6) d = run(d, [d.turn, { type: "pass" }]);
+    while (d.round < ECLIPSE_START) d = run(d, [d.turn, { type: "pass" }]);
     expect(d.battle.fields?.find((f) => f.kind === "eclipse")).toMatchObject({ power: 2 });
     expect(byId(d.battle, "h:lince")!.hp).toBe(100);
     d = run(d, [0, { type: "pass" }], [1, { type: "pass" }]);
@@ -287,7 +344,7 @@ describe("duelo inteiro", () => {
     const s = setup([squad("lince", "gemeos", "dragao", "touro"), squad("cao_menor", "cassiopeia", "relogio", "camaleao")], { first: 1 });
     const d = playBot(s, "robô");
     expect(d.winner).not.toBeNull();
-    expect(d.round).toBeLessThanOrEqual(12);
+    expect(d.round).toBeLessThanOrEqual(DUEL_ROUNDS);
     expect(replayDuel(s, d.log)).toEqual(d);
     // O mesmo robô com a mesma semente dá o mesmo duelo.
     expect(playBot(s, "robô")).toEqual(d);
@@ -299,6 +356,76 @@ describe("duelo inteiro", () => {
       const s = setup(randomSquads(seed), { arena, seed, first: (seed.length % 2) as DuelTeam });
       const d = playBot(s, seed);
       expect(d.winner).not.toBeNull();
+      expect(replayDuel(s, d.log)).toEqual(d);
+    },
+  );
+});
+
+describe("a vez sempre alterna", () => {
+  /**
+   * Joga ao acaso, de propósito bagunçado: ativa, anda, age, conclui, passa no meio da vez ou deixa o
+   * tempo esgotar. Devolve o duelo e os eventos de começo de vez, na ordem.
+   */
+  function chaos(s: DuelSetup, seed: string): { d: DuelState; turns: { team: DuelTeam; actions: number }[] } {
+    const rng = Rng.fromSeed(seed);
+    const start = createDuel(s);
+    let d = start.state;
+    const events = [...start.events];
+    const step = (team: DuelTeam, cmd: DuelCommand) => {
+      const r = duelCommand(d, team, cmd);
+      d = r.state;
+      events.push(...r.events);
+    };
+    for (let guard = 0; d.winner === null; guard++) {
+      if (guard > 3000) throw new Error("o duelo não termina");
+      const team = d.turn;
+      const roll = rng.int(20);
+      if (roll === 0) step(team, { type: "timeout" });
+      else if (roll === 1) step(team, { type: "pass" });
+      else if (!d.active) {
+        const options = activatable(d, team);
+        step(team, options.length === 0 ? { type: "pass" } : { type: "activate", unitId: rng.pick(options) });
+      } else {
+        const id = d.active;
+        if (rng.int(2) === 0) {
+          const move = approach(duelView(d, team), id, team);
+          if (move) step(team, move);
+        }
+        for (const slot of ["ult", "skill"] as SkillSlot[]) {
+          if (d.active !== id) break;
+          const picks = choose(duelView(d, team), id, slot, rng);
+          if (picks) {
+            step(team, { type: "skill", unitId: id, slot, picks });
+            break;
+          }
+        }
+        if (d.active === id) step(team, { type: "finish" });
+      }
+    }
+    const turns = events.flatMap((e) => (e.t === "turn" ? [{ team: e.team, actions: e.actions }] : []));
+    return { d, turns };
+  }
+
+  it.each(Array.from({ length: 24 }, (_, i) => [`caos-${i}`]))(
+    "com times de tamanhos diferentes, passes e tempo esgotado, nunca o mesmo time duas vezes seguidas (%s)",
+    (seed) => {
+      const rng = Rng.fromSeed(seed);
+      // De 1 a 4 heróis em cada time, sorteados (Gêmeos, Dragão, Relógio e Cruzeiro entram quando saem).
+      const [a, b] = randomSquads(seed);
+      const s = setup([a.slice(0, 1 + rng.int(4)), b.slice(0, 1 + rng.int(4))], {
+        arena: rng.pick([...ARENA_IDS]),
+        seed,
+        first: rng.int(2) as DuelTeam,
+      });
+      const { d, turns } = chaos(s, seed);
+      expect(d.winner).not.toBeNull();
+      expect(turns.length).toBeGreaterThan(2);
+      expect(turns[0]).toEqual({ team: s.first, actions: DUEL_FIRST_ACTIONS });
+      for (let i = 1; i < turns.length; i++) {
+        expect(turns[i]!.team).not.toBe(turns[i - 1]!.team);
+        expect(turns[i]!.actions).toBe(DUEL_ACTIONS);
+      }
+      // E o registro refaz o mesmo duelo.
       expect(replayDuel(s, d.log)).toEqual(d);
     },
   );

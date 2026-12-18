@@ -478,7 +478,8 @@ const quadrante: SkillLogic = {
 
 /**
  * Atraso (Relógio): um inimigo a até 3 casas ataca por último. Pêndulo: causa −1. No duelo, o herói
- * adversário só pode ativar por último no time dele nesta rodada (marca `atraso@<rodada>`).
+ * adversário não pode ser a primeira ação da próxima vez do time dele (marca `atraso@<rodada>`, que o
+ * duelo tira no fim dessa vez).
  */
 const relogio: SkillLogic = {
   steps: 1,

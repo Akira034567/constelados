@@ -4,8 +4,9 @@ import { useNav } from "../app/nav";
 import type { CoopReward } from "../game/core/account";
 import type { BattleEvent, BattleState, Command, StepResult } from "../game/core/battle";
 import { coopCommand, type CoopCommand, type CoopState } from "../game/core/coop";
-import { activatable, duelCommand, duelView, remainingActivations, viewEvents, type DuelCommand, type DuelEvent, type DuelState } from "../game/core/pvp";
-import { DUEL_ACTIVATION_MS } from "../game/data/pvp";
+import { actionsLeft, activatable, duelCommand, duelView, viewEvents, type DuelCommand, type DuelEvent, type DuelState } from "../game/core/pvp";
+import type { HeroId } from "../game/data/heroes";
+import { DUEL_TURN_MS } from "../game/data/pvp";
 import { resetViewer, setViewer } from "../game/render/viewer";
 import { animatingEnemy, applyRemote, leaveBattle, loadBattle, replaceBattle, setDriver, setOnlineHud, useBattle, type BattleDriver, type OnlineHud } from "../store/battle";
 import { haptic, sfx } from "../ui/feedback";
@@ -67,6 +68,12 @@ export interface LiveNotice {
   at: number;
 }
 
+/** Quem joga, como o perfil público mostra (para o sorteio de quem começa). */
+export interface LivePerson {
+  nome: string;
+  avatar: HeroId | null;
+}
+
 interface LiveStore {
   id: string | null;
   kind: Kind | null;
@@ -82,13 +89,17 @@ interface LiveStore {
   /** Prazo da fase (escolha, inatividade). */
   deadline: string | null;
   clocks: Clocks | null;
-  /** Quando (relógio do aparelho) começou a ativação em curso. */
+  /** Quando (relógio do aparelho) começou a vez em curso. */
   clockAt: number;
   duel: DuelState | null;
   coop: CoopState | null;
   end: LiveEnd | null;
   notice: LiveNotice | null;
   error: string | null;
+  /** O sorteio de quem abre o duelo, enquanto a animação do começo está na tela. */
+  toss: { first: 0 | 1; at: number } | null;
+  /** Os dois jogadores (na ordem dos times), quando o perfil chega. */
+  people: [LivePerson | null, LivePerson | null];
 }
 
 const EMPTY: LiveStore = {
@@ -110,7 +121,12 @@ const EMPTY: LiveStore = {
   end: null,
   notice: null,
   error: null,
+  toss: null,
+  people: [null, null],
 };
+
+/** Partidas cujo sorteio já passou na tela (reabrir a mesma partida não mostra de novo). */
+const tossed = new Set<string>();
 
 export const useLive = create<LiveStore>(() => ({ ...EMPTY }));
 const set = useLive.setState;
@@ -167,6 +183,7 @@ class LiveMatch {
   private kind: Kind = "duel";
   private rules: Rules = coopRules;
   private lastSeq = 0;
+  private playerIds: string[] = [];
   private buffer = new Map<number, Row>();
   private confirmed: Game | null = null;
   private display: Game | null = null;
@@ -185,7 +202,6 @@ class LiveMatch {
   private catching = false;
   private held: ({ step: StepResult } | { replace: BattleState })[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private lastTurn: 0 | 1 | null = null;
 
   constructor(readonly id: string) {}
 
@@ -204,6 +220,7 @@ class LiveMatch {
     const me = row.jogadores.indexOf(uid);
     if (me !== 0 && me !== 1) throw new Error("você não está nesta partida");
     this.me = me;
+    this.playerIds = [...row.jogadores];
     this.kind = row.modo === "duelo" || row.modo === "amistoso" ? "duel" : "coop";
     this.rules = this.kind === "duel" ? duelRules(me) : coopRules;
     set({ ...EMPTY, id: this.id, kind: this.kind, mode: row.modo, me, code: row.codigo, ref: row.ref, phase: row.status === "fim" ? "fim" : "conectando" });
@@ -320,7 +337,7 @@ class LiveMatch {
         if (this.ready) this.start();
         break;
       case "tempo":
-        // O relógio do time acabou: o servidor passou a ativação dele.
+        // O relógio do time acabou: o servidor encerrou a vez dele.
         if (this.kind === "duel") this.command(c.time as 0 | 1, { type: "timeout" });
         break;
       case "fim":
@@ -448,6 +465,16 @@ class LiveMatch {
           const lead = leadId(u);
           return d.active ? d.active === lead : activatable(d, this.me).includes(lead);
         },
+        myTurn: () => {
+          const d = this.display as DuelState | null;
+          return !!d && d.winner === null && d.turn === this.me;
+        },
+        spent: (u) => {
+          const d = this.display as DuelState | null;
+          if (!d || d.winner !== null || d.turn !== this.me) return false;
+          const lead = leadId(u);
+          return d.active !== lead && (d.used.includes(lead) || actionsLeft(d, this.me) === 0);
+        },
       });
     else setViewer({ player: this.me });
     const driver: BattleDriver = {
@@ -460,9 +487,36 @@ class LiveMatch {
     };
     setDriver(driver, this.hud());
     loadBattle(this.rules.view(this.display));
-    this.lastTurn = this.kind === "duel" ? (this.display as DuelState).turn : null;
+    if (this.kind === "duel") {
+      // O sorteio de quem começa aparece uma vez, no começo de verdade (sem comando nenhum ainda).
+      const d = this.display as DuelState;
+      if (d.log.length === 0 && !tossed.has(this.id)) {
+        tossed.add(this.id);
+        set({ toss: { first: d.first, at: Date.now() } });
+      }
+      void this.loadPeople();
+    }
     this.refresh();
     useNav.getState().go("battle", { replace: true });
+  }
+
+  /** Nome e avatar dos dois (a tabela `perfis` é de leitura pública). Sem rede, fica "Você" e "Rival". */
+  private async loadPeople(): Promise<void> {
+    const ids = this.playerIds;
+    if (ids.length < 2) return;
+    try {
+      const sb = await supabase();
+      const { data, error } = await sb.from("perfis").select("id, nome, avatar").in("id", ids);
+      if (error || this.closed) return;
+      const rows = (data ?? []) as { id: string; nome: string; avatar: HeroId | null }[];
+      const of = (id: string): LivePerson | null => {
+        const p = rows.find((r) => r.id === id);
+        return p ? { nome: p.nome, avatar: p.avatar ?? null } : null;
+      };
+      set({ people: [of(ids[0]!), of(ids[1]!)] });
+    } catch {
+      // sem rede: os rótulos genéricos bastam
+    }
   }
 
   private show(item: { step: StepResult } | { replace: BattleState }): void {
@@ -498,7 +552,7 @@ class LiveMatch {
       const d = this.display as DuelState;
       if (d.turn !== this.me || d.winner !== null) return null;
       if (d.active) return this.local([{ type: "finish" }]);
-      return remainingActivations(d, this.me) > 0 ? this.local([{ type: "pass" }]) : null;
+      return actionsLeft(d, this.me) > 0 ? this.local([{ type: "pass" }]) : null;
     }
     const c = this.display as CoopState;
     if (c.battle.phase !== "player") return null;
@@ -529,14 +583,15 @@ class LiveMatch {
       if (myTurn && d)
         end = d.active
           ? { label: "Concluir", enabled: true, gold: !!active?.acted }
-          : remainingActivations(d, this.me) > 0
+          : actionsLeft(d, this.me) > 0
             ? { label: "Passar", enabled: true, gold: false }
             : null;
+      const left = d ? actionsLeft(d, this.me) : 0;
       return {
         title: mode === "duelo" ? "Ranqueado" : "Amistoso",
         turnWord: "Rodada",
         end,
-        idle: !myTurn ? "Vez do adversário" : d?.active ? "Conclua a ativação" : "Escolha quem ativar",
+        idle: !myTurn ? "Vez do adversário" : d?.active ? "Conclua a ativação" : `Escolha quem ativar · ${actionsText(left)}`,
         leave,
         undo: true,
       };
@@ -575,11 +630,10 @@ class LiveMatch {
   private notes(notes: DuelEvent[]): void {
     for (const e of notes) {
       if (e.t === "turn") {
-        if (e.team === this.me && this.lastTurn !== this.me) {
-          this.notice("Sua vez", "gold");
+        if (e.team === this.me) {
+          this.notice(`Sua vez · ${actionsText(e.actions)}`, "gold");
           haptic("select");
         }
-        this.lastTurn = e.team;
       } else if (e.t === "round") this.notice(e.eclipse > 0 ? `Rodada ${e.round} · o Eclipse avança` : `Rodada ${e.round}`, e.eclipse > 0 ? "red" : "plain");
       else if (e.t === "timeout") this.notice(e.team === this.me ? "Seu tempo acabou" : "O tempo do adversário acabou", e.team === this.me ? "red" : "plain");
       else if (e.t === "pass" && e.team !== this.me) this.notice("O adversário passou a vez", "plain");
@@ -595,14 +649,17 @@ class LiveMatch {
     const patch: Partial<LiveStore> = {};
     if (p.prazo !== undefined) patch.deadline = p.prazo;
     if (p.codigo) patch.code = p.codigo;
-    if (p.jogadores) patch.players = p.jogadores.length;
+    if (p.jogadores) {
+      patch.players = p.jogadores.length;
+      this.playerIds = [...p.jogadores];
+    }
     if (p.relogios !== undefined) {
       const r = p.relogios;
       patch.clocks = r;
       if (r && r.ativacao !== st.clocks?.ativacao) {
-        // A ativação começou quando o servidor diz, mas no relógio daqui (sem passar de agora).
+        // A vez começou quando o servidor diz, mas no relógio daqui (sem passar de agora).
         const since = Date.parse(r.desde);
-        patch.clockAt = Number.isFinite(since) ? Math.min(Date.now(), Math.max(since, Date.now() - DUEL_ACTIVATION_MS - r.reserva[r.vez])) : Date.now();
+        patch.clockAt = Number.isFinite(since) ? Math.min(Date.now(), Math.max(since, Date.now() - DUEL_TURN_MS - r.reserva[r.vez])) : Date.now();
       }
     }
     set(patch);
@@ -732,10 +789,24 @@ export async function leaveLive(): Promise<void> {
   closeLive();
 }
 
-/** O tempo que sobra a quem está na vez: da ativação (25 s) e da reserva. */
+/** O tempo que sobra a quem está na vez: o da vez (40 s, em `activation`) e o da reserva. */
 export function clockLeft(clocks: Clocks, clockAt: number, now = Date.now()): { team: 0 | 1; activation: number; reserve: number[] } {
   const used = Math.max(0, now - clockAt);
   const reserve = [...clocks.reserva];
-  reserve[clocks.vez] = Math.max(0, clocks.reserva[clocks.vez]! - Math.max(0, used - DUEL_ACTIVATION_MS));
-  return { team: clocks.vez, activation: Math.max(0, DUEL_ACTIVATION_MS - used), reserve };
+  reserve[clocks.vez] = Math.max(0, clocks.reserva[clocks.vez]! - Math.max(0, used - DUEL_TURN_MS));
+  return { team: clocks.vez, activation: Math.max(0, DUEL_TURN_MS - used), reserve };
+}
+
+/** "1 ação", "2 ações". */
+export const actionsText = (n: number): string => `${n} ${n === 1 ? "ação" : "ações"}`;
+
+/** Fim da animação do sorteio: some, e quem começa ganha o aviso da vez. */
+export function finishToss(): void {
+  const { toss, me, duel } = useLive.getState();
+  if (!toss) return;
+  set({ toss: null });
+  if (toss.first === me && duel && duel.winner === null && duel.turn === me) {
+    set({ notice: { text: `Sua vez · ${actionsText(actionsLeft(duel, me))}`, tone: "gold", at: Date.now() } });
+    haptic("select");
+  }
 }

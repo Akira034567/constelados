@@ -1,14 +1,22 @@
-import { CircleSlash, Crown, Flag, Hourglass, Loader2, Scale, Users } from "lucide-react";
+import { CircleSlash, Crown, Flag, Hourglass, Loader2, Scale, Sparkle, UserRound, Users } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { clockLeft, closeLive, useLive, type LiveEnd } from "../online/live";
+import { teamOf } from "../game/core/battle/grid";
+import { actionsLeft } from "../game/core/pvp";
+import type { HeroId } from "../game/data/heroes";
+import { DUEL_ACTIONS, DUEL_FIRST_ACTIONS } from "../game/data/pvp";
+import { useReducedMotion } from "../game/render/quality";
+import { actionsText, clockLeft, closeLive, finishToss, useLive, type LiveEnd } from "../online/live";
 import { Astrolabes, Dust, Elixirs, Fragments } from "../ui/bits";
 import { Button } from "../ui/Button";
+import { haptic, sfx } from "../ui/feedback";
+import { Portrait } from "../ui/Portrait";
 import { motivoText, OUTCOME_TITLE } from "./MatchScreen";
 
 /**
- * O que a luta online mostra por cima da tela de batalha: o relógio do Duelo, se o parceiro do
- * cooperativo está pronto, os avisos (sua vez, rodada, tempo esgotado) e o resultado.
+ * O que a luta online mostra por cima da tela de batalha: o sorteio de quem começa e o relógio do
+ * Duelo, se o parceiro do cooperativo está pronto, os avisos (sua vez, rodada, tempo esgotado) e o
+ * resultado.
  */
 export function LiveHud() {
   const kind = useLive((s) => s.kind);
@@ -16,6 +24,7 @@ export function LiveHud() {
     <>
       {kind === "duel" && <DuelClocks />}
       <Notice />
+      {kind === "duel" && <DuelToss />}
       <EndOverlay />
     </>
   );
@@ -27,11 +36,12 @@ const mmss = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-/** Os dois relógios: o da ativação (25 s) de quem está na vez e a reserva de cada um. */
+/** Os dois relógios: o da vez (40 s) de quem está na vez, as ações dela e a reserva de cada um. */
 function DuelClocks() {
   const clocks = useLive((s) => s.clocks);
   const clockAt = useLive((s) => s.clockAt);
   const me = useLive((s) => s.me);
+  const duel = useLive((s) => s.duel);
   const over = useLive((s) => !!s.end);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -51,6 +61,7 @@ function DuelClocks() {
         }`}
       >
         <span className="text-[10.5px] tracking-wide uppercase opacity-80">{team === me ? "Você" : "Rival"}</span>
+        {turn && actionPips(team)}
         {turn && left.activation > 0 && (
           <span className="flex items-center gap-0.5">
             <Hourglass size={11} /> {secs(left.activation)}
@@ -60,10 +71,198 @@ function DuelClocks() {
       </div>
     );
   };
+  /** As ações da vez: cheias as que sobram, apagadas as já gastas (a do herói ativo inclusive). */
+  function actionPips(team: 0 | 1) {
+    if (!duel || duel.turn !== team || duel.winner !== null) return null;
+    const spent = duel.used.length;
+    const total = spent + actionsLeft(duel, team);
+    if (total === 0) return null;
+    return (
+      <span className="flex items-center gap-[3px]" role="img" aria-label={`${actionsText(total - spent)} de ${total}`}>
+        {Array.from({ length: total }, (_, i) => (
+          <span key={i} className={`size-[7px] rounded-full bg-current ${i < spent ? "opacity-30" : ""}`} />
+        ))}
+      </span>
+    );
+  }
   return (
     <div className="pointer-events-none absolute inset-x-0 z-10 flex justify-center gap-2 px-3" style={{ top: "calc(env(safe-area-inset-top, 0px) + 54px)" }}>
       {side(me)}
       {side(me === 0 ? 1 : 0)}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ sorteio de quem começa
+
+/** As trocas de lado da roleta (ms entre uma e outra): começa rápida e freia. Número par: termina onde começou. */
+const TOSS_STEPS = [70, 75, 80, 90, 100, 115, 130, 150, 175, 210, 255, 320];
+/** A entrada (os dois lados chegando) antes de a roleta girar. */
+const TOSS_ENTER_MS = 450;
+/** O resultado na tela antes de sumir sozinho (tocar pula). */
+const TOSS_HOLD_MS = 2300;
+
+/** O sorteio de quem começa, no começo do duelo (só uma vez por partida). */
+function DuelToss() {
+  const toss = useLive((s) => s.toss);
+  return <AnimatePresence>{toss && <TossOverlay key={toss.at} first={toss.first} />}</AnimatePresence>;
+}
+
+/**
+ * Você à esquerda, o rival à direita, a estrela girando no meio e a luz indo de um lado para o outro
+ * até frear em quem começa. O resultado já veio do servidor; a roleta só o revela. No fim, quem começa
+ * leva "1 ação" e o outro "2 ações", a regra do duelo em uma linha.
+ */
+function TossOverlay({ first }: { first: 0 | 1 }) {
+  const me = useLive((s) => s.me);
+  const people = useLive((s) => s.people);
+  const duel = useLive((s) => s.duel);
+  const reduced = useReducedMotion();
+  const rival: 0 | 1 = me === 0 ? 1 : 0;
+  // Lados na tela: 0 = você (esquerda), 1 = o rival (direita).
+  const winner: 0 | 1 = first === me ? 0 : 1;
+  const [lit, setLit] = useState<0 | 1>(winner);
+  const [landed, setLanded] = useState(reduced);
+
+  useEffect(() => {
+    const ids: ReturnType<typeof setTimeout>[] = [];
+    if (reduced) {
+      sfx("confirm");
+      ids.push(setTimeout(finishToss, TOSS_HOLD_MS));
+      return () => ids.forEach(clearTimeout);
+    }
+    let t = TOSS_ENTER_MS;
+    TOSS_STEPS.forEach((gap, i) => {
+      t += gap;
+      ids.push(
+        setTimeout(() => {
+          setLit((v) => (v === 0 ? 1 : 0));
+          if (i % 2 === 0 || i > TOSS_STEPS.length - 5) sfx("tap");
+        }, t),
+      );
+    });
+    ids.push(
+      setTimeout(() => {
+        setLanded(true);
+        sfx("confirm");
+        haptic("select");
+      }, t + 140),
+    );
+    ids.push(setTimeout(finishToss, t + 140 + TOSS_HOLD_MS));
+    return () => ids.forEach(clearTimeout);
+  }, [reduced]);
+
+  const avatarOf = (team: 0 | 1): HeroId | null =>
+    people[team]?.avatar ?? ((duel?.battle.units.find((u) => u.side === "hero" && teamOf(u) === team)?.kind as HeroId | undefined) ?? null);
+  const nameOf = (team: 0 | 1): string => people[team]?.nome ?? (team === me ? "Você" : "Rival");
+  const title = !landed ? "Quem começa?" : first === me ? "Você começa" : `${people[rival]?.nome ?? "O rival"} começa`;
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0, transition: { duration: 0.25 } }}
+      onClick={() => landed && finishToss()}
+      className="interactive absolute inset-0 z-40 flex flex-col items-center justify-center bg-ink-950/80 px-4 backdrop-blur-[3px]"
+      data-testid="duel-toss"
+      role="dialog"
+      aria-label={landed ? title : "Sorteio de quem começa"}
+    >
+      <span className="text-[11px] font-bold tracking-[0.22em] text-faint uppercase">Sorteio</span>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.h2
+          key={title}
+          initial={{ opacity: 0, y: 6, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -4 }}
+          transition={{ duration: 0.2 }}
+          className={`display mt-1.5 text-center text-[30px] leading-none ${landed ? "gold-text" : "text-star"}`}
+        >
+          {title}
+        </motion.h2>
+      </AnimatePresence>
+
+      <div className="mt-7 flex items-center justify-center gap-2.5">
+        <TossSeat side={0} heroId={avatarOf(me)} name={nameOf(me)} tag="Você" lit={lit === 0} landed={landed} won={winner === 0} />
+        <TossCoin landed={landed} lit={lit} reduced={reduced} />
+        <TossSeat side={1} heroId={avatarOf(rival)} name={nameOf(rival)} tag="Rival" lit={lit === 1} landed={landed} won={winner === 1} />
+      </div>
+
+      <motion.p
+        initial={{ opacity: 0 }}
+        animate={{ opacity: landed ? 1 : 0 }}
+        transition={{ delay: landed ? 0.25 : 0 }}
+        className="mt-6 max-w-72 text-center text-[12.5px] leading-snug text-dim"
+      >
+        Quem começa joga {actionsText(DUEL_FIRST_ACTIONS)}. Depois, {actionsText(DUEL_ACTIONS)} para cada um.
+      </motion.p>
+    </motion.div>
+  );
+}
+
+function TossSeat({ side, heroId, name, tag, lit, landed, won }: { side: 0 | 1; heroId: HeroId | null; name: string; tag: string; lit: boolean; landed: boolean; won: boolean }) {
+  const glow = landed ? won : lit;
+  return (
+    <motion.div
+      initial={{ opacity: 0, x: side === 0 ? -36 : 36 }}
+      animate={{ opacity: landed && !won ? 0.55 : 1, x: 0, scale: landed ? (won ? 1.1 : 0.9) : lit ? 1.05 : 1 }}
+      transition={{ type: "spring", stiffness: 360, damping: 24 }}
+      className="flex w-[118px] flex-col items-center"
+    >
+      <span className="text-[10px] font-bold tracking-[0.16em] text-faint uppercase">{tag}</span>
+      <div
+        className={`relative mt-1.5 rounded-full p-[3px] transition-[background-color,box-shadow] duration-100 ${
+          glow ? "bg-gradient-to-b from-[#fff3cf] via-gold to-gold-deep shadow-[0_0_30px_rgba(237,197,107,0.7)]" : "bg-white/12"
+        }`}
+      >
+        {heroId ? (
+          <Portrait heroId={heroId} className={`size-[92px] rounded-full ${landed && !won ? "grayscale" : ""}`} />
+        ) : (
+          <div className="grid size-[92px] place-items-center rounded-full bg-ink-800">
+            <UserRound size={40} className="text-dim" />
+          </div>
+        )}
+        {landed && won && (
+          <motion.span
+            initial={{ scale: 0, rotate: -30 }}
+            animate={{ scale: 1, rotate: -12 }}
+            transition={{ type: "spring", stiffness: 420, damping: 16, delay: 0.05 }}
+            className="absolute -top-3 -left-1"
+          >
+            <Crown size={26} className="fill-gold text-gold drop-shadow-[0_0_8px_rgba(237,197,107,0.9)]" />
+          </motion.span>
+        )}
+      </div>
+      <span className="mt-2 max-w-full truncate text-[14px] font-bold text-star">{name}</span>
+      <motion.span
+        initial={false}
+        animate={{ opacity: landed ? 1 : 0, y: landed ? 0 : 4 }}
+        transition={{ delay: landed ? 0.15 : 0 }}
+        className={`mt-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] font-bold ${won ? "bg-gold text-ink-950" : "glass text-dim"}`}
+      >
+        {actionsText(won ? DUEL_FIRST_ACTIONS : DUEL_ACTIONS)}
+      </motion.span>
+    </motion.div>
+  );
+}
+
+/** A estrela do meio: gira enquanto a roleta corre e, no fim, aponta para quem começa. */
+function TossCoin({ landed, lit, reduced }: { landed: boolean; lit: 0 | 1; reduced: boolean }) {
+  return (
+    <div className="relative grid size-14 shrink-0 place-items-center" style={{ perspective: 400 }}>
+      <motion.div
+        animate={
+          reduced
+            ? { rotateY: 0 }
+            : landed
+              ? { rotateY: 0, scale: [1.3, 1], x: lit === 0 ? -4 : 4 }
+              : { rotateY: [0, 360] }
+        }
+        transition={landed || reduced ? { duration: 0.35 } : { duration: 0.42, repeat: Infinity, ease: "linear" }}
+        className="grid size-14 place-items-center rounded-full bg-gradient-to-b from-[#fff3cf] via-gold to-gold-deep shadow-[0_0_22px_rgba(237,197,107,0.55)]"
+      >
+        <Sparkle size={26} strokeWidth={2.2} className="fill-ink-950 text-ink-950" />
+      </motion.div>
     </div>
   );
 }

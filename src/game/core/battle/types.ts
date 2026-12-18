@@ -94,7 +94,7 @@ export interface Unit {
    * agir, a habilidade tem de alcançá-la quando houver um alvo válido que alcance.
    */
   taunted?: string;
-  /** Duelo: quem usou habilidade que alcançou a peça nesta rodada (Olho de Aldebaran, Arcturo...). */
+  /** Duelo: quem usou habilidade que alcançou a peça desde o começo da vez do time dela (Olho de Aldebaran, Arcturo...). */
   aimedBy?: string[];
 }
 

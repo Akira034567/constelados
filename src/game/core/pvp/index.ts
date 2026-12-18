@@ -5,7 +5,7 @@ export {
   duelView,
   eclipseAt,
   fromView,
-  remainingActivations,
+  actionsLeft,
   replayDuel,
   score,
   toView,

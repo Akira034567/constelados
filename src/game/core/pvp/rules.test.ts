@@ -5,7 +5,7 @@ import { applyCommand, skillTargets } from "../battle/battle";
 import type { Ctx } from "../battle/effects";
 import { byId } from "../battle/grid";
 import { attackBonus, endPlayerTurn, startPlayerTurn, targetable } from "../battle/passives";
-import { hasFlag, stun } from "../battle/status";
+import { hasFlag, LOSE_ACTION_FLAG, stun } from "../battle/status";
 import { board, foe, hero, skill, ult } from "../battle/testkit";
 import type { BattleEvent, BattleState } from "../battle/types";
 import { activatable, createDuel, duelCommand } from "./duel";
@@ -161,11 +161,13 @@ describe("perde o ataque / atordoado", () => {
     expect(byId(s, "t1:gemeos")!.stunned).toBe(2);
   });
 
-  it("Cruzeiro do Sul (ultimate): quem ainda não agiu perde a ação da rodada; sem intenção, ainda pode usar", () => {
+  it("Cruzeiro do Sul (ultimate): os adversários perdem a ação na próxima vez deles; sem intenção, ainda pode usar", () => {
     const s = duelBoard([ally("cruzeiro_do_sul", 2, 6, { ult: 5 }), rival("corvo", 0, 0), rival("lebre", 5, 0, { acted: true })]);
     const r = applyCommand(s, ult("h:cruzeiro_do_sul", { x: 2, y: 6 }));
-    expect(byId(r.state, "t1:corvo")!.acted).toBe(true);
-    expect(r.events.filter((e) => e.t === "stun").map((e) => e.t === "stun" && e.id)).toEqual(["t1:corvo"]);
+    // Quem aplica é o começo da vez do time deles (pvp/duel.ts): aqui só fica a marca.
+    expect(hasFlag(byId(r.state, "t1:corvo")!, LOSE_ACTION_FLAG)).toBe(true);
+    expect(hasFlag(byId(r.state, "t1:lebre")!, LOSE_ACTION_FLAG)).toBe(true);
+    expect(r.events.filter((e) => e.t === "stun").map((e) => e.t === "stun" && e.id)).toEqual(["t1:corvo", "t1:lebre"]);
   });
 
   it("Cassiopeia (Shedar): o adversário girado pelo Trono fica atordoado", () => {
@@ -206,7 +208,7 @@ describe("intenções que viram outra coisa", () => {
     expect(byId(light.state, "h:lira")!.shield).toBe(byId(s, "t1:lebre")!.atk - 1);
   });
 
-  it("Relógio (Atraso): o adversário só ativa por último no time dele nesta rodada", () => {
+  it("Relógio (Atraso): o adversário não pode ser a primeira ação da próxima vez do time dele", () => {
     let d = createDuel({ teams: [[setupOf("relogio")], [setupOf("corvo"), setupOf("lebre")]], arena: "campo-aberto", seed: "p", first: 0 }).state;
     // Traz o Corvo para perto do Relógio e atrasa ele.
     Object.assign(d.battle.units.find((u) => u.id === "t1:corvo")!, { x: 1, y: 5 });

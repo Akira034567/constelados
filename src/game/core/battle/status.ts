@@ -16,6 +16,11 @@ export const isRooted = (u: Unit) => (u.rooted ?? 0) > 0;
 export const isMarked = (u: Unit) => (u.marked ?? 0) > 0;
 export const isStunned = (u: Unit) => (u.stunned ?? 0) > 0;
 export const hasFlag = (u: Unit, flag: string) => !!u.flags?.includes(flag);
+
+/** No duelo: o herói perde a ação na próxima vez do time dele (ainda anda). Quem aplica é o duelo. */
+export const LOSE_ACTION_FLAG = "sem-acao";
+/** No duelo: o herói não pode ser a primeira ação da próxima vez do time dele (Atraso, do Relógio). */
+export const isLate = (u: Unit) => !!u.flags?.some((f) => f.startsWith("atraso@"));
 export function setFlag(u: Unit, flag: string, on = true): void {
   const rest = (u.flags ?? []).filter((f) => f !== flag);
   u.flags = on ? [...rest, flag] : rest;

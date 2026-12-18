@@ -60,7 +60,7 @@ export type MatchResult = "vitoria" | "empate" | "derrota" | "cancelada";
 /** O relógio do duelo (tempos em ms, datas em ISO). */
 export interface Clocks {
   vez: 0 | 1;
-  /** Muda a cada ativação, mesmo quando o time da vez se repete. */
+  /** Identifica a vez (as 2 ações do time): muda quando a vez passa. */
   ativacao: string;
   desde: string;
   reserva: [number, number];

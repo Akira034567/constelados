@@ -411,7 +411,8 @@ export function aimsAt(s: BattleState, enemyId: string, u: Unit): boolean {
 
 /**
  * `e` mira `w` nesta rodada. Na expedição, pela intenção telegrafada; no duelo, não há intenção: mirou
- * quem já atingiu `w` com uma habilidade nesta rodada (`Unit.aimedBy`, que o motor anota).
+ * quem já atingiu `w` com uma habilidade desde o começo da vez do time de `w` (`Unit.aimedBy`, que o
+ * motor anota).
  */
 export function aimsOn(s: BattleState, e: Unit, w: Unit): boolean {
   return s.pvp ? !!w.aimedBy?.includes(e.id) : aimsAt(s, e.id, w);

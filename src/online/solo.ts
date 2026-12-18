@@ -3,7 +3,7 @@ import type { AiStep } from "../game/core/ai";
 import type { BattleEvent, BattleState, Command, HeroSetup, StepResult } from "../game/core/battle";
 import { createMirrorBattle, type MirrorChallenge } from "../game/core/mirror";
 import { heroSetup } from "../game/core/party";
-import { activatable, duelCommand, duelView, remainingActivations, type DuelCommand, type DuelEvent } from "../game/core/pvp";
+import { actionsLeft, activatable, duelCommand, duelView, type DuelCommand, type DuelEvent } from "../game/core/pvp";
 import { ARENA_ATTACK, arenaCommand, arenaResult, attackerLog, type ArenaState } from "../game/core/pvp/arena";
 import { resetViewer, setViewer } from "../game/render/viewer";
 import { applyRemote, fxPending, loadBattle, setDriver, setOnlineHud, type OnlineHud } from "../store/battle";
@@ -11,7 +11,7 @@ import { battleWait } from "../store/battleClock";
 import { useMeta } from "../store/meta";
 import { haptic } from "../ui/feedback";
 import { ApiError } from "./api";
-import { closeLive, useLive } from "./live";
+import { actionsText, closeLive, useLive } from "./live";
 import { startArena, submitArena, submitMirror, type ArenaOpponent, type Formation } from "./modes";
 import { flushAccount } from "./session";
 
@@ -124,7 +124,17 @@ class ArenaFight {
 
   begin(): void {
     useLive.setState({ id: null, kind: null, mode: null, phase: "jogando", end: null, notice: null, error: null });
-    setViewer({ team: ARENA_ATTACK, canCommand: (u) => this.canCommand(u) });
+    setViewer({
+      team: ARENA_ATTACK,
+      canCommand: (u) => this.canCommand(u),
+      myTurn: () => this.shown.turn === ARENA_ATTACK && this.shown.winner === null && !this.playing && !this.queue.length,
+      spent: (u) => {
+        const d = this.shown;
+        if (d.turn !== ARENA_ATTACK || d.winner !== null) return false;
+        const lead = leadId(u);
+        return d.active !== lead && (d.used.includes(lead) || actionsLeft(d, ARENA_ATTACK) === 0);
+      },
+    });
     setDriver(
       {
         persist: false,
@@ -184,7 +194,7 @@ class ArenaFight {
     const d = this.truth;
     if (d.turn !== ARENA_ATTACK || d.winner !== null || this.queue.length) return null;
     if (d.active) return this.apply([{ type: "finish" }]);
-    return remainingActivations(d, ARENA_ATTACK) > 0 ? this.apply([{ type: "pass" }]) : null;
+    return actionsLeft(d, ARENA_ATTACK) > 0 ? this.apply([{ type: "pass" }]) : null;
   }
 
   private undo(): StepResult | null {
@@ -216,7 +226,7 @@ class ArenaFight {
     setOnlineHud(this.hud());
     if (this.truth.winner !== null) void this.over();
     else {
-      useLive.setState({ notice: { text: "Sua vez", tone: "gold", at: Date.now() } });
+      useLive.setState({ notice: { text: `Sua vez · ${actionsText(actionsLeft(this.truth, ARENA_ATTACK))}`, tone: "gold", at: Date.now() } });
       haptic("select");
     }
   }
@@ -238,14 +248,18 @@ class ArenaFight {
     if (myTurn)
       end = d.active
         ? { label: "Concluir", enabled: true, gold: !!active?.acted }
-        : remainingActivations(d, ARENA_ATTACK) > 0
+        : actionsLeft(d, ARENA_ATTACK) > 0
           ? { label: "Passar", enabled: true, gold: false }
           : null;
     return {
       title: "Arena",
       turnWord: "Rodada",
       end,
-      idle: !myTurn ? `A defesa de ${this.rival} está jogando` : d.active ? "Conclua a ativação" : "Escolha quem ativar",
+      idle: !myTurn
+        ? `A defesa de ${this.rival} está jogando`
+        : d.active
+          ? "Conclua a ativação"
+          : `Escolha quem ativar · ${actionsText(actionsLeft(d, ARENA_ATTACK))}`,
       leave: { label: "Desistir", run: () => void this.resign() },
       undo: true,
     };

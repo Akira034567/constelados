@@ -73,9 +73,9 @@ export type ResultadoPartida = "vitoria" | "empate" | "derrota" | "cancelada";
 export interface Relogios {
   /** Time da vez. */
   vez: 0 | 1;
-  /** Chave da ativação em curso (muda a cada ativação, mesmo que o time se repita). */
+  /** Chave da vez em curso (as 2 ações do time; muda quando a vez passa). */
   ativacao: string;
-  /** Quando a ativação em curso começou. */
+  /** Quando a vez em curso começou. */
   desde: string;
   /** Reserva que sobra de cada time. */
   reserva: [number, number];

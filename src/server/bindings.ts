@@ -29,8 +29,8 @@ const duel: DuelEngine = {
   turn(state) {
     const d = state as DuelState;
     if (d.winner !== null) return null;
-    // Muda a cada ativação concluída ou passada, mesmo quando o time da vez se repete.
-    return { team: d.turn, ativacao: `${d.round}:${d.activated.length}:${d.passes[0] + d.passes[1]}` };
+    // O relógio é da vez (as 2 ações): muda quando a vez passa ao outro time.
+    return { team: d.turn, ativacao: `${d.round}:${d.turn}` };
   },
   outcome(state) {
     const d = state as DuelState;

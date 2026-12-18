@@ -113,7 +113,7 @@ import { Tip } from "../ui/Tip";
 import { KIND_COLOR, SkillIcon } from "../ui/SkillIcon";
 import { setCampaignTrack, setExpeditionView } from "./Expedition";
 import { LiveHud, PartnerChip } from "./LiveHud";
-import { controls, isMine } from "../game/render/viewer";
+import { controls, isMine, myTurnNow, spentThisTurn } from "../game/render/viewer";
 
 /** Nome da peça; cada irmão dos Gêmeos pelo nome dele. */
 const unitHeroName = (u: Unit) => {
@@ -833,7 +833,9 @@ function BottomHud({ state, coach }: { state: BattleState; coach: CoachStep | nu
   const selectedId = useBattle((s) => s.selectedId);
   // Os Gêmeos são duas peças e um cartão só: o de Pólux fica de fora.
   const team = state.units.filter((u) => isMine(u) && !u.id.endsWith(":polux"));
-  const playerTurn = state.phase === "player";
+  // No Duelo, a vez é do duelo (a fase da luta fica sempre "player") e quem já ativou nesta vez
+  // aparece como quem já agiu.
+  const playerTurn = myTurnNow(state.phase === "player");
   const selected = selectedId ? state.units.find((u) => u.id === selectedId && u.hp > 0) : undefined;
 
   return (
@@ -841,7 +843,12 @@ function BottomHud({ state, coach }: { state: BattleState; coach: CoachStep | nu
       <ActionDock state={state} selected={selected} coach={coach} />
       <div className="grid grid-cols-4 gap-1.5">
         {team.map((u) => (
-          <HeroChip key={u.id} unit={u} selected={u.id === selectedId || (!!u.twin && u.twin === selectedId)} playerTurn={playerTurn} />
+          <HeroChip
+            key={u.id}
+            unit={spentThisTurn(u) && !u.acted ? { ...u, acted: true } : u}
+            selected={u.id === selectedId || (!!u.twin && u.twin === selectedId)}
+            playerTurn={playerTurn}
+          />
         ))}
       </div>
     </div>

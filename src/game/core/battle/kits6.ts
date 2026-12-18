@@ -23,7 +23,7 @@ import {
   type Kit,
   type SkillLogic,
 } from "./skillkit";
-import { hasFlag, isMarked, isStunned, mark, root, setFlag, stun, weaken } from "./status";
+import { hasFlag, isMarked, isStunned, LOSE_ACTION_FLAG, mark, root, setFlag, stun, weaken } from "./status";
 import type { BattleState, Unit } from "./types";
 
 /** ★6 Nova: cada um quebra uma regra do jogo (ver "As regras quebradas" no ELENCO). */
@@ -805,8 +805,8 @@ const cruzeiro = selfCast("magic", (ctx, u) => {
 
 /**
  * Cruzeiro: cancela todas as intenções inimigas desta rodada (Acrux, 5º: e os aliados ganham 2 de
- * escudo). No duelo, os heróis adversários que ainda não agiram perdem a ação desta rodada (ainda
- * podem andar).
+ * escudo). No duelo, os heróis adversários perdem a ação na próxima vez do time deles (ainda podem
+ * andar): a vez que vem depois desta, em que eles teriam respondido.
  */
 const cruzeiroUlt = selfCast(
   "gold",
@@ -815,8 +815,8 @@ const cruzeiroUlt = selfCast(
     ctx.s.intents = [];
     if (ctx.s.pvp) {
       for (const e of foesOf(ctx.s, u)) {
-        if (e.side !== "hero" || e.acted) continue;
-        e.acted = true;
+        if (e.side !== "hero" || hasFlag(e, LOSE_ACTION_FLAG)) continue;
+        setFlag(e, LOSE_ACTION_FLAG);
         ctx.events.push({ t: "stun", id: e.id });
       }
     }

@@ -11,6 +11,10 @@ export interface Viewer {
   player?: 0 | 1;
   /** Quem o jogador pode comandar agora (o Duelo restringe ao herói em ativação). */
   canCommand?(u: Unit): boolean;
+  /** É a vez de quem joga neste aparelho (no Duelo; sem isto, vale a fase da luta). */
+  myTurn?(): boolean;
+  /** No Duelo: o herói já não ativa mais nesta vez (já ativou, ou acabaram as ações). */
+  spent?(u: Unit): boolean;
 }
 
 let viewer: Viewer = {};
@@ -31,6 +35,12 @@ export function isMine(u: Unit | undefined | null): boolean {
   if (viewer.team !== undefined && (u.team ?? 0) !== viewer.team) return false;
   return true;
 }
+
+/** No Duelo, o herói já não ativa mais nesta vez de quem joga aqui. */
+export const spentThisTurn = (u: Unit): boolean => !!viewer.spent?.(u);
+
+/** É a vez de quem joga aqui (no Duelo, pelo duelo; fora dele, `fallback`: a fase da luta). */
+export const myTurnNow = (fallback: boolean): boolean => (viewer.myTurn ? viewer.myTurn() : fallback);
 
 /** Herói do adversário no Duelo. */
 export const isRival = (u: Unit | undefined | null): boolean =>

@@ -6,7 +6,7 @@
  */
 import type { HeroSetup } from "../game/core/battle";
 
-/** De quem é a vez no duelo. `ativacao` muda a cada ativação, mesmo quando o time se repete. */
+/** De quem é a vez no duelo. `ativacao` identifica a vez (as 2 ações): muda quando a vez passa. */
 export interface DuelTurn {
   team: 0 | 1;
   ativacao: string;

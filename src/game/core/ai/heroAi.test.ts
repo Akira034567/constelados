@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ARENA_IDS } from "../../data/arenas";
 import { HERO_IDS, type HeroId } from "../../data/heroes";
+import { DUEL_ROUNDS } from "../../data/pvp";
 import { Rng } from "../rng";
 import { skillLogic, skillTargets, type HeroSetup } from "../battle/battle";
 import { byId, teamOf } from "../battle/grid";
@@ -67,8 +68,8 @@ describe("IA de herói: comandos", () => {
     expect(heroAiCommand(d, 0)).toEqual(cmd);
     expect(d).toEqual(before);
     expect(() => heroAiCommand(d, 1)).toThrow();
-    // Sem herói que possa ativar (aqui, todos já cedidos), a IA passa.
-    const spent = { ...d, passes: [3, 0] as [number, number] };
+    // Sem herói que possa ativar (aqui, todos já usados nesta vez), a IA encerra a vez.
+    const spent = { ...d, used: ["h:lince", "h:corvo", "h:flecha"] };
     expect(heroAiCommand(spent, 0)).toEqual({ type: "pass" });
   });
 
@@ -140,7 +141,7 @@ describe("IA de herói: duelos inteiros", () => {
     const s = setup(randomSquads(seed), { arena, seed, first: (seed.length % 2) as DuelTeam });
     const d = playAi(s);
     expect(d.winner).not.toBeNull();
-    expect(d.round).toBeLessThanOrEqual(12);
+    expect(d.round).toBeLessThanOrEqual(DUEL_ROUNDS);
     expect(replayDuel(s, d.log)).toEqual(d);
   }, SLOW);
 

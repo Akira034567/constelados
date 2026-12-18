@@ -6,12 +6,16 @@
 //
 // Uso: npm run simular -- [--n 2000] [--seed equilibrio] [--nivel 20] [--despertar 0] [--ascensao 0]
 //                          [--raridade 5,6] [--processos 12] [--json saida.json]
+//                          [--ajuste ECLIPSE_START=8,DUEL_ROUNDS=16]
+//
+// `--ajuste` troca constantes de src/game/data/pvp.ts só nesta simulação (o arquivo não muda): serve
+// para comparar regras antes de escolher uma.
 //
 // O motor é empacotado com o esbuild (como em scripts/build-motor.mjs) e roda em vários processos
 // (worker_threads). Cada duelo sai só da semente e do número dele: o resultado não depende de quantos
 // processos rodaram nem da ordem.
 import { build } from "esbuild";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,22 +50,85 @@ export function playGame(i, opts) {
   let d = createDuel({ teams, arena, seed: opts.seed + ":" + i, first }).state;
   const t0 = performance.now();
   let activations = 0;
+  // Vez: as ativações seguidas de um time, até o outro jogar. Mede o estrago de uma vez só.
+  const heroes = (s) => s.battle.units.filter((u) => u.side === "hero" && !(u.twin && u.id.endsWith(":polux")));
+  const snapshot = (s) => new Map(heroes(s).map((u) => [u.id, Math.max(0, u.hp) / u.maxHp]));
+  let vezTeam = d.turn;
+  let vezStart = snapshot(d);
+  let handoffs = 0;
+  let fullKills = 0; // heróis derrubados de 90%+ de vida numa vez só
+  let multiKillVez = 0; // vezes em que caíram 2+ heróis
+  const closeVez = (s) => {
+    let kills = 0;
+    for (const u of heroes(s)) {
+      const before = vezStart.get(u.id) ?? 0;
+      if (before > 0 && u.hp <= 0) {
+        kills++;
+        if (before >= 0.9) fullKills++;
+      }
+    }
+    if (kills >= 2) multiKillVez++;
+  };
+  const used = [new Map(), new Map()];
   while (d.winner === null) {
     // Sem o registro: só pesa nas cópias, e a simulação não precisa dele.
-    const steps = heroAiActivation({ ...d, log: [] }, d.turn);
+    const team = d.turn;
+    const steps = heroAiActivation({ ...d, log: [] }, team);
+    const on = steps.find((st) => st.cmd.type === "activate");
+    if (on) used[team].set(on.cmd.unitId, (used[team].get(on.cmd.unitId) ?? 0) + 1);
     d = steps[steps.length - 1].state;
     activations++;
+    if (d.winner !== null || d.turn !== vezTeam) {
+      closeVez(d);
+      if (d.winner === null) {
+        handoffs++;
+        vezTeam = d.turn;
+        vezStart = snapshot(d);
+      }
+    }
   }
+  // Concentração: a parte das ativações do time feita pelos 2 heróis que ele mais usou.
+  const top2 = used.map((m) => {
+    const n = [...m.values()].sort((a, b) => b - a);
+    const all = n.reduce((a, b) => a + b, 0);
+    return all ? (n[0] + (n[1] ?? 0)) / all : 0;
+  });
   return {
-    i, arena, first, winner: d.winner, end: d.end, round: d.round, activations,
+    i, arena, first, winner: d.winner, end: d.end, round: d.round, activations, handoffs, fullKills, multiKillVez, top2,
     teams: teams.map((t) => t.map((h) => h.heroId)),
     ms: performance.now() - t0,
   };
 }
 `;
 
-async function bundle() {
+/** `NOME=valor,NOME=valor` → as constantes de data/pvp.ts trocadas no pacote desta simulação. */
+function overridesOf(text) {
+  const out = {};
+  for (const pair of String(text ?? "").split(",").filter(Boolean)) {
+    const [k, v] = pair.split("=");
+    if (!/^[A-Z_]+$/.test(k ?? "") || !/^-?[0-9_.]+$/.test(v ?? "")) throw new Error(`--ajuste inválido: ${pair}`);
+    out[k] = v;
+  }
+  return out;
+}
+
+async function bundle(overrides = {}) {
+  const tweak = {
+    name: "ajustes",
+    setup(b) {
+      b.onLoad({ filter: /[\\/]data[\\/]pvp\.ts$/ }, (args) => {
+        let src = readFileSync(args.path, "utf8");
+        for (const [k, v] of Object.entries(overrides)) {
+          const re = new RegExp(`export const ${k} = [^;]+;`);
+          if (!re.test(src)) throw new Error(`constante ${k} não existe em data/pvp.ts`);
+          src = src.replace(re, `export const ${k} = ${v};`);
+        }
+        return { contents: src, loader: "ts" };
+      });
+    },
+  };
   const out = await build({
+    plugins: [tweak],
     absWorkingDir: root,
     stdin: { contents: ENTRY, resolveDir: root, loader: "ts", sourcefile: "simular-entrada.ts" },
     bundle: true,
@@ -109,13 +176,15 @@ async function main() {
   if (!Number.isInteger(n) || n < 1) throw new Error("--n tem de ser um inteiro positivo");
 
   const t0 = Date.now();
-  const code = await bundle();
+  const overrides = overridesOf(a.ajuste);
+  const code = await bundle(overrides);
   const engine = await load(code);
   const arenas = engine.arenaIds();
   console.log(
     `Simulação do duelo: ${n} duelos IA x IA, semente "${opts.seed}", nível ${opts.level}, Despertar ${opts.awakening}, Ascensão ${opts.ascension}` +
       `${opts.rarities ? `, só ★${opts.rarities.join("/★")}` : ""}, ${arenas.length} arenas, ${workers} processos`,
   );
+  if (Object.keys(overrides).length) console.log(`Ajustes só nesta simulação: ${Object.entries(overrides).map(([k, v]) => `${k}=${v}`).join(", ")}`);
 
   // Os duelos repartidos entre os processos (intercalados, para os lentos não caírem todos num só).
   const results = [];
@@ -166,8 +235,14 @@ function report(results, engine, arenas, elapsed) {
   console.log(`Quem abre:            vence ${pct(firstWins / n)}`);
   console.log(`Quem joga em segundo: vence ${pct(secondWins / n)}`);
   console.log(`Empate:               ${pct(draws / n)}`);
-  console.log(`Fim:                  eliminação ${pct(elimination / n)}, pontos na rodada 12 ${pct((n - elimination) / n)}`);
+  console.log(`Fim:                  eliminação ${pct(elimination / n)}, pontos na rodada final ${pct((n - elimination) / n)}`);
   console.log(`Duração média:        ${avgRounds.toFixed(1).replace(".", ",")} rodadas`);
+  const avg = (f) => results.reduce((s, r) => s + f(r), 0) / n;
+  const num = (x, k = 1) => x.toFixed(k).replace(".", ",");
+  console.log(`Trocas de vez:        ${num(avg((r) => r.handoffs))} por duelo (${num(avg((r) => r.activations / Math.max(1, r.handoffs + 1)), 2)} ativações por vez)`);
+  console.log(`Abate de vida cheia:  ${num(avg((r) => r.fullKills), 2)} por duelo (herói de 90%+ derrubado numa vez só)`);
+  console.log(`Vez com 2+ abates:    ${num(avg((r) => r.multiKillVez), 2)} por duelo`);
+  console.log(`Concentração:         ${pct(avg((r) => (r.top2[0] + r.top2[1]) / 2))} das ativações de um time nos 2 heróis mais usados`);
   console.log("\nPor arena (abre / segundo / empate, duração):");
   for (const arena of arenas) {
     const rs = results.filter((r) => r.arena === arena);

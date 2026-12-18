@@ -2,6 +2,7 @@ import { DUEL_ROUNDS, ECLIPSE_START } from "../../data/pvp";
 import { DIRS, type Pos } from "../types";
 import { skillTargets } from "../battle/battle";
 import { add, alive, cells, inBounds, manhattan, teamOf, unitAt } from "../battle/grid";
+import { hasFlag, LOSE_ACTION_FLAG } from "../battle/status";
 import type { BattleState, Unit } from "../battle/types";
 import { eclipseAt } from "../pvp/duel";
 import type { DuelState, DuelTeam } from "../pvp/types";
@@ -65,9 +66,12 @@ export const AI_WEIGHTS = {
 export interface EvalCtx {
   team: DuelTeam;
   round: number;
-  /** Heróis (peça principal) que não andam mais nesta rodada: os já ativados e o ativo. */
+  /** Heróis (peça principal) que não andam mais antes do fim da rodada (o Eclipse fere no fim dela). */
   locked: Set<string>;
-  /** Heróis (peça principal) que ainda ativam nesta rodada, dos dois times. */
+  /**
+   * Heróis (peça principal) que agem antes da próxima vez do time: os que ele ainda ativa nesta vez e
+   * todos os do outro time (que joga em seguida).
+   */
   toAct: Set<string>;
   /** Casas tomadas pelo Eclipse agora (máscara y·w + x) e o dano no fim da rodada. */
   eclipse: Uint8Array;
@@ -87,10 +91,24 @@ export const leadIdOf = (u: Unit): string => (u.twin && u.id.endsWith(":polux") 
  */
 export function evalContext(d: DuelState, team: DuelTeam, active: string | null = d.active): EvalCtx {
   const s = d.battle;
-  const locked = new Set(d.activated);
-  if (active) locked.add(active);
+  const mover = d.turn;
+  // Ações que sobram ao time da vez depois do herói ativo (o candidato ainda não gastou a dele).
+  const after = active && active !== d.active ? d.actions - 1 : d.actions;
+  // Quem joga em segundo fecha a rodada: depois da vez dele, o Eclipse fere sem ninguém andar.
+  const closesRound = mover !== d.first;
+  const locked = new Set<string>();
   const toAct = new Set<string>();
-  for (const u of s.units) if (u.side === "hero" && alive(u) && leadIdOf(u) === u.id && !locked.has(u.id)) toAct.add(u.id);
+  for (const u of s.units) {
+    if (u.side !== "hero" || !alive(u) || leadIdOf(u) !== u.id) continue;
+    if (teamOf(u) === mover) {
+      const done = d.used.includes(u.id) || u.id === active;
+      if (done || after <= 0) locked.add(u.id);
+      else toAct.add(u.id);
+    } else {
+      toAct.add(u.id);
+      if (closesRound) locked.add(u.id);
+    }
+  }
   const field = (s.fields ?? []).find((f) => f.kind === "eclipse");
   const eclipse = new Uint8Array(s.w * s.h);
   for (const c of field?.cells ?? []) eclipse[c.y * s.w + c.x] = 1;
@@ -311,7 +329,9 @@ export function evaluate(s: BattleState, ctx: EvalCtx): number {
     let v = base + u.hp + W.shield * Math.min(u.shield, 10);
     // Estados (ruins para o dono, salvo a camuflagem).
     if (u.poison > 0) v -= W.poison * Math.min(u.poison, roundsLeft + 1);
-    if (u.stunned === 2) v -= W.stunned + u.atk;
+    // Atordoado, ou sem a ação da próxima vez (Cruzeiro do Sul).
+    const idle = u.stunned === 2 || hasFlag(u, LOSE_ACTION_FLAG);
+    if (idle) v -= W.stunned + u.atk;
     if ((u.marked ?? 0) > 0) v -= W.marked;
     if ((u.weak ?? 0) > 0) v -= W.weak;
     if ((u.rooted ?? 0) > 0) v -= W.rooted;
@@ -353,7 +373,7 @@ export function evaluate(s: BattleState, ctx: EvalCtx): number {
         nearest = Math.min(nearest, gap(target, from, w));
         if (!reaches && touches(heroZone(s, target, ctx), from.at)) reaches = true;
       }
-      if (from.u.stunned === 2 || !touches(heroZone(s, from, ctx), target.at)) continue;
+      if (from.u.stunned === 2 || hasFlag(from.u, LOSE_ACTION_FLAG) || !touches(heroZone(s, from, ctx), target.at)) continue;
       const ready = from.u.ultCost > 0 && from.u.ult >= from.u.ultCost ? 1.5 : 1;
       incoming += punch(from.u) * ready * (ctx.toAct.has(from.u.id) ? 1 : 0.6);
     }

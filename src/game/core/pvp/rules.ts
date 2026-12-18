@@ -21,13 +21,13 @@ export interface PvpRule {
 /** Os estados, valendo para todos os heróis. */
 export const PVP_STATUS_RULES = {
   atordoado:
-    "Perde a ação (não a caminhada): se ainda não ativou na rodada, perde a desta ativação; se já ativou, a da próxima rodada. Nos Gêmeos, as duas peças.",
+    "Perde a ação (não a caminhada) na próxima vez do time dele; se foi atordoado na vez do próprio time e ainda não ativou nela, já nesta. Nos Gêmeos, as duas peças.",
   provocado:
     "Na próxima ativação, se agir, a habilidade tem de alcançar quem provocou, quando alguma escolha de alvo alcançar; se nenhuma alcança, fica livre. Some no fim da ativação.",
   camuflado:
     "Não é alvo direto de habilidade adversária (o Camaleão que não agiu, o Perseu do Capacete de Hades, o Oitante com outro aliado à vista). Área ainda pega.",
   mira:
-    "'Quem mira' é quem alcançou a peça com uma habilidade nesta rodada (ferir, deslocar, envenenar, atordoar, provocar). Vale até o começo da rodada seguinte.",
+    "'Quem mira' é quem alcançou a peça com uma habilidade desde o começo da vez do time dela (ferir, deslocar, envenenar, atordoar, provocar). Vale até o começo da vez seguinte desse time.",
   enfraquecido: "Causa −1 de dano com golpes e tiros (nunca menos que 1).",
   envenenado: "Causa −1 de dano com golpes e tiros (−2 com Girtab do Escorpião adversário), além do veneno do fim da rodada.",
 } as const;
@@ -72,7 +72,7 @@ export const PVP_RULES: PvpRule[] = [
     hero: "boieiro",
     power: "Arcturo",
     pve: "No começo do turno, 1 de escudo por inimigo que o mira (Arcturus: também nos aliados colados).",
-    pvp: "No começo da rodada, 1 de escudo por herói adversário que o alcançou com habilidade na rodada anterior.",
+    pvp: "No começo da vez do time, 1 de escudo por herói adversário que o alcançou com habilidade desde a vez anterior.",
     status: "equivalente",
   },
   {
@@ -86,7 +86,7 @@ export const PVP_RULES: PvpRule[] = [
     hero: "camaleao",
     power: "Camuflagem",
     pve: "Se não agiu, nenhum inimigo o mira na próxima rodada.",
-    pvp: "Se não agiu, não é alvo direto de habilidade adversária na rodada seguinte.",
+    pvp: "Se não agiu na vez do time, não é alvo direto de habilidade adversária até o fim da vez seguinte dele.",
     status: "equivalente",
   },
   {
@@ -107,7 +107,7 @@ export const PVP_RULES: PvpRule[] = [
     hero: "cruzeiro_do_sul",
     power: "Cruzeiro (ultimate)",
     pve: "Cancela todas as intenções inimigas da rodada.",
-    pvp: "Os heróis adversários que ainda não agiram na rodada perdem a ação (ainda andam).",
+    pvp: "Os heróis adversários perdem a ação na próxima vez do time deles (ainda andam).",
     status: "equivalente",
   },
   {
@@ -128,7 +128,7 @@ export const PVP_RULES: PvpRule[] = [
     hero: "relogio",
     power: "Atraso",
     pve: "O inimigo ataca por último na fase inimiga.",
-    pvp: "O herói adversário só pode ser ativado por último no time dele nesta rodada.",
+    pvp: "O herói adversário não pode ser a 1ª ação da próxima vez do time dele (se houver outro a ativar).",
     status: "equivalente",
   },
   {
@@ -149,7 +149,7 @@ export const PVP_RULES: PvpRule[] = [
     hero: "gemeos",
     power: "Abraço Imortal (Pollux)",
     pve: "Quem fica entre os irmãos no fim do turno perde o ataque.",
-    pvp: "Quem fica entre os irmãos no fim da rodada fica atordoado.",
+    pvp: "Quem fica entre os irmãos no fim da vez dos Gêmeos fica atordoado.",
     status: "equivalente",
   },
   {

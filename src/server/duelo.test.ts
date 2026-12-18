@@ -82,18 +82,18 @@ describe("duelo amistoso por sala", () => {
     expect(t.store.data.ratings.size).toBe(0);
   });
 
-  it("relógio: 25 s + reserva; estourou passa a vez, três seguidos é derrota", async () => {
+  it("relógio: 40 s por vez + reserva; estourou encerra a vez, três seguidos é derrota", async () => {
     const t = montar({ duel: toyDuel });
     const { a, b, id } = await dueloAmistoso(t);
     const [vez, outro] = quemJoga(t, id, a, b);
-    // Usa 30 s numa ativação: 5 s saem da reserva.
-    t.avancar(30_000);
+    // Usa 45 s numa vez: 5 s saem da reserva.
+    t.avancar(45_000);
     await t.ok(vez, "duelo.comando", { partida: id, seq: seqDe(t, id) + 1, comando: { t: "pass" } });
     const ivez = t.store.data.partidas.get(id)!.jogadores.indexOf(vez.id);
     expect(t.store.data.partidas.get(id)!.relogios!.reserva[ivez]).toBe(RESERVA_MS - 5_000);
 
     // O outro está presente (o app dele chama o ping a cada 10 s) mas não joga: estoura, a vez passa,
-    // quem joga direito passa logo, e de novo. Sem reserva, os estouros seguintes vêm aos 25 s.
+    // quem joga direito passa logo, e de novo. Sem reserva, os estouros seguintes vêm aos 40 s.
     for (let i = 0; i < 3 && t.store.data.partidas.get(id)!.status !== "fim"; i++) {
       const tempos = canal(t, id).filter((c) => c.t === "tempo").length;
       while (canal(t, id).filter((c) => c.t === "tempo").length === tempos) {

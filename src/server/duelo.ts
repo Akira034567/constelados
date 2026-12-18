@@ -2,12 +2,12 @@
  * Duelo Estelar: ranqueado pela fila (conta vinculada) e amistoso por código de sala (qualquer um).
  * Ver docs/MULTIJOGADOR.md, "Duelo" e "Relógio".
  *
- * Relógio: 25 s por ativação mais uma reserva de 90 s por jogador. Estourou: a ativação é passada
- * (evento `tempo`) e a reserva zera. Três estouros seguidos, ou 60 s sem nenhuma chamada do jogador
+ * Relógio: 40 s por vez (as 2 ações) mais uma reserva de 90 s por jogador. Estourou: a vez é
+ * encerrada (evento `tempo`) e a reserva zera. Três estouros seguidos, ou 60 s sem nenhuma chamada do jogador
  * na vez dele (o app chama `partida.ping` a cada ~10 s enquanto está na partida), é derrota. Os prazos
  * são conferidos a cada chamada de qualquer um dos dois; `duelo.reivindicar` pede a conferência.
  */
-import { DUEL_ACTIVATION_MS, DUEL_RESERVE_MS } from "../game/data/pvp";
+import { DUEL_RESERVE_MS, DUEL_TURN_MS } from "../game/data/pvp";
 import { randomToken } from "../game/core/account";
 import type { HeroSetup } from "../game/core/battle";
 import { exigirVinculada, type Ctx } from "./context";
@@ -29,7 +29,8 @@ import { calcularResultado, ratingAtual, ratingPublico, scoreDoTime0, temporadaA
 import type { Escolha, Partida, RatingRow, Relogios } from "./types";
 import { addMs, ApiError, conflito, inteiro, invalido, isObj, lista, moeda, naoAchou, texto, type Obj } from "./util";
 
-export const ATIVACAO_MS = DUEL_ACTIVATION_MS;
+/** O prazo de uma vez (o nome é o do campo `ativacao` dos relógios, que identifica a vez). */
+export const ATIVACAO_MS = DUEL_TURN_MS;
 export const RESERVA_MS = DUEL_RESERVE_MS;
 export const ESTOUROS_MAX = 3;
 export const AUSENCIA_MS = 60_000;
@@ -259,7 +260,7 @@ export async function dueloComando(ctx: Ctx, dados: Obj) {
     const rel = p.relogios!;
     const prox = engine.turn(estado);
     if (prox && prox.ativacao !== rel.ativacao) {
-      // Fim da ativação: o que passou dos 25 s sai da reserva, e os estouros seguidos zeram.
+      // Fim da vez: o que passou dos 40 s sai da reserva, e os estouros seguidos zeram.
       const usado = ctx.now.getTime() - Date.parse(rel.desde);
       rel.reserva[rel.vez] = Math.max(0, rel.reserva[rel.vez] - Math.max(0, usado - ATIVACAO_MS));
       rel.estouros[rel.vez] = 0;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ARENA_IDS } from "../../data/arenas";
+import { DUEL_OPENER_CHARGE, DUEL_ROUNDS } from "../../data/pvp";
 import { HERO_IDS, type HeroId } from "../../data/heroes";
 import { Rng } from "../rng";
 import type { HeroSetup } from "../battle/battle";
@@ -41,14 +42,14 @@ function randomSquads(seed: string): [HeroSetup[], HeroSetup[]] {
 }
 
 describe("Arena: montagem e vez", () => {
-  it("o atacante é o time 0 e abre; a defesa, o time 1, ganha +1 de carga; o tabuleiro sai da semente", () => {
+  it("o atacante é o time 0, abre com 1 ação e com a carga a mais de quem abre; o tabuleiro sai da semente", () => {
     const r = createArena(arena(squad("lince", "escorpiao"), squad("corvo", "escorpiao"), "semente-x"));
-    expect(r.state).toMatchObject({ first: ARENA_ATTACK, turn: ARENA_ATTACK, round: 1, winner: null });
+    expect(r.state).toMatchObject({ first: ARENA_ATTACK, turn: ARENA_ATTACK, round: 1, actions: 1, winner: null });
     expect(r.state.arena).toBe(arenaBoardOf("semente-x"));
     expect(ARENA_IDS).toContain(r.state.arena);
     expect(r.aiSteps).toEqual([]);
-    expect(byId(r.state.battle, "h:escorpiao")!.ult).toBe(0);
-    expect(byId(r.state.battle, "t1:escorpiao")!.ult).toBe(1);
+    expect(byId(r.state.battle, "h:escorpiao")!.ult).toBe(DUEL_OPENER_CHARGE);
+    expect(byId(r.state.battle, "t1:escorpiao")!.ult).toBe(0);
   });
 
   it("depois do comando que passa a vez, a IA joga a defesa até devolver: todos os eventos em ordem e cada passo dela", () => {
@@ -146,7 +147,7 @@ describe("Arena: luta inteira e réplica", () => {
     const [a, d] = randomSquads(seed);
     const { final } = playAttacker(arena(a, d, seed));
     expect(final.winner).not.toBeNull();
-    expect(final.round).toBeLessThanOrEqual(12);
+    expect(final.round).toBeLessThanOrEqual(DUEL_ROUNDS);
   }, SLOW);
 
   it("refazer a luta inteira custa bem menos de 1 s", () => {

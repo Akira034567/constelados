@@ -109,35 +109,40 @@ relacional:
   (giro de 180°).
 - **Escolha:** cada jogador escolhe 4 heróis da própria coleção e a formação, às escondidas. Vale o
   herói como está na conta (nível, Despertares, Ascensão). Revela quando os dois confirmam.
-- **Quem começa:** sorteio do servidor. Quem joga em segundo começa com +1 de carga na ultimate de
-  todos os heróis (até o custo).
-- **Rodada em ativações alternadas:** o time da vez escolhe um herói ainda não ativado (`activate`),
-  anda e age (andar pode ser desfeito até agir) e conclui (`finish`), ou passa (`pass`). Depois é o
-  outro time. Quem não tem mais herói a ativar passa a vez sozinho. Os Gêmeos e o Dragão contam como
-  uma ativação. A rodada acaba quando todos ativaram ou passaram.
-- **Começo e fim da rodada:** os efeitos de início de turno valem para os dois times (primeiro o de
-  quem começa); no fim da rodada, os de fim de turno dos dois, depois o veneno e a contagem dos
-  estados.
+- **Quem começa:** sorteio do servidor, mostrado no app numa animação ("Quem começa?") antes da
+  primeira ação. Quem começa joga **1 ação** na primeira vez e começa com +1 de carga na ultimate de
+  todos os heróis (até o custo, `DUEL_OPENER_CHARGE`); depois, **2 ações por vez** para cada um.
+- **Vez de 2 ações:** na vez dele, o time ativa um herói (`activate`), anda e age (andar pode ser
+  desfeito até agir) e conclui (`finish`); sobrando ação, ativa outro. Numa vez, cada herói ativa no
+  máximo uma vez; na vez seguinte, pode de novo, inclusive o mesmo. Herói que nunca é ativado é
+  escolha do jogador. Os Gêmeos e o Dragão contam como uma ação. `pass` encerra a vez (conclui o herói
+  ativo e abre mão da ação que sobra). Herói caído não tira ação de ninguém.
+- **Rodada:** uma vez de cada time, quem começa primeiro. No começo da vez de um time, os efeitos de
+  início de turno dele; no fim da vez, os de fim de turno dele. No fim da rodada (depois da vez do
+  segundo), o veneno, o Eclipse e a contagem dos estados.
 - **Perspectiva:** cada jogador vê o próprio time embaixo. `duelView(state, team)` dá o tabuleiro do
   ponto de vista do time (giro de 180° para o time 1) e os comandos vão nas coordenadas da vista; o
   motor converte. Efeitos que dependem de "fileira de trás", "para cima" etc. valem para cada time a
   partir do seu lado.
 - **Regras que no PvE falam da intenção do inimigo, no PvP:**
-  - *Atordoado:* o herói perde a ação na próxima ativação (ainda anda).
+  - *Atordoado:* o herói perde a ação na próxima vez do time dele (ainda anda).
   - *Provocado* (Provocação do Lince, do Cão Menor; Pastoreio do Boieiro...): na próxima ativação, se
     agir, a habilidade tem de alcançar o provocador quando houver um alvo válido que o alcance.
   - *Camuflado* (Camaleão, Capacete de Hades do Perseu): não pode ser alvo direto de habilidade
-    adversária até o fim da próxima rodada.
+    adversária na próxima vez do adversário.
   - *"Inimigo que mira o herói"* (Touro, Pavão, Arcturo do Boieiro...): conta quem usou habilidade
-    que alcançou o herói nesta rodada.
-  - *"Perde o ataque da rodada"* (Pollux, Shedar da Cassiopeia...): perde a próxima ação.
+    que alcançou o herói desde o começo da vez do time dele.
+  - *"Perde o ataque da rodada"* (Pollux, Shedar da Cassiopeia...): perde a ação na próxima vez.
+  - *Cruzeiro do Sul* (ultimate): os heróis adversários perdem a ação na próxima vez do time deles.
+  - *Atraso* (Relógio): o herói adversário não pode ser a 1ª ação da próxima vez do time dele.
   - A tabela completa, herói por herói, fica em `src/game/core/pvp/rules.ts`, com teste.
-- **Morte súbita, o Eclipse avança:** da rodada 6 em diante, no fim de cada rodada, toda peça no anel
+- **Morte súbita, o Eclipse avança:** da rodada 7 em diante, no fim de cada rodada, toda peça no anel
   de fora do tabuleiro leva 2 de dano; a cada 2 rodadas o anel cresce uma casa para dentro e o dano
   sobe 1. As casas tomadas aparecem marcadas (campo `eclipse`).
-- **Fim:** vence quem derrubar todos os heróis do outro. Na rodada 12, vence quem tiver mais HP em %
+- **Fim:** vence quem derrubar todos os heróis do outro. Na rodada 14, vence quem tiver mais HP em %
   somado; empate é empate.
-- **Relógio:** 25 s por ativação mais uma reserva de 90 s por jogador. Estourou: a ativação é passada.
+- **Relógio:** 40 s por vez (as 2 ações) mais uma reserva de 90 s por jogador. Estourou: a vez é
+  encerrada.
   Três estouros seguidos, ou 60 s sem conexão na vez, é derrota.
 - **Ajuste só de PvP:** `src/game/data/pvp.ts` (multiplicador de HP geral e ajuste por herói de HP,
   ataque e custo da ultimate). Começa neutro; o ajuste sai da simulação e da telemetria.
@@ -157,14 +162,15 @@ relacional:
 
 ### IA de herói (`src/game/core/ai/`)
 
-Pilota a defesa na Arena e joga na simulação de equilíbrio. Para cada ativação, avalia os heróis
+Pilota a defesa na Arena e joga na simulação de equilíbrio. Para cada ação da vez, avalia os heróis
 disponíveis, as casas alcançáveis e os alvos com `applyCommand` (prévia exata) e escolhe pela nota
 (dano, abates, HP perdido, ameaça). Determinística: desempate pela semente da luta.
 
 ### Arena (`src/game/core/pvp/arena.ts`)
 
-- É um duelo comum em que o atacante é o time 0 e **abre sempre**; a defesa (time 1, a IA) começa
-  com +1 de carga, como todo segundo do duelo. O tabuleiro sai da semente do servidor.
+- É um duelo comum em que o atacante é o time 0 e **abre sempre** (1 ação na primeira vez e a carga
+  a mais de quem abre, como em todo duelo); a defesa (time 1, a IA) joga 2 ações por vez. O tabuleiro
+  sai da semente do servidor.
 - O app joga a luta inteira no aparelho (`src/online/solo.ts`): o comando do jogador vale na hora, a
   IA responde no mesmo motor e a tela anima a defesa passo a passo. No fim, sobe só o `log` do
   atacante (`arena.enviar`); o servidor refaz a luta com a mesma semente e a IA joga igual lá.
@@ -249,7 +255,8 @@ encerra partida abandonada, e outra apaga, uma vez por dia, o log do pg_cron com
   Recusa (4xx): a previsão cai, vale o canal. Se o canal não conferir com o motor, a partida é refeita
   do zero a partir do `inicio`.
 - **Duelo na tela:** o primeiro gesto com um herói manda `activate` + o comando. O botão de encerrar
-  vira Concluir (com herói ativo) ou Passar; o desfazer é o `undo` do motor. A loja da batalha recebe
+  vira Concluir (com herói ativo) ou Passar (encerra a vez, abrindo mão da ação que sobra); o
+  desfazer é o `undo` do motor. As bolinhas ao lado do relógio mostram as ações da vez. A loja da batalha recebe
   a vista do time (`duelView`) e os eventos girados (`viewEvents`).
 - **Cooperativo na tela:** "Pronto" e "Cancelar pronto"; a vez do Eclipse é animada passo a passo
   (`coopCommand` com `step`), e o que chega nesse meio tempo espera a animação acabar.
@@ -284,6 +291,15 @@ encerra partida abandonada, e outra apaga, uma vez por dia, o log do pg_cron com
   fora da faixa 45–55% (Órion 80%, Touro 76% no alto; Vela 25%, Bússola 28% embaixo) e ★6 vence 59%
   contra 48% do ★3 no mesmo nível. Heróis de campo, invocação e suporte podem estar subestimados pela
   própria IA: conferir jogando antes de mexer em `data/pvp.ts`, que ainda está neutro.
+- **Medição das 2 ações por vez (18/12/2026, `--n 3000 --seed confirmacao`):** quem abre vence 47,9%,
+  o segundo 49,0%, empate 3,1%. 85% das lutas acabam por eliminação, em 11,6 rodadas e 42 ativações
+  (eram 9,3 rodadas e 56 ativações nas ativações alternadas). A calibração saiu de variantes com
+  `--n 1000 --seed equilibrio --ajuste ...`: sem a carga a mais de quem abre, o segundo vencia 53%
+  contra 45%; com o Eclipse na 6 e o fim na 12, só 70% acabavam por eliminação; com o Eclipse na 8 e o
+  fim na 16, os empates (os dois times caindo juntos no Eclipse) passavam de 6%. Com 2 ações, 74% das
+  ativações de um time vão para os 2 heróis mais usados (63% antes). Fora da faixa 45–55%: 72 de 100;
+  no alto, Órion 88% e Cruzeiro do Sul 69% (a ultimate tira a vez inteira do adversário); embaixo,
+  Relógio 30%.
 
 ## Configurar (dono)
 

@@ -25,13 +25,25 @@ export const PVP_TUNING: Partial<Record<HeroId, PvpTuning>> = {};
 
 export const pvpTuning = (id: HeroId): PvpTuning => PVP_TUNING[id] ?? PVP_NEUTRAL;
 
-/** Rodada em que o Eclipse começa a avançar sobre o tabuleiro (morte súbita). */
-export const ECLIPSE_START = 6;
+/**
+ * Ações por vez: quem abre o duelo joga 1 na primeira vez dele; depois, todo mundo joga 2. Numa vez,
+ * cada herói ativa no máximo uma vez; na vez seguinte, de novo.
+ */
+export const DUEL_FIRST_ACTIONS = 1;
+export const DUEL_ACTIONS = 2;
+/**
+ * Carga de ultimate a mais, no começo, para todos os heróis de quem abre (até o custo): compensa a
+ * primeira vez de 1 ação só. Sem ela, quem joga em segundo vencia ~8 pontos a mais na simulação.
+ */
+export const DUEL_OPENER_CHARGE = 1;
+
+/** Rodada (uma vez de cada time) em que o Eclipse começa a avançar sobre o tabuleiro (morte súbita). */
+export const ECLIPSE_START = 7;
 /** Rodada final: sem eliminação, vence quem tiver mais HP (em %). */
-export const DUEL_ROUNDS = 12;
+export const DUEL_ROUNDS = 14;
 /** Tempos esgotados seguidos que dão a derrota. */
 export const DUEL_TIMEOUTS = 3;
 
-/** Relógio do duelo: cada ativação tem 25 s; o que passa disso sai da reserva do time (90 s). */
-export const DUEL_ACTIVATION_MS = 25_000;
+/** Relógio do duelo: cada vez (as 2 ações) tem 40 s; o que passa disso sai da reserva do time (90 s). */
+export const DUEL_TURN_MS = 40_000;
 export const DUEL_RESERVE_MS = 90_000;

@@ -1,5 +1,5 @@
 import { ARENAS } from "../../data/arenas";
-import { DUEL_ROUNDS, DUEL_TIMEOUTS, ECLIPSE_START, PVP_HP_MULTIPLIER, pvpTuning } from "../../data/pvp";
+import { DUEL_ACTIONS, DUEL_FIRST_ACTIONS, DUEL_OPENER_CHARGE, DUEL_ROUNDS, DUEL_TIMEOUTS, ECLIPSE_START, PVP_HP_MULTIPLIER, pvpTuning } from "../../data/pvp";
 import { seedState } from "../rng";
 import type { Pos } from "../types";
 import { applyCommand, deployCells, finishSquads, placeSquad, tickPoison, type HeroSetup } from "../battle/battle";
@@ -7,16 +7,20 @@ import { damage, type Ctx } from "../battle/effects";
 import { flipBattle, flipCommand, flipEvents, flipPos } from "../battle/frame";
 import { alive, byId, cells, inBounds, key, squadOf, teamOf } from "../battle/grid";
 import { endPlayerTurn, startPlayerTurn } from "../battle/passives";
-import { hasFlag, tickRound } from "../battle/status";
+import { isLate, LOSE_ACTION_FLAG, tickRound } from "../battle/status";
 import type { BattleEvent, BattleState, Unit } from "../battle/types";
 import type { DuelCommand, DuelEvent, DuelSetup, DuelState, DuelStep, DuelTeam, EngineCommand } from "./types";
 
 /*
- * Duelo (PvP): dois esquadrões, ativações alternadas. Na vez dele, o time ativa um herói, que anda e
- * age como no PvE, e encerra; a vez passa ao outro. Quem abre a rodada é sempre `first`. A rodada
- * acaba quando os dois times ativaram (ou abriram mão de) todos os heróis de pé: os efeitos de fim de
- * turno dos dois times, o veneno, o Eclipse e o desconto dos estados. Vence quem eliminar o outro;
- * na rodada 12 sem eliminação, quem tiver mais HP (em %, na média dos heróis). Empate existe.
+ * Duelo (PvP): dois esquadrões, vezes alternadas com 2 ações cada. Quem abre (`first`) joga 1 ação na
+ * primeira vez dele; daí em diante, 2 para cada um. Uma ação é ativar um herói, que anda e age como no
+ * PvE, e concluir. Na mesma vez, um herói ativa no máximo uma vez; na vez seguinte, de novo (o time
+ * escolhe: pode usar sempre os mesmos). Herói caído não tira ação de ninguém: com 1 de pé, sobra 1.
+ *
+ * A vez começa com as passivas de começo de turno do time e termina com as de fim de turno dele. A
+ * rodada é uma vez de cada time, `first` primeiro; no fim dela, o veneno, o Eclipse e o desconto dos
+ * estados. Vence quem eliminar o outro; na rodada 12 sem eliminação, quem tiver mais HP (em %, na
+ * média dos heróis). Empate existe.
  *
  * Tudo puro: cada função devolve um estado novo, e o mesmo setup com os mesmos comandos dá o mesmo
  * duelo (`replayDuel`).
@@ -36,19 +40,22 @@ const piecesOf = (s: BattleState, lead: Unit): Unit[] => {
 /** Heróis de pé de um time (uma entrada por herói). */
 const leadsOf = (s: BattleState, team: DuelTeam): Unit[] => squadOf(s, team).filter((u) => leadOf(s, u) === u);
 
-/** Ativações que o time ainda tem nesta rodada. */
-export function remainingActivations(d: DuelState, team: DuelTeam): number {
-  const open = leadsOf(d.battle, team).filter((u) => !d.activated.includes(u.id)).length;
-  return Math.max(0, open - d.passes[team]);
+/** Heróis de pé do time que ainda não ativaram nesta vez (o ativo já conta como ativado). */
+const openLeads = (d: DuelState, team: DuelTeam): Unit[] => leadsOf(d.battle, team).filter((u) => !d.used.includes(u.id));
+
+/** Ações que o time ainda pode começar agora: 0 fora da vez dele. */
+export function actionsLeft(d: DuelState, team: DuelTeam): number {
+  if (d.winner !== null || d.turn !== team) return 0;
+  return Math.min(d.actions, openLeads(d, team).length);
 }
 
 /** Heróis que o time pode ativar agora (na vez dele, sem ninguém ativo). */
 export function activatable(d: DuelState, team: DuelTeam): string[] {
-  if (d.winner !== null || d.turn !== team || d.active || remainingActivations(d, team) === 0) return [];
-  const open = leadsOf(d.battle, team).filter((u) => !d.activated.includes(u.id));
-  // Atraso (Relógio): o herói atrasado só ativa quando não sobra outro do time por ativar.
-  const late = (u: Unit) => hasFlag(u, `atraso@${d.round}`);
-  const punctual = open.filter((u) => !late(u));
+  if (d.active || actionsLeft(d, team) === 0) return [];
+  const open = openLeads(d, team);
+  if (d.used.length > 0) return open.map((u) => u.id);
+  // Atraso (Relógio): o herói atrasado não pode ser a primeira ação da vez, se houver outro de pé.
+  const punctual = open.filter((u) => !isLate(u));
   return (punctual.length > 0 ? punctual : open).map((u) => u.id);
 }
 
@@ -94,8 +101,8 @@ export function createDuel(setup: DuelSetup): DuelStep {
     if (u.ultCost > 0 && delta !== 0) u.ultCost = Math.max(1, u.ultCost + delta);
   }
   finishSquads(s, new Set([...deploy0, ...deploy1].map(key)));
-  // Quem joga em segundo começa com 1 de carga a mais.
-  for (const u of squadOf(s, other(setup.first))) if (u.ultCost > 0) u.ult = Math.min(u.ultCost, u.ult + 1);
+  // Carga a mais para quem abre (`data/pvp.ts`; 0 desliga). Quem joga em segundo não ganha nada.
+  if (DUEL_OPENER_CHARGE > 0) for (const u of squadOf(s, setup.first)) if (u.ultCost > 0) u.ult = Math.min(u.ultCost, u.ult + DUEL_OPENER_CHARGE);
 
   const d: DuelState = {
     battle: s,
@@ -103,9 +110,9 @@ export function createDuel(setup: DuelSetup): DuelStep {
     round: 1,
     first: setup.first,
     turn: setup.first,
+    actions: 0,
     active: null,
-    activated: [],
-    passes: [0, 0],
+    used: [],
     timeouts: [0, 0],
     undo: null,
     winner: null,
@@ -181,13 +188,11 @@ export function duelCommand(state: DuelState, team: DuelTeam, cmd: DuelCommand):
         break;
       case "pass":
         d.timeouts[team] = 0;
-        if (d.active) finishActivation(d, team, events);
-        else pass(d, team, events);
+        endTurn(d, team, events);
         break;
       case "timeout": {
         const streak = d.timeouts[team] + 1;
-        if (d.active) finishActivation(d, team, events);
-        else pass(d, team, events);
+        endTurn(d, team, events);
         d.timeouts[team] = streak;
         events.push({ t: "timeout", team, streak });
         if (streak >= DUEL_TIMEOUTS && d.winner === null) finishDuel(d, other(team), "timeout", events);
@@ -209,6 +214,8 @@ function activate(d: DuelState, team: DuelTeam, unitId: string, events: DuelEven
   const lead = leadOf(s, piece);
   if (!activatable(d, team).includes(lead.id)) throw new Error(`${lead.id} não pode ser ativado agora`);
   d.active = lead.id;
+  d.actions--;
+  d.used.push(lead.id);
   s.pvp = { active: lead.id };
   events.push({ t: "activate", team, id: lead.id });
   // Atordoado ainda por perder a ação (2): perde a desta ativação (pode andar).
@@ -239,43 +246,72 @@ function engine(d: DuelState, team: DuelTeam, cmd: EngineCommand, events: DuelEv
   if (!piecesOf(d.battle, now).some(alive)) finishActivation(d, team, events);
 }
 
-function pass(d: DuelState, team: DuelTeam, events: DuelEvent[]): void {
-  if (remainingActivations(d, team) === 0) throw new Error("não há ativação para passar");
-  d.passes[team]++;
-  events.push({ t: "pass", team });
-  nextTurn(d, team, events);
-}
-
-function finishActivation(d: DuelState, team: DuelTeam, events: DuelEvent[]): void {
+/** Fecha a ativação do herói ativo (sem decidir o que vem depois). */
+function closeActivation(d: DuelState, team: DuelTeam, events: DuelEvent[]): void {
   const s = d.battle;
   const lead = byId(s, d.active!)!;
   // A Provocação vale para uma ativação: a que acabou de acontecer.
   for (const p of piecesOf(s, lead)) delete p.taunted;
-  d.activated.push(lead.id);
   d.active = null;
   d.undo = null;
   s.pvp = { active: null };
   events.push({ t: "finish", team, id: lead.id });
-  nextTurn(d, team, events);
 }
 
-/** A vez passa ao outro time, se ele ainda tem ativação; senão segue com este; senão a rodada acaba. */
-function nextTurn(d: DuelState, team: DuelTeam, events: DuelEvent[]): void {
+/** Conclui a ativação; sem ação (ou herói) sobrando, a vez acaba. */
+function finishActivation(d: DuelState, team: DuelTeam, events: DuelEvent[]): void {
+  closeActivation(d, team, events);
+  if (d.winner === null && actionsLeft(d, team) === 0) endTurn(d, team, events);
+}
+
+/**
+ * Fim da vez do time (concluída, passada ou com o tempo esgotado): fecha o herói ativo, as passivas de
+ * fim de turno do time, e a vez passa ao outro; depois da vez de quem joga em segundo, a rodada acaba.
+ */
+function endTurn(d: DuelState, team: DuelTeam, events: DuelEvent[]): void {
   if (d.winner !== null) return;
-  if (remainingActivations(d, other(team)) > 0) d.turn = other(team);
-  else if (remainingActivations(d, team) > 0) d.turn = team;
-  else {
-    endRound(d, events);
-    return;
+  if (d.active) closeActivation(d, team, events);
+  if (actionsLeft(d, team) > 0) events.push({ t: "pass", team });
+  const s = d.battle;
+  const ctx: Ctx = { s, events: [] };
+  endPlayerTurn(ctx, team);
+  // O Atraso (Relógio) valia para esta vez.
+  for (const u of squadOf(s, team)) if (u.flags?.some((f) => f.startsWith("atraso@"))) u.flags = u.flags.filter((f) => !f.startsWith("atraso@"));
+  events.push(...ctx.events);
+  d.actions = 0;
+  d.used = [];
+  if (checkElimination(d, events)) return;
+  if (team === d.first) startTurn(d, other(team), DUEL_ACTIONS, events);
+  else endRound(d, events);
+}
+
+/**
+ * Começo da vez do time: as passivas de começo de turno dele (devolvem ação e movimento), quem perdeu
+ * a ação (Cruzeiro do Sul) e a contagem de quem mira os heróis dele recomeçada.
+ */
+function startTurn(d: DuelState, team: DuelTeam, actions: number, events: DuelEvent[]): void {
+  const s = d.battle;
+  const ctx: Ctx = { s, events: [] };
+  d.turn = team;
+  d.actions = actions;
+  d.used = [];
+  startPlayerTurn(ctx, team);
+  for (const u of squadOf(s, team)) {
+    // Quem mirou os heróis deste time valeu até aqui (o Arcturo, acima, já leu).
+    delete u.aimedBy;
+    if (u.flags?.includes(LOSE_ACTION_FLAG)) {
+      u.acted = true;
+      u.flags = u.flags.filter((f) => f !== LOSE_ACTION_FLAG);
+    }
   }
-  events.push({ t: "turn", team: d.turn });
+  events.push(...ctx.events, { t: "turn", team, actions });
 }
 
 // ------------------------------------------------------------------ rodadas
 
 /**
- * Casas tomadas pelo Eclipse na rodada e o dano no fim dela. Da rodada 6 em diante, a borda; a cada
- * 2 rodadas, mais uma volta para dentro e +1 de dano.
+ * Casas tomadas pelo Eclipse na rodada e o dano no fim dela. Da rodada `ECLIPSE_START` em diante, a
+ * borda; a cada 2 rodadas, mais uma volta para dentro e +1 de dano.
  */
 export function eclipseAt(s: Pick<BattleState, "w" | "h" | "walls">, round: number): { cells: Pos[]; power: number } {
   if (round < ECLIPSE_START) return { cells: [], power: 0 };
@@ -299,20 +335,13 @@ function startRound(d: DuelState, events: DuelEvent[]): void {
     s.fields = [...(s.fields ?? []).filter((f) => f.kind !== "eclipse"), { kind: "eclipse", cells: eclipse.cells, owner: "eclipse", turns: 99, power: eclipse.power }];
     ctx.events.push({ t: "field", kind: "eclipse", cells: eclipse.cells });
   }
-  startPlayerTurn(ctx, d.first);
-  startPlayerTurn(ctx, other(d.first));
-  // Quem mirou quem vale por uma rodada (o Arcturo, acima, já leu a anterior).
-  for (const u of s.units) delete u.aimedBy;
   events.push({ t: "round", round: d.round, eclipse: eclipse.power }, ...ctx.events);
-  d.turn = remainingActivations(d, d.first) > 0 ? d.first : other(d.first);
-  events.push({ t: "turn", team: d.turn });
+  startTurn(d, d.first, d.round === 1 ? DUEL_FIRST_ACTIONS : DUEL_ACTIONS, events);
 }
 
 function endRound(d: DuelState, events: DuelEvent[]): void {
   const s = d.battle;
   const ctx: Ctx = { s, events: [] };
-  endPlayerTurn(ctx, d.first);
-  endPlayerTurn(ctx, other(d.first));
   tickPoison(ctx);
   // Morte súbita: quem termina a rodada numa casa tomada pelo Eclipse.
   for (const f of (s.fields ?? []).filter((x) => x.kind === "eclipse")) {
@@ -325,7 +354,7 @@ function endRound(d: DuelState, events: DuelEvent[]): void {
     const at = (f: string, tag: string) => (f.startsWith(`${tag}@`) ? Number(f.slice(tag.length + 1)) : NaN);
     // Capacete de Hades (Perseu) no duelo: some até o fim da rodada seguinte à do abate.
     if (u.flags.some((f) => at(f, "hades") < d.round)) u.hidden = false;
-    u.flags = u.flags.filter((f) => !(at(f, "hades") < d.round) && !(at(f, "atraso") <= d.round));
+    u.flags = u.flags.filter((f) => !(at(f, "hades") < d.round));
   }
   events.push(...ctx.events);
   if (checkElimination(d, events)) return;
@@ -339,8 +368,6 @@ function endRound(d: DuelState, events: DuelEvent[]): void {
   }
   d.round++;
   s.turn = d.round;
-  d.activated = [];
-  d.passes = [0, 0];
   startRound(d, events);
 }
 

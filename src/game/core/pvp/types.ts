@@ -11,7 +11,7 @@ export interface DuelSetup {
   /** Id de uma arena de `data/arenas.ts`. */
   arena: string;
   seed: RngState | string;
-  /** Quem abre todas as rodadas. O outro time ganha +1 de carga de ultimate no começo. */
+  /** Quem abre o duelo (e toda rodada): joga 1 ação na primeira vez; depois, 2 para cada um. */
   first: DuelTeam;
 }
 
@@ -31,11 +31,11 @@ export type DuelCommand =
   | { type: "activate"; unitId: string }
   /** Desfaz o que o herói ativo fez, enquanto ele ainda não agiu (volta ao começo da ativação). */
   | { type: "undo" }
-  /** Encerra a ativação do herói ativo. */
+  /** Encerra a ativação do herói ativo. Sobrando ação (e herói por ativar), a vez continua. */
   | { type: "finish" }
-  /** Sem herói ativo: abre mão de uma ativação nesta rodada. Com herói ativo: o mesmo que `finish`. */
+  /** Encerra a vez: conclui o herói ativo, se houver, e abre mão das ações que sobram. */
   | { type: "pass" }
-  /** O relógio do time acabou (quem manda é o servidor): encerra a ativação ou passa. */
+  /** O relógio da vez acabou (quem manda é o servidor): encerra a vez, como `pass`. */
   | { type: "timeout" }
   /** Desistência: vale a qualquer momento, na vez de qualquer um. */
   | { type: "resign" };
@@ -44,17 +44,17 @@ export interface DuelState {
   /** A luta, sempre no referencial absoluto (o time 0 embaixo). `battle.turn` é a rodada. */
   battle: BattleState;
   arena: string;
-  /** Rodada atual (1 a `DUEL_ROUNDS`). */
+  /** Rodada atual (1 a `DUEL_ROUNDS`): uma vez de cada time, `first` primeiro. */
   round: number;
   first: DuelTeam;
   /** De quem é a vez. */
   turn: DuelTeam;
+  /** Ações que o time da vez ainda pode começar (a do herói ativo já foi gasta). */
+  actions: number;
   /** O herói em ativação (a peça principal: o Castor, nos Gêmeos), ou null. */
   active: string | null;
-  /** Heróis (peça principal) já ativados nesta rodada, dos dois times. */
-  activated: string[];
-  /** Ativações de que cada time abriu mão nesta rodada (`pass`). */
-  passes: [number, number];
+  /** Heróis (peça principal) já ativados nesta vez, do time da vez: não ativam de novo até a próxima. */
+  used: string[];
   /** Tempos esgotados seguidos de cada time. */
   timeouts: [number, number];
   /** A luta no começo da ativação, para `undo`; null depois que o herói agiu (ou sem ativação). */
@@ -70,10 +70,12 @@ export type DuelEvent =
   | BattleEvent
   | { t: "activate"; team: DuelTeam; id: string }
   | { t: "finish"; team: DuelTeam; id: string }
+  /** O time encerrou a vez abrindo mão de ações. */
   | { t: "pass"; team: DuelTeam }
   | { t: "timeout"; team: DuelTeam; streak: number }
   | { t: "undo"; team: DuelTeam; id: string }
-  | { t: "turn"; team: DuelTeam }
+  /** Vez nova: de quem é e quantas ações tem. */
+  | { t: "turn"; team: DuelTeam; actions: number }
   /** Rodada nova. `eclipse`: o dano do Eclipse nas casas tomadas no fim dela (0: ainda não avançou). */
   | { t: "round"; round: number; eclipse: number }
   | { t: "end"; winner: DuelTeam | "draw"; reason: DuelEnd };
