@@ -41,6 +41,11 @@ export function battleRate(): number {
   return rate;
 }
 
+/** O ritmo sem a janela lenta (a velocidade da vez do Eclipse, o toque que acelera). */
+export function battleBaseRate(): number {
+  return rate;
+}
+
 /** Recomeça a conta a partir de agora, sem pular; a janela lenta que já passou sai. */
 function rebase(): void {
   const now = battleNow();

@@ -250,6 +250,107 @@ const DOME_FRAGMENT = /* glsl */ `
   }
 `;
 
+// ------------------------------------------------------------------ estouro do impacto
+
+/**
+ * O "clarão" de anime no ponto do golpe: um miolo branco e raios finos de comprimentos desiguais,
+ * de frente para a câmera. Cresce num instante e se apaga.
+ */
+const BURST_FRAGMENT = /* glsl */ `
+  uniform vec3 uColor;
+  uniform vec3 uCore;
+  uniform float uAlpha;
+  uniform float uSpikes;
+  uniform float uRot;
+  uniform float uGrow;
+  uniform float uSeed;
+  varying vec2 vUv;
+  float hash(float n) { return fract(sin(n * 12.9898 + uSeed * 78.233) * 43758.5453); }
+  void main() {
+    vec2 p = vUv * 2.0 - 1.0;
+    float r = length(p);
+    if (r > 1.0) discard;
+    float a = atan(p.y, p.x) + uRot;
+    float slot = a / 6.28318 * uSpikes;
+    float id = floor(slot + 0.5);
+    float off = abs(slot - id);
+    float len = (0.45 + 0.55 * hash(id)) * uGrow;
+    float thin = 0.035 + 0.05 * (1.0 - r);
+    float ray = (1.0 - smoothstep(0.0, thin * uSpikes * 0.35, off * r * 6.0)) * (1.0 - smoothstep(len * 0.55, len, r));
+    float core = exp(-r * r / max(0.002, uGrow * uGrow * 0.03));
+    float halo = exp(-r * 7.5 / max(0.15, uGrow)) * 0.28;
+    float m = (ray + core + halo) * uAlpha;
+    vec3 col = mix(uColor, uCore, clamp(core * 1.4 + ray * 0.6, 0.0, 1.0));
+    gl_FragColor = vec4(col * m, 0.0);
+    #include <colorspace_fragment>
+  }
+`;
+
+// ------------------------------------------------------------------ onda de choque
+
+/** Anel de frente para a câmera que se abre rápido: borda grossa e clara, miolo quase vazio. */
+const SHOCK_FRAGMENT = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uRadius;
+  uniform float uWidth;
+  uniform float uAlpha;
+  varying vec2 vUv;
+  void main() {
+    vec2 p = vUv * 2.0 - 1.0;
+    float r = length(p);
+    if (r > 1.0) discard;
+    float d = (r - uRadius) / uWidth;
+    float edge = exp(-d * d * 2.2);
+    float a = edge * uAlpha;
+    gl_FragColor = vec4(mix(uColor, vec3(1.0), edge * 0.25) * a, 0.0);
+    #include <colorspace_fragment>
+  }
+`;
+
+// ------------------------------------------------------------------ rachadura no chão
+
+/**
+ * O chão rachado onde a ultimate bate: um queimado escuro (cobre) com rachaduras em brasa que se
+ * abrem do centro e esfriam da cor branca para a do herói e daí para o escuro.
+ */
+const CRACK_FRAGMENT = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uAlpha;
+  uniform float uGrow;
+  uniform float uHeat;
+  uniform float uSeed;
+  varying vec2 vUv;
+  float hash(float n) { return fract(sin(n * 91.345 + uSeed * 47.853) * 24634.6345); }
+  float noise(float x) {
+    float i = floor(x);
+    float f = fract(x);
+    return mix(hash(i), hash(i + 1.0), f * f * (3.0 - 2.0 * f)) * 2.0 - 1.0;
+  }
+  void main() {
+    vec2 p = vUv * 2.0 - 1.0;
+    float r = length(p);
+    if (r > 1.0) discard;
+    float a = atan(p.y, p.x);
+    float lines = 0.0;
+    for (int i = 0; i < 9; i++) {
+      float fi = float(i);
+      float theta = fi / 9.0 * 6.28318 + (hash(fi) - 0.5) * 0.55;
+      float reach = (0.5 + 0.5 * hash(fi + 20.0)) * uGrow;
+      float bend = noise(r * 7.0 + fi * 3.7) * 0.22 + noise(r * 19.0 + fi) * 0.06;
+      float da = atan(sin(a - theta - bend), cos(a - theta - bend));
+      float dist = abs(da) * r;
+      float w = 0.022 * (1.0 - r * 0.7);
+      float crack = (1.0 - smoothstep(w * 0.3, w, dist)) * (1.0 - smoothstep(reach * 0.75, reach, r)) * step(0.06, r);
+      lines = max(lines, crack);
+    }
+    float scorch = (1.0 - smoothstep(0.0, 0.62 * uGrow + 0.05, r)) * 0.55;
+    float hot = lines * uAlpha;
+    vec3 glow = mix(uColor, vec3(1.0), uHeat * uHeat) * (0.35 + uHeat * 1.1);
+    gl_FragColor = vec4(glow * hot, max(scorch * uAlpha * 0.8, hot * 0.4));
+    #include <colorspace_fragment>
+  }
+`;
+
 // ------------------------------------------------------------------ constelação
 
 const SIGIL_VERTEX = /* glsl */ `
@@ -338,6 +439,8 @@ interface Active {
 }
 
 const PLANE = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+/** Quadrado em pé, para o que fica de frente para a câmera. */
+const QUAD = new THREE.PlaneGeometry(1, 1);
 const BEAM_PLANE = new THREE.PlaneGeometry(1, 1, 24, 1);
 const PILLAR = new THREE.CylinderGeometry(1, 1, 1, 28, 1, true).translate(0, 0.5, 0);
 const DOME = new THREE.SphereGeometry(1, 28, 18);
@@ -384,9 +487,23 @@ const FACTORY: Record<string, () => THREE.Mesh> = {
       new THREE.BufferGeometry(),
       material(SIGIL_VERTEX, SIGIL_FRAGMENT, { uColor: color(), uReveal: { value: 0 }, uAlpha: { value: 1 } }, { depthTest: false, side: THREE.DoubleSide }),
     ),
+  burst: () =>
+    new THREE.Mesh(
+      QUAD,
+      material(
+        UV_VERTEX,
+        BURST_FRAGMENT,
+        { uColor: color(), uCore: color(), uAlpha: { value: 1 }, uSpikes: { value: 12 }, uRot: { value: 0 }, uGrow: { value: 0 }, uSeed: { value: 0 } },
+        { depthTest: false, side: THREE.DoubleSide },
+      ),
+    ),
+  shock: () =>
+    new THREE.Mesh(QUAD, material(UV_VERTEX, SHOCK_FRAGMENT, { uColor: color(), uRadius: { value: 0 }, uWidth: { value: 0.05 }, uAlpha: { value: 1 } }, { depthTest: false, side: THREE.DoubleSide })),
+  crack: () =>
+    new THREE.Mesh(PLANE, material(UV_VERTEX, CRACK_FRAGMENT, { uColor: color(), uAlpha: { value: 1 }, uGrow: { value: 0 }, uHeat: { value: 1 }, uSeed: { value: 0 } })),
 };
 
-const ORDER: Record<string, number> = { ring: 12, rune: 11, pillar: 25, dome: 26, slash: 45, beam: 44, sigil: 46 };
+const ORDER: Record<string, number> = { crack: 9, ring: 12, rune: 11, pillar: 25, dome: 26, slash: 45, beam: 44, sigil: 46, shock: 47, burst: 48 };
 
 export class MeshFx {
   readonly group = new THREE.Group();
@@ -581,6 +698,91 @@ export class MeshFx {
     const matrix = new THREE.Matrix4().compose(o.center, this.camera().quaternion, new THREE.Vector3(o.size, o.size, o.size));
     return shape.stars.map((s) => new THREE.Vector3(s.x, s.y, 0).applyMatrix4(matrix));
   }
+
+  /** O clarão do golpe: miolo branco e raios finos, de frente para a câmera; abre num instante. */
+  burst(o: { at: number; center: THREE.Vector3; color: THREE.Color; core?: THREE.Color; size: number; duration?: number; spikes?: number }) {
+    const { mesh, u } = this.take("burst");
+    mesh.position.copy(o.center);
+    mesh.scale.setScalar(o.size);
+    u.uColor!.value.copy(o.color);
+    u.uCore!.value.copy(o.core ?? new THREE.Color(1.4, 1.4, 1.4));
+    u.uSpikes!.value = o.spikes ?? 12;
+    u.uSeed!.value = Math.random() * 100;
+    const turn = Math.random() * Math.PI;
+    this.run("burst", o.at, o.duration ?? 220, mesh, (t, _now, m, uu) => {
+      m.quaternion.copy(this.camera().quaternion);
+      uu.uGrow!.value = 0.3 + 0.7 * ease.out(Math.min(1, t / 0.18));
+      uu.uRot!.value = turn + t * 0.35;
+      uu.uAlpha!.value = t < 0.12 ? 1 : (1 - (t - 0.12) / 0.88) ** 2.4;
+    });
+  }
+
+  /** Onda de choque de frente para a câmera: anel claro que se abre rápido e afina. */
+  shock(o: { at: number; center: THREE.Vector3; color: THREE.Color; radius: number; width?: number; duration?: number; alpha?: number }) {
+    const { mesh, u } = this.take("shock");
+    mesh.position.copy(o.center);
+    mesh.scale.setScalar(o.radius * 2.1);
+    u.uColor!.value.copy(o.color);
+    const width = o.width ?? 0.04;
+    const alpha = o.alpha ?? 1;
+    this.run("shock", o.at, o.duration ?? 340, mesh, (t, _now, m, uu) => {
+      m.quaternion.copy(this.camera().quaternion);
+      uu.uRadius!.value = 0.12 + 0.8 * ease.out(t);
+      uu.uWidth!.value = width * (1 - t * 0.6);
+      uu.uAlpha!.value = alpha * (1 - t) ** 1.2;
+    });
+  }
+
+  /** O chão rachado e queimado: as rachaduras abrem do centro em brasa, esfriam e somem. */
+  crack(o: { at: number; center: THREE.Vector3; color: THREE.Color; radius: number; duration?: number }) {
+    const { mesh, u } = this.take("crack");
+    mesh.position.copy(o.center).setY(0.03);
+    mesh.scale.setScalar(o.radius * 2);
+    mesh.rotation.y = Math.random() * Math.PI * 2;
+    u.uColor!.value.copy(o.color);
+    u.uSeed!.value = Math.random() * 100;
+    const duration = o.duration ?? 1600;
+    this.run("crack", o.at, duration, mesh, (t, _now, _m, uu) => {
+      uu.uGrow!.value = 0.35 + 0.65 * ease.out(Math.min(1, t / 0.08));
+      uu.uHeat!.value = Math.max(0, 1 - t * 2.4);
+      uu.uAlpha!.value = t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4;
+    });
+  }
+}
+
+/**
+ * O clarão de tela da ultimate (o "quadro de impacto"): a tela inteira acende na cor do golpe por um
+ * instante, mais forte no meio. Soma luz por cima de tudo.
+ */
+export function flashMesh(): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2),
+    new THREE.ShaderMaterial({
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uAlpha;
+        uniform vec3 uTint;
+        varying vec2 vUv;
+        void main() {
+          float d = length(vUv - 0.5) * 1.5;
+          float a = uAlpha * (1.0 - 0.55 * smoothstep(0.1, 1.0, d));
+          gl_FragColor = vec4(mix(uTint, vec3(1.0), 0.15) * a, 0.0);
+        }
+      `,
+      uniforms: { uAlpha: { value: 0 }, uTint: { value: new THREE.Color("#ffffff") } },
+      ...BLEND,
+      depthTest: false,
+    }),
+  );
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 60;
+  return mesh;
 }
 
 /** Escurece a tela em volta (vinheta) enquanto uma ultimate acontece. Quadro na tela inteira. */

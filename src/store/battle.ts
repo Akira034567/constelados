@@ -22,6 +22,7 @@ import {
 } from "../game/core/battle";
 import type { Dir, Pos } from "../game/core/types";
 import { boardBridge } from "../game/render/boardBridge";
+import { ULT_LEAP_MS, ULT_WINDUP_MS } from "../game/render/vfx/bridge";
 import { threatOn } from "../ui/battleInfo";
 import { battleSfx, haptic, sfx, stopBattleSfx } from "../ui/feedback";
 import { battleNow, battleRate, battleWait, clearSlow, HURRY_RATE, realTimeOf, setBattleRate, slowWindow } from "./battleClock";
@@ -184,6 +185,8 @@ function gap(event: BattleEvent): number {
     case "rotate":
       return 320;
     case "ult":
+      // A preparação: cut-in, a constelação no céu e a energia sendo sugada até o golpe sair.
+      return ULT_WINDUP_MS;
     case "supernova":
       return 520;
     case "collapse":
@@ -199,6 +202,23 @@ function gap(event: BattleEvent): number {
     default:
       return 70;
   }
+}
+
+/**
+ * A pausa do impacto (hit-stop): no primeiro golpe da ultimate o relógio quase para por um instante,
+ * e o clarão, o soco da câmera e o recuo seguram junto. `span` em ms da batalha; `rate` relativo ao
+ * ritmo de agora (com a luta acelerada a pausa encurta junto).
+ */
+const HIT_STOP = { span: 12, rate: 0.1 };
+
+/** Marca a pausa no primeiro dano da ultimate desta leva; devolve esse golpe (ou `null`). */
+function markHitStop(items: FxItem[]): FxItem | null {
+  const ult = items.findIndex((i) => i.event.t === "ult");
+  if (ult < 0) return null;
+  const hit = items.slice(ult + 1).find((i) => i.event.t === "damage" && i.event.amount > 0);
+  if (!hit) return null;
+  slowWindow(hit.at, hit.at + HIT_STOP.span, battleRate() * HIT_STOP.rate);
+  return hit;
 }
 
 /** O golpe final: o relógio anda devagar em volta da queda do último inimigo (ms da batalha). */
@@ -238,10 +258,15 @@ function pushFx(events: BattleEvent[], won: BattleState | null = null): number {
   const now = battleNow();
   let t = 0;
   const items: FxItem[] = [];
+  let inUlt = false;
   for (const event of events) {
     items.push({ seq: ++seq, at: now + t, event });
-    t += gap(event);
+    if (event.t === "ult") inUlt = true;
+    // O salto da ultimate voa em arco: o golpe espera ele pousar.
+    t += inUlt && event.t === "teleport" ? ULT_LEAP_MS + 20 : gap(event);
   }
+  // A pausa do impacto antes do golpe final: se a ultimate vence a luta, a câmera lenta dele manda.
+  const ultHit = markHitStop(items);
   // O golpe final segura o fim da luta até a câmera voltar.
   if (won) t = Math.max(t, markFinale(items, won) - now);
   const keep = get().fx.filter((item) => item.at > now - 2500);
@@ -255,8 +280,8 @@ function pushFx(events: BattleEvent[], won: BattleState | null = null): number {
     (i) => i.event.t === "ult" || i.event.t === "supernova",
   );
   if (ult) haptic("heavy");
-  const hit = items.find((i) => i.event.t === "damage");
-  if (hit) setTimeout(() => haptic("hit"), Math.max(0, realTimeOf(hit.at) - performance.now()));
+  const hit = ultHit ?? items.find((i) => i.event.t === "damage");
+  if (hit) setTimeout(() => haptic(ultHit ? "heavy" : "hit"), Math.max(0, realTimeOf(hit.at) - performance.now()));
   return t;
 }
 

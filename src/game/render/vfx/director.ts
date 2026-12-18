@@ -4,7 +4,7 @@ import { DIR_VEC, type Pos } from "../../core/types";
 import type { FxItem } from "../../../store/battle";
 import { BOARD_H, BOARD_W } from "../boardArt";
 import type { Cell } from "./atlas";
-import { vfxBridge } from "./bridge";
+import { ULT_LEAP_MS, ULT_RELEASE_MS, ULT_WINDUP_MS, leapLift, vfxBridge } from "./bridge";
 import { MeshFx } from "./meshes";
 import { ParticleLayer } from "./particles";
 import { DARK_CORE, profileOf, type VfxProfile } from "./profiles";
@@ -49,6 +49,11 @@ const HEAL = "#7dffc8";
 const GOLD = "#ffd36b";
 const POISON: VfxProfile = { color: "#9cf26b", accent: "#e6ffd0", motif: "bubble", weapon: "blunt" };
 const PLAIN: VfxProfile = { color: "#ffe1b0", accent: "#ffffff", motif: "spark", weapon: "blunt" };
+/** Quem atira: na ultimate a distância, uma estrela da constelação cai em cada alvo. */
+const RAINS = new Set<VfxProfile["weapon"]>(["arrow", "orb"]);
+/** Exceções de quem bate de perto mas faz chover estrelas (Sirius é a estrela mais brilhante). */
+const RAIN_HEROES = new Set(["cao_maior"]);
+const DUST = "#a49ac8";
 
 interface Caster {
   id: string;
@@ -58,7 +63,7 @@ interface Caster {
   ult: boolean;
 }
 
-type ProjectileKind = "arrow" | "orb" | "mote" | "star" | "meteor";
+type ProjectileKind = "arrow" | "orb" | "mote" | "star" | "meteor" | "comet";
 
 interface Projectile {
   path: V3[];
@@ -81,6 +86,13 @@ export class VfxDirector {
   readonly root = new THREE.Group();
   /** Escurecimento da tela (0–1) para a ultimate; quem desenha é o componente. */
   dim = 0;
+  /** O clarão de tela do golpe da ultimate (0–1) e a cor dele; quem desenha é o componente. */
+  glare = 0;
+  readonly glareColor = new THREE.Color("#ffffff");
+  /** Quantos golpes a ultimate de cada herói já acertou (o primeiro é o maior). */
+  private readonly ultHits = new Map<string, number>();
+  /** As estrelas da constelação no céu, da ultimate em curso: dali caem os golpes a distância. */
+  private ultSky: V3[] = [];
   private readonly over: ParticleLayer;
   private readonly world: ParticleLayer;
   private readonly meshes: MeshFx;
@@ -114,12 +126,14 @@ export class VfxDirector {
   dispose(): void {
     vfxBridge.hot.length = 0;
     vfxBridge.dim = 0;
+    vfxBridge.punch = 0;
+    vfxBridge.kicks.clear();
     this.over.dispose();
     this.world.dispose();
     this.meshes.dispose();
   }
 
-  frame(items: FxItem[], state: BattleState | null, now: number, dt: number): void {
+  frame(items: FxItem[], state: BattleState | null, now: number, dt: number, flashDt = dt): void {
     this.now = now;
     this.state = state;
     if (!this.started) {
@@ -157,6 +171,13 @@ export class VfxDirector {
     this.dim += (goal - this.dim) * (1 - Math.exp(-dt * (goal > this.dim ? 12 : 4)));
     vfxBridge.dim = this.dim;
     vfxBridge.shake *= Math.exp(-dt * 7);
+    // O clarão pisca e some mesmo na pausa do impacto (senão lava a tela de cinza); o soco da câmera
+    // segura na pausa e solta junto com a cena.
+    this.glare *= Math.exp(-flashDt * 16);
+    if (this.glare < 0.004) this.glare = 0;
+    vfxBridge.punch *= Math.exp(-dt * 6);
+    if (vfxBridge.punch < 1e-4) vfxBridge.punch = 0;
+    for (const [id, kick] of vfxBridge.kicks) if (now - kick.at > 600) vfxBridge.kicks.delete(id);
     const hot = vfxBridge.hot;
     for (let i = hot.length - 1; i >= 0; i--) if (hot[i]!.until <= now) hot.splice(i, 1);
   }
@@ -213,9 +234,34 @@ export class VfxDirector {
     if (!this.calm) vfxBridge.shake = Math.min(1.2, vfxBridge.shake + k);
   }
 
-  /** Quem acabou de agir (para pintar o impacto com a cor de quem bateu). */
+  /** Clarão na tela inteira (só a ultimate). Sem ele no movimento reduzido. */
+  private screenFlash(color: THREE.Color, level: number): void {
+    if (this.calm || level <= this.glare) return;
+    this.glare = level;
+    this.glareColor.copy(color);
+  }
+
+  /** A câmera dá um soco para dentro (fração do zoom) e volta. */
+  private punch(k: number): void {
+    if (!this.calm) vfxBridge.punch = Math.min(0.14, vfxBridge.punch + k);
+  }
+
+  /** A peça é jogada para trás (no chão, na direção `dir`) e volta com mola. */
+  private kick(u: Unit, dir: V3, power: number): void {
+    if (this.calm) return;
+    vfxBridge.kicks.set(u.id, { at: this.now, dx: dir.x, dz: dir.z, power: power / u.size });
+  }
+
+  /** Quem acabou de agir (para pintar o impacto com a cor de quem bateu). A ultimate vale até acabar. */
   private recentCaster(): Caster | null {
-    return this.caster && this.now - this.caster.at < 1300 ? this.caster : null;
+    const c = this.caster;
+    if (!c) return null;
+    if (this.now - c.at < 1300) return c;
+    return c.ult && (this.ultUntil.get(c.id) ?? 0) > this.now ? c : null;
+  }
+
+  private ultOn(id: string): boolean {
+    return (this.ultUntil.get(id) ?? 0) > this.now;
   }
 
   // ---------------------------------------------------------------- peças
@@ -439,7 +485,7 @@ export class VfxDirector {
       const vel = move.clone().divideScalar(Math.max(dt, 1 / 120));
       this.projectileHead(p, pos, vel, dt);
       // Rastro: uma partícula a cada pedacinho do caminho percorrido neste quadro.
-      const step = p.kind === "arrow" ? 0.05 : p.kind === "mote" ? 0.06 : 0.07;
+      const step = p.kind === "arrow" || p.kind === "comet" ? 0.05 : p.kind === "mote" ? 0.06 : 0.07;
       const length = move.length();
       let d = p.carry;
       while (d < length) {
@@ -479,6 +525,12 @@ export class VfxDirector {
         this.over.spawn({ ...still, size: 0.8 * s, cell: "spark", rot: this.now * 0.004, color: a, hot: 1 });
         this.over.spawn({ ...base, size: 0.4 * s, length: 1.4 * s, cell: "glow", color: c, hot: 1 });
         break;
+      case "comet":
+        // Estrela cadente: risco fino e longo, miolo claro e uma estrelinha de quatro pontas na ponta.
+        this.over.spawn({ ...base, size: 0.13 * s, length: 1.7 * s, cell: "glow", color: c, hot: 1, alpha: 0.9 });
+        this.over.spawn({ ...base, size: 0.05 * s, length: 1.2 * s, cell: "glow", color: a, hot: 1 });
+        this.over.spawn({ ...still, size: 0.36 * s, cell: "spark", rot: this.now * 0.006, color: a, hot: 1 });
+        break;
       case "meteor":
         this.over.spawn({ ...base, size: 0.55 * s, length: 1.2 * s, cell: "glow", color: c, hot: 1 });
         this.over.spawn({ ...still, size: 0.3 * s, cell: "rock", rot: this.now * 0.01, color: col("#3a2030"), additive: false });
@@ -502,6 +554,10 @@ export class VfxDirector {
       case "mote":
         this.over.spawn({ x: at.x, y: at.y, z: at.z, life: 0.22, size: 0.07 * s, sizeEnd: 0.01, cell: "glow", color: c, hot: 0.8, fadeIn: 0, fadeOut: 0.2 });
         break;
+      case "comet":
+        this.over.spawn({ x: at.x, y: at.y, z: at.z, life: 0.26, size: 0.05 * s, sizeEnd: 0.01, cell: "glow", color: c, hot: 0.9, fadeIn: 0, fadeOut: 0.2 });
+        if (Math.random() < 0.12) this.over.spawn({ x: at.x, y: at.y, z: at.z, vx: rand(-0.4, 0.4), vy: rand(-0.2, 0.4), vz: rand(-0.4, 0.4), life: 0.4, size: 0.1 * s, sizeEnd: 0.02, cell: "spark", rot: rand(0, 6), color: col(p.profile.accent, 1.5), hot: 1, fadeIn: 0, fadeOut: 0.3 });
+        break;
       case "star":
       case "meteor": {
         const back = vel.clone().multiplyScalar(-0.08);
@@ -515,7 +571,7 @@ export class VfxDirector {
   private projectileEnd(p: Projectile, at: V3): void {
     const c = col(p.profile.color, 1.3);
     if (p.kind === "mote") return;
-    this.flash(at, c, (p.kind === "arrow" ? 0.5 : 0.75) * p.scale, 0.14);
+    this.flash(at, c, (p.kind === "arrow" || p.kind === "comet" ? 0.5 : 0.75) * p.scale, 0.14);
     if (p.kind === "star" || p.kind === "meteor") {
       this.meshes.ring({ at: this.now, center: at, color: c, radius: 1.0 * p.scale, width: 0.14, duration: 460 });
       this.sparks(at, col(p.profile.accent, 1.5), 14, { speed: [3, 6], up: 0.8 });
@@ -653,10 +709,15 @@ export class VfxDirector {
     const dir = to.clone().sub(from).setY(0);
     if (dir.lengthSq() > 1e-4) dir.normalize();
     this.flash(from.clone().addScaledVector(dir, 0.25), col(profile.color, 1.3), 0.6 * scale, 0.16);
-    if (e.style === "magic" || e.style === "gold" || e.style === "beam" || ult) {
+    // Na ultimate a runa já girou na preparação: o golpe sai limpo.
+    if (!ult && (e.style === "magic" || e.style === "gold" || e.style === "beam")) {
       this.meshes.rune({ at: this.now, center: feet, color: col(e.style === "gold" ? GOLD : profile.color, 1.3), size: 1.15 * scale, duration: 700 });
     }
-    if (self) return this.selfCast(u, profile, scale);
+    if (self) {
+      this.selfCast(u, profile, scale);
+      if (ult) this.ultNova(u, profile);
+      return;
+    }
     if (plan.beams.length > 0) {
       if (e.style === "shot" || e.style === "magic") {
         const path = [from, ...plan.beams.map((b) => this.cell(b.to))];
@@ -669,8 +730,15 @@ export class VfxDirector {
     }
     if (target && target.side === "hero") return this.stream(from, to, profile, arrive, scale);
     const reach = Math.abs(e.to.x - u.x) + Math.abs(e.to.y - u.y);
-    if (reach <= 1) return this.melee(profile, from, to, dir, scale, e.style === "gold");
+    if (reach <= 1) return this.melee(profile, from, to, dir, scale, e.style === "gold" && !ult);
     if (e.style === "gold") {
+      // Na ultimate, cada alvo é acertado na hora do seu dano: quem atira faz cair uma estrela da
+      // constelação; quem bate manda uma onda rasgando o chão (o Touro, a Hidra).
+      const targets = ult ? this.ultTargets(items, k) : [];
+      if (targets.length > 0) {
+        if (RAINS.has(profile.weapon) || RAIN_HEROES.has(u.kind)) return this.ultRain(targets, profile);
+        return this.ultWave(u, targets, profile);
+      }
       this.launch({ path: [to.clone().add(V(0.6, 3.4, -1)), to], start: this.now + 20, end: Math.max(this.now + 200, arrive), profile, kind: "star", scale });
       return;
     }
@@ -692,6 +760,21 @@ export class VfxDirector {
     this.swirl(feet, col(profile.accent, 1.4), 12 * scale, { radius: 0.48 });
     this.motif(body, profile, 6 * scale, { speed: [0.8, 1.6], up: 1.4, gravity: -0.4, life: [0.7, 1] });
     this.flash(body, col(profile.color, 1.2), 0.9 * scale);
+  }
+
+  /** Ultimate em si mesmo (Peixes, Plêiades...): uma onda de poder abre em roda. */
+  private ultNova(u: Unit, profile: VfxProfile): void {
+    const feet = this.feet(u);
+    const body = this.body(u);
+    const c = col(profile.color, 1.5);
+    const a = col(profile.accent, 1.7);
+    this.meshes.burst({ at: this.now + 60, center: body, color: c, core: col("#ffffff", 1.6), size: 2.2, duration: 340, spikes: 16 });
+    this.meshes.shock({ at: this.now + 60, center: body, color: a, radius: 2.4, width: 0.03, duration: 480 });
+    this.meshes.ring({ at: this.now + 60, center: feet, color: c, radius: 2.8, width: 0.2, duration: 650, fill: 0.12 });
+    this.motif(body, profile, 18, { speed: [2, 4.5], up: 0.6, delay: 0.06 });
+    this.screenFlash(col(profile.accent), 0.3);
+    this.punch(0.035);
+    this.shake(0.4);
   }
 
   /** Cura ou apoio a distância: luzinhas em arco do herói até o aliado. */
@@ -809,6 +892,17 @@ export class VfxDirector {
     for (let i = 0; i < this.n(4 * scale); i++) {
       this.motif(start.clone().addScaledVector(dir, rand(0.2, 1) * length), profile, 1, { speed: [0.4, 1.2], up: 1, delay: rand(0, 0.2) });
     }
+    if (caster?.ult && !caster.dark) {
+      // O tiro da ultimate: estoura na saída e o chão abre em ondas ao longo do raio.
+      this.meshes.burst({ at: this.now, center: start, color: c, core: col("#ffffff", 1.6), size: 1.4, duration: 240, spikes: 10 });
+      const steps = Math.max(1, Math.round(length / 0.8));
+      for (let i = 1; i <= steps; i++) {
+        const p = start.clone().addScaledVector(dir, (i / steps) * length).setY(0);
+        this.meshes.ring({ at: this.now + i * 28, center: p, color: c, radius: 0.55, width: 0.12, duration: 380 });
+        this.smoke(p.clone().setY(0.12), col(DUST, 0.5), 1, { size: 0.45, life: 0.6, alpha: 0.35, delay: i * 0.028 });
+      }
+      this.punch(0.02);
+    }
     this.shake(0.12 * scale);
   }
 
@@ -820,7 +914,9 @@ export class VfxDirector {
     const usable = caster && caster.id !== u.id ? caster : null;
     const profile = usable?.profile ?? (u.poison > 0 ? POISON : PLAIN);
     this.heat(body, 0.55, 450);
-    if (e.amount > 0) this.impact(body, profile, e.amount, usable?.ult ? 1.35 : 1, usable?.dark ?? false);
+    // O golpe da ultimate tem impacto próprio (o comum, por cima, só embolava em branco).
+    if (e.amount > 0 && usable?.ult && !usable.dark) this.ultImpact(u, usable, e.amount);
+    else if (e.amount > 0) this.impact(body, profile, e.amount, usable?.ult ? 1.35 : 1, usable?.dark ?? false);
     if (e.blocked > 0) this.clink(body, u);
   }
 
@@ -847,6 +943,13 @@ export class VfxDirector {
     }
     if (profile.motif !== "plus") this.motif(body, profile, 4, { speed: [0.5, 1.2], up: 1.6, gravity: -0.3, life: [0.7, 1] });
     this.flash(body, col(HEAL, 1.1), 0.8, 0.22);
+    if (caster?.ult && !caster.dark) {
+      // A cura da ultimate desce como uma coluna de luz e abre em onda.
+      this.meshes.burst({ at: this.now, center: body, color: col(profile.color, 1.4), core: col(HEAL, 1.6), size: 1.7, duration: 320, spikes: 10 });
+      this.meshes.shock({ at: this.now, center: body, color: col(HEAL, 1.4), radius: 1.2, width: 0.04, duration: 380 });
+      this.meshes.pillar({ at: this.now, center: feet, color: col(HEAL, 1.3), radius: 0.45, height: 3, duration: 800, alpha: 0.6 });
+      this.swirl(feet, col(HEAL, 1.5), 14, { radius: 0.6, rise: 2, life: 1.1, cell: "plus", size: 0.12 });
+    }
   }
 
   private onPush(e: Ev<"push">): void {
@@ -866,6 +969,22 @@ export class VfxDirector {
       const v = dir.clone().multiplyScalar(rand(4, 6));
       this.over.spawn({ x: at.x, y: at.y, z: at.z, vx: v.x, vy: 0, vz: v.z, life: 0.2, size: 0.035, length: 0.45, color: col("#ffffff", 0.9), cell: "glow", alpha: 0.6, fadeIn: 0, fadeOut: 0.3, delay: i * 0.02 });
     }
+    const caster = this.recentCaster();
+    if (caster?.ult && !caster.dark) {
+      // Arremessado pela ultimate: arrasta poeira pelo caminho, lasca o chão e risca o ar na cor do golpe.
+      const to = this.cell(e.to, 0.1);
+      const c = col(caster.profile.color, 1.5);
+      this.rocks(from, col("#5d5672"), 5);
+      for (let i = 0; i < this.n(5); i++) {
+        this.smoke(from.clone().lerp(to, i / 4), col(DUST, 0.55), 1, { size: 0.5, life: 0.7, rise: 0.25, alpha: 0.4, delay: i * 0.035, dir: dir.clone().negate() });
+      }
+      for (let i = 0; i < this.n(8); i++) {
+        const at = body.clone().addScaledVector(side, rand(-0.35, 0.35)).setY(body.y + rand(-0.3, 0.3));
+        const v = dir.clone().multiplyScalar(rand(5, 8));
+        this.over.spawn({ x: at.x, y: at.y, z: at.z, vx: v.x, vy: 0, vz: v.z, life: 0.24, size: 0.05, length: 0.7, color: c, cell: "glow", hot: 1, fadeIn: 0, fadeOut: 0.3, delay: i * 0.015 });
+      }
+      this.later(170, () => this.meshes.ring({ at: this.now, center: to.clone().setY(0), color: c, radius: 0.8, width: 0.12, duration: 380 }));
+    }
   }
 
   private onBump(e: Ev<"bump">): void {
@@ -877,6 +996,15 @@ export class VfxDirector {
     this.flash(at, col("#ff9a5c", 1.2), 0.8, 0.16);
     this.sparks(at, col("#fff0d0", 1.5), 10, { speed: [2.5, 5], up: 0.6 });
     this.shake(0.22);
+    const caster = this.recentCaster();
+    if (caster?.ult && !caster.dark) {
+      this.meshes.burst({ at: this.now, center: at, color: col(caster.profile.color, 1.5), size: 1.6, duration: 260, spikes: 10 });
+      this.meshes.shock({ at: this.now, center: at, color: col(caster.profile.accent, 1.6), radius: 1.2, width: 0.04, duration: 320 });
+      this.rocks(at.clone().setY(0), col("#5d5672"), 6);
+      this.kick(u, V(-d.x, 0, -d.y), 0.2);
+      this.punch(0.03);
+      this.shake(0.35);
+    }
   }
 
   private onTeleport(e: Ev<"teleport">): void {
@@ -885,6 +1013,7 @@ export class VfxDirector {
     const profile = profileOf(u.kind, u.side);
     const from = this.cell(e.from, 0.1);
     const to = this.cell(e.to, 0.1);
+    if (this.ultOn(u.id)) return this.leap(u, profile, from, to);
     const c = col(profile.color, 1.4);
     this.heat(to.clone().setY(0.6), 0.5, 500);
     for (let i = 0; i < this.n(12); i++) {
@@ -894,6 +1023,32 @@ export class VfxDirector {
     this.meshes.pillar({ at: this.now + 80, center: to, color: c, radius: 0.32, height: 2, duration: 360 });
     this.meshes.ring({ at: this.now + 90, center: to, color: c, radius: 0.7, width: 0.1, duration: 380 });
     this.motif(to.clone().setY(0.5), profile, 6, { speed: [1, 2.2], up: 0.6, delay: 0.09 });
+  }
+
+  /**
+   * O salto da ultimate: impulso com poeira, rastro de luz pelo arco (o mesmo que a peça faz, em
+   * `ULT_LEAP_MS`) e o pouso que racha o chão.
+   */
+  private leap(u: Unit, profile: VfxProfile, from: V3, to: V3): void {
+    const c = col(profile.color, 1.5);
+    const a = col(profile.accent, 1.7);
+    const dist = from.distanceTo(to);
+    const y = this.bodyY(u);
+    this.heat(to.clone().setY(0.6), 0.8, ULT_LEAP_MS + 600);
+    this.smoke(from.clone().setY(0.12), col(DUST, 0.55), 6, { size: 0.55, life: 0.7, rise: 0.25, spread: 2, alpha: 0.4 });
+    this.rocks(from, col("#5d5672"), 6);
+    this.meshes.ring({ at: this.now, center: from.clone().setY(0), color: c, radius: 1.1, width: 0.14, duration: 380 });
+    this.flash(from.clone().setY(0.4), a, 1.0, 0.16);
+    const steps = this.n(16);
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const p = from.clone().lerp(to, t).setY(y + leapLift(t, dist));
+      const delay = (t * ULT_LEAP_MS) / 1000;
+      this.over.spawn({ x: p.x, y: p.y, z: p.z, life: 0.32, size: 0.42, sizeEnd: 0.08, color: c, cell: "glow", hot: 0.8, alpha: 0.8, fadeIn: 0, fadeOut: 0.2, delay });
+      this.over.spawn({ x: p.x, y: p.y, z: p.z, life: 0.22, size: 0.16, sizeEnd: 0.04, color: a, cell: "glow", hot: 1, fadeIn: 0, fadeOut: 0.3, delay });
+      if (i % 3 === 0) this.motif(p, profile, 1, { speed: [0.3, 0.9], size: 0.16, delay });
+    }
+    this.later(ULT_LEAP_MS, () => this.slam(to.clone().setY(0), profile));
   }
 
   private onDeath(e: Ev<"death">): void {
@@ -952,40 +1107,210 @@ export class VfxDirector {
   }
 
   /**
-   * Ultimate: a tela escurece, a constelação do herói se desenha no céu sobre o tabuleiro, a luz da
-   * estrela mais brilhante desce até ele e só então o golpe sai.
+   * Ultimate: a tela escurece e a constelação do herói se desenha no céu; a energia em volta é sugada
+   * para ele (um anel se fecha no chão, o miolo acende), a luz da estrela mais brilhante desce, o poder
+   * explode na liberação e só então o golpe sai. O golpe em si é `ultImpact`, no dano.
    */
   private onUlt(e: Ev<"ult">, items: FxItem[], k: number): void {
     const u = this.unit(e.id);
     if (!u) return;
     const profile = profileOf(u.kind, u.side);
-    this.ultUntil.set(u.id, this.now + 2600);
-    this.dimUntil = this.now + 1500;
+    const release = ULT_WINDUP_MS - ULT_RELEASE_MS;
+    this.ultUntil.set(u.id, this.now + ULT_WINDUP_MS + 2000);
+    this.ultHits.set(u.id, 0);
+    // Os raios da ultimate (Órion, Perseu) saem sem evento de ataque: a cor e o peso vêm daqui.
+    this.caster = { id: u.id, at: this.now, profile, dark: u.side === "enemy", ult: true };
+    this.dimUntil = this.now + ULT_WINDUP_MS + 700;
     const feet = this.feet(u);
-    // Ultimate que salta (Leão) ou avança: a luz desce e a coluna sobe onde o herói vai cair.
+    const here = this.body(u);
+    // Ultimate que salta (Leão) ou avança: a coluna sobe onde o herói vai cair.
     const land = this.landing(u, items, k);
     const landFeet = land ?? feet;
-    const body = landFeet.clone().setY(this.bodyY(u));
-    this.heat(body, 0.9, 1700);
+    this.heat(here, 0.9, ULT_WINDUP_MS + 300);
+    if (land) this.heat(landFeet.clone().setY(this.bodyY(u)), 0.9, ULT_WINDUP_MS + 900);
+    const c = col(profile.color, 1.4);
+    const a = col(profile.accent, 1.6);
+
     const center = V(0, 2.1, -1.1);
-    const stars = this.meshes.sigil({ at: this.now, heroId: u.kind, center, size: 2.7, color: col(profile.color, 1.4), duration: 1900, reveal: 560 });
+    const sky = ULT_WINDUP_MS + 1300;
+    const stars = this.meshes.sigil({ at: this.now, heroId: u.kind, center, size: 2.7, color: c, duration: sky, reveal: 560 });
+    this.ultSky = stars.length > 0 ? stars : [center];
     stars.forEach((s, i) => {
       const size = Math.max(0.12, 0.32 - i * 0.012);
       const delay = Math.min(0.5, i * 0.035);
-      this.over.spawn({ x: s.x, y: s.y, z: s.z, life: 1.7 - delay, size: size * 0.4, sizeEnd: size, color: col(profile.accent, 1.6), cell: "spark", rot: rand(0, 1), spin: 0.4, hot: 1, fadeIn: 0.06, fadeOut: 0.75, delay });
-      this.over.spawn({ x: s.x, y: s.y, z: s.z, life: 1.6 - delay, size: size * 1.5, color: col(profile.color, 1), alpha: 0.35, cell: "glow", fadeIn: 0.1, fadeOut: 0.6, delay });
+      this.over.spawn({ x: s.x, y: s.y, z: s.z, life: sky / 1000 - delay, size: size * 0.4, sizeEnd: size, color: a, cell: "spark", rot: rand(0, 1), spin: 0.4, hot: 1, fadeIn: 0.06, fadeOut: 0.75, delay });
+      this.over.spawn({ x: s.x, y: s.y, z: s.z, life: sky / 1000 - 0.1 - delay, size: size * 1.5, color: col(profile.color, 1), alpha: 0.35, cell: "glow", fadeIn: 0.1, fadeOut: 0.6, delay });
     });
     const top = stars[0] ?? center;
-    this.meshes.rune({ at: this.now, center: feet, color: col(profile.color, 1.4), size: 1.8, duration: 1500, spin: 2.6 });
-    this.swirl(feet, col(profile.accent, 1.5), 18, { radius: 0.6, rise: 1.6, life: 1 });
-    this.meshes.beam({ at: this.now + 500, from: top, to: body, color: col(profile.accent, 1.5), width: 0.24, duration: 520 });
-    this.meshes.pillar({ at: this.now + 540, center: landFeet, color: col(profile.color, 1.3), radius: 0.52, height: 3, duration: 900 });
-    this.later(540, () => {
-      this.flash(body, col(profile.accent, 1.5), 1.7, 0.3);
-      this.meshes.ring({ at: this.now, center: landFeet, color: col(profile.color, 1.3), radius: 1.4, width: 0.16, duration: 600 });
-      this.motif(body, profile, 12, { speed: [1.5, 3], up: 0.8 });
+
+    // Carregando: a runa gira aos pés até a liberação (some quando ele salta).
+    this.meshes.rune({ at: this.now, center: feet, color: c, size: 1.8, duration: release + 260, spin: 2.6 });
+    this.swirl(feet, a, 18, { radius: 0.6, rise: 1.6, life: 1 });
+    this.charge(here, feet, profile, release);
+    this.meshes.beam({ at: this.now + release - 140, from: top, to: here, color: a, width: 0.26, duration: 460 });
+    this.meshes.pillar({ at: this.now + release, center: landFeet, color: col(profile.color, 1.3), radius: 0.52, height: 3, duration: 900 });
+    this.later(release, () => {
+      const body = this.body(u);
+      this.meshes.burst({ at: this.now, center: body, color: c, core: col("#ffffff", 1.5), size: 1.8, duration: 260, spikes: 16 });
+      this.meshes.shock({ at: this.now, center: body, color: a, radius: 1.5, width: 0.04, duration: 360, alpha: 0.85 });
+      this.meshes.ring({ at: this.now, center: this.feet(u), color: c, radius: 1.6, width: 0.14, duration: 560 });
+      this.flash(body, a, 1.1, 0.2);
+      this.motif(body, profile, 14, { speed: [1.8, 3.4], up: 0.8 });
+      this.sparks(body, a, 16, { speed: [3, 7], up: 0.4 });
+      this.screenFlash(col(profile.accent), 0.2);
+      this.punch(0.03);
       this.shake(0.4);
     });
+  }
+
+  /**
+   * A energia sendo sugada até `ms`: rastros puxados de toda a volta em três ondas, um anel de faíscas
+   * que se fecha no chão e o miolo que acende no peito.
+   */
+  private charge(body: V3, feet: V3, profile: VfxProfile, ms: number): void {
+    const c = col(profile.color, 1.5);
+    const a = col(profile.accent, 1.7);
+    const s = ms / 1000;
+    for (let w = 0; w < 3; w++) {
+      for (let i = 0; i < this.n(14); i++) {
+        const d = randomDir(0.15).multiplyScalar(rand(1.5, 2.3));
+        this.over.spawn({ x: body.x + d.x, y: Math.max(0.1, body.y + d.y * 0.7), z: body.z + d.z, life: 0.32, size: 0.05, stretch: 0.08, color: i % 3 ? c : a, cell: "glow", hot: 1, pull: { x: body.x, y: body.y, z: body.z, k: 48 }, drag: 1.5, fadeIn: 0.3, fadeOut: 0.55, delay: w * s * 0.27 + rand(0, 0.08) });
+      }
+    }
+    const ring = this.n(28);
+    for (let i = 0; i < ring; i++) {
+      this.over.spawn({ x: feet.x, y: 0.06, z: feet.z, life: s * 0.92, size: 0.09, color: i % 2 ? c : a, cell: "glow", hot: 1, orbit: { r: 1.7, w: 2.4, a: (i / ring) * Math.PI * 2, rEnd: 0.12 }, fadeIn: 0.15, fadeOut: 0.8 });
+    }
+    this.over.spawn({ x: body.x, y: body.y, z: body.z, life: s, size: 0.2, sizeEnd: 0.85, color: c, cell: "glow", hot: 1, alpha: 0.85, fadeIn: 0.85, fadeOut: 0.95 });
+    this.over.spawn({ x: body.x, y: body.y, z: body.z, life: s, size: 0.1, sizeEnd: 0.55, color: col("#ffffff", 1.5), cell: "flare", spin: 3, hot: 1, fadeIn: 0.85, fadeOut: 0.95 });
+  }
+
+  /**
+   * O golpe da ultimate acertando alguém: clarão em estrela, ondas de choque, o chão racha em brasa,
+   * pedras e poeira voam, faíscas espirram para longe de quem bateu, brasas ficam no ar, e a peça é
+   * jogada para trás. O primeiro acerto é o maior: ganha o clarão de tela e o soco da câmera.
+   */
+  private ultImpact(u: Unit, caster: Caster, amount: number): void {
+    const hits = this.ultHits.get(caster.id) ?? 0;
+    this.ultHits.set(caster.id, hits + 1);
+    const first = hits === 0;
+    const k = (first ? 1 : 0.74) * Math.min(1.2, 0.85 + amount * 0.05);
+    const big = u.size === 2 ? 1.5 : 1;
+    const profile = caster.profile;
+    const c = col(profile.color, 1.5);
+    const a = col(profile.accent, 1.7);
+    const feet = this.feet(u);
+    const body = feet.clone().setY(this.bodyY(u));
+    const src = this.unit(caster.id);
+    const dir = src && src.id !== u.id ? feet.clone().sub(this.feet(src)).setY(0) : V();
+    if (dir.lengthSq() < 1e-4) dir.set(rand(-1, 1), 0, rand(-1, 1));
+    dir.normalize();
+
+    this.meshes.burst({ at: this.now, center: body, color: c, core: col("#ffffff", 1.6), size: 1.25 * k * big, duration: 190, spikes: 14 });
+    if (first) this.meshes.shock({ at: this.now, center: body, color: a, radius: 1.3 * big, width: 0.035, duration: 300, alpha: 0.9 });
+    this.meshes.crack({ at: this.now, center: feet, color: c, radius: (first ? 1.1 : 0.8) * big, duration: 1800 });
+    this.rocks(feet, col("#5d5672"), (first ? 12 : 7) * big);
+    this.smoke(feet.clone().setY(0.14), col(DUST, 0.55), first ? 9 : 5, { size: 0.65 * big, life: 0.95, rise: 0.3, spread: 2.4, alpha: 0.42 });
+    // Faíscas longas espirrando para longe de quem bateu.
+    this.sparks(body, a, first ? 24 : 12, { dir: dir.clone().add(V(0, 0.35, 0)), spread: 0.75, speed: [5, 11], size: 0.06, length: 0.7, life: [0.22, 0.42], gravity: 6 });
+    this.sparks(body, col("#ffffff", 1.6), first ? 10 : 5, { speed: [3, 7], up: 0.6, size: 0.05, length: 0.4 });
+    // Brasas que ficam boiando e sobem devagar.
+    for (let i = 0; i < this.n(first ? 12 : 6); i++) {
+      const d = randomDir(0.4);
+      this.over.spawn({ x: body.x + d.x * 0.4, y: body.y + d.y * 0.3, z: body.z + d.z * 0.4, vx: d.x * 0.8, vy: rand(0.4, 1.1), vz: d.z * 0.8, life: rand(0.9, 1.5), size: rand(0.05, 0.1), sizeEnd: 0.02, color: i % 2 ? c : a, cell: "ember", rot: rand(0, 6), spin: rand(-3, 3), hot: 1, drag: 1.8, gravity: -0.4, fadeIn: 0.05, fadeOut: 0.4 });
+    }
+    this.motif(body, profile, first ? 10 : 5, { speed: [2, 4.5], up: 0.7 });
+    this.kick(u, dir, first ? 0.34 : 0.24);
+    if (first) {
+      this.screenFlash(col(profile.accent), 0.26);
+      this.punch(0.06);
+    } else this.punch(0.025);
+    this.shake(first ? 0.95 : 0.5);
+    this.heat(body, 0.9 * big, 800);
+  }
+
+  /** O pouso da ultimate que salta: o chão afunda e racha, a poeira abre em roda e a câmera treme. */
+  private slam(feet: V3, profile: VfxProfile): void {
+    const c = col(profile.color, 1.5);
+    const a = col(profile.accent, 1.7);
+    const body = feet.clone().setY(0.45);
+    this.meshes.crack({ at: this.now, center: feet, color: c, radius: 1.35, duration: 1900 });
+    this.meshes.shock({ at: this.now, center: body, color: a, radius: 1.4, width: 0.035, duration: 300, alpha: 0.8 });
+    this.meshes.ring({ at: this.now, center: feet, color: c, radius: 1.5, width: 0.12, duration: 460 });
+    this.flash(body, a, 0.8, 0.1);
+    this.rocks(feet, col("#5d5672"), 14);
+    for (let i = 0; i < this.n(14); i++) {
+      const ang = (i / 14) * Math.PI * 2;
+      const d = V(Math.cos(ang), 0, Math.sin(ang));
+      this.smoke(feet.clone().addScaledVector(d, 0.3).setY(0.12), col(DUST, 0.55), 1, { size: 0.6, life: 0.9, rise: 0.2, spread: 2.6, alpha: 0.45, dir: d });
+    }
+    this.sparks(body, a, 14, { speed: [3, 7], up: 0.2, gravity: 8 });
+    this.punch(0.035);
+    this.shake(0.7);
+    this.heat(body, 1.2, 600);
+  }
+
+  /** Alvos da ultimate a distância (com a hora do acerto de cada um): de cada um cai uma estrela. */
+  private ultTargets(items: FxItem[], k: number): { u: Unit; at: number }[] {
+    const out: { u: Unit; at: number }[] = [];
+    const seen = new Set<string>();
+    const start = items[k]!.at;
+    for (let j = k + 1; j < items.length; j++) {
+      const it = items[j]!;
+      const ev = it.event;
+      if (it.at - start > 1800 || ev.t === "attack" || ev.t === "ult" || ev.t === "phase") break;
+      if ((ev.t !== "damage" && ev.t !== "stun") || seen.has(ev.id)) continue;
+      const u = this.unit(ev.id);
+      if (!u || u.side === "hero") continue;
+      seen.add(ev.id);
+      out.push({ u, at: it.at });
+    }
+    return out;
+  }
+
+  /** A ultimate a distância: uma estrela da constelação despenca sobre cada alvo, na hora do acerto. */
+  private ultRain(targets: { u: Unit; at: number }[], profile: VfxProfile): void {
+    const sky = this.ultSky.length > 0 ? this.ultSky : [V(0, 2.1, -1.1)];
+    targets.forEach((t, i) => {
+      const from = sky[(i * 2 + 1) % sky.length]!.clone();
+      const to = this.body(t.u);
+      const end = Math.max(this.now + 120, t.at);
+      // Estrela cadente: um risco fino e claro (o rastro grosso da "star" estourava em branco).
+      this.launch({ path: [from, to], start: Math.max(this.now + 10, end - 240), end, profile, kind: "comet", scale: 1 });
+      this.heatPath(from, to, 0.35, end - this.now + 300);
+    });
+  }
+
+  /**
+   * A ultimate de quem bate e acerta longe: uma onda rasga o chão de quem bate até cada alvo, um
+   * atrás do outro, chegando na hora de cada acerto (faísca rente ao chão, poeira, lascas, anéis).
+   */
+  private ultWave(u: Unit, targets: { u: Unit; at: number }[], profile: VfxProfile): void {
+    const c = col(profile.color, 1.5);
+    const a = col(profile.accent, 1.7);
+    let from = this.feet(u);
+    let start = this.now;
+    for (const t of targets) {
+      const to = this.feet(t.u);
+      const span = Math.max(60, t.at - start);
+      const steps = Math.max(2, Math.ceil(from.distanceTo(to) / 0.3));
+      this.heatPath(from.clone().setY(0.3), to.clone().setY(0.3), 0.35, t.at - this.now + 300);
+      for (let i = 1; i <= steps; i++) {
+        const f = i / steps;
+        const p = from.clone().lerp(to, f);
+        const when = start + span * f;
+        const delay = (when - this.now) / 1000;
+        this.over.spawn({ x: p.x, y: 0.16, z: p.z, life: 0.22, size: 0.34, sizeEnd: 0.06, color: c, cell: "glow", hot: 0.9, fadeIn: 0, fadeOut: 0.2, delay });
+        this.over.spawn({ x: p.x + rand(-0.12, 0.12), y: 0.1, z: p.z + rand(-0.12, 0.12), vy: rand(1.6, 3.2), life: 0.32, size: 0.05, length: 0.32, color: a, cell: "glow", hot: 1, gravity: 7, fadeIn: 0, fadeOut: 0.3, delay });
+        if (i % 2 === 0) {
+          this.smoke(p.clone().setY(0.1), col(DUST, 0.55), 1, { size: 0.42, life: 0.6, rise: 0.3, alpha: 0.35, delay });
+          this.rocks(p, col("#5d5672"), 1, delay);
+          this.meshes.ring({ at: when, center: p, color: c, radius: 0.38, width: 0.12, duration: 300 });
+        }
+      }
+      from = to;
+      start = t.at;
+    }
   }
 
   private onAwaken(e: Ev<"awaken">): void {
@@ -1009,6 +1334,13 @@ export class VfxDirector {
       this.over.spawn({ x: top.x, y: top.y, z: top.z, life: 1.4, size: 0.14, color: col("#d8c8ff", 1.4), cell: "star", hot: 0.6, spin: 3, orbit: { r: 0.3, w: 5, a: (i / 3) * Math.PI * 2 }, fadeIn: 0.1, fadeOut: 0.7 });
     }
     this.flash(top, col("#c4b5fd", 1.2), 0.6, 0.2);
+    const caster = this.recentCaster();
+    if (caster?.ult && !caster.dark) {
+      const body = this.body(u);
+      this.meshes.burst({ at: this.now, center: body, color: col(caster.profile.color, 1.4), size: 1.4, duration: 260, spikes: 10 });
+      this.meshes.shock({ at: this.now, center: body, color: col(caster.profile.accent, 1.6), radius: 1.1, width: 0.04, duration: 340 });
+      this.shake(0.3);
+    }
   }
 
   private onStatus(e: Ev<"status">): void {
@@ -1186,11 +1518,20 @@ export class VfxDirector {
     const u = this.unit(e.id);
     if (!u) return;
     const comet = u.kind === "cometa";
+    // Avanço da ultimate (Touro, Áries): a corrida levanta poeira e lasca o chão a cada passo.
+    const charge = this.ultOn(u.id) ? profileOf(u.kind, u.side) : null;
     for (let i = 1; i < e.path.length; i++) {
       const at = this.cell(e.path[i]!, 0.05);
+      const last = i === e.path.length - 1;
       this.later(110 * i - 10, () => {
         this.smoke(at, col("#9a90c0", 0.5), 2, { size: 0.28, life: 0.45, rise: 0.15, alpha: 0.28, spread: 0.8 });
         if (comet) this.motif(at.clone().setY(0.5), profileOf("cometa", "enemy"), 3, { speed: [0.3, 0.8], up: 0.5, size: 0.14 });
+        if (charge) {
+          this.smoke(at.clone().setY(0.12), col(DUST, 0.55), 3, { size: 0.55, life: 0.7, rise: 0.25, spread: 1.6, alpha: 0.4 });
+          this.rocks(at, col("#5d5672"), 3);
+          this.meshes.ring({ at: this.now, center: at.clone().setY(0), color: col(charge.color, 1.4), radius: last ? 1.3 : 0.6, width: 0.12, duration: 360 });
+          if (last) this.shake(0.3);
+        }
       });
     }
   }

@@ -113,6 +113,7 @@ import { Tip } from "../ui/Tip";
 import { KIND_COLOR, SkillIcon } from "../ui/SkillIcon";
 import { setCampaignTrack, setExpeditionView } from "./Expedition";
 import { LiveHud, PartnerChip } from "./LiveHud";
+import { UltCutIn } from "./UltCutIn";
 import { controls, isMine, myTurnNow, spentThisTurn } from "../game/render/viewer";
 
 /** Nome da peça; cada irmão dos Gêmeos pelo nome dele. */
@@ -226,6 +227,7 @@ export function Battle() {
         {!coach && !outcome && state.w >= 9 && <PinchTip />}
       </div>
       <PhaseBanner phase={state.phase} turn={state.turn} />
+      <UltCutIn />
       <div className="relative flex-1">
         <ViewReset />
       </div>

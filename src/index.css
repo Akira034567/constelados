@@ -430,3 +430,41 @@ html.reduce-motion *::after {
     transform: translateY(-34px) scale(0.95);
   }
 }
+
+/* Dano da ultimate: o número bate grande na tela, encolhe com um tranco e só depois sobe. */
+@keyframes float-slam {
+  0% {
+    opacity: 0;
+    transform: translateY(0) scale(2.4);
+  }
+  9% {
+    opacity: 1;
+    transform: translateY(0) scale(0.9);
+  }
+  16% {
+    transform: translate(-3px, -2px) scale(1.12);
+  }
+  22% {
+    transform: translate(2px, -3px) scale(1);
+  }
+  30% {
+    transform: translateY(-4px) scale(1);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-40px) scale(0.96);
+  }
+}
+
+/* Cut-in da ultimate: as linhas de velocidade correm pela faixa. */
+@keyframes ult-speed {
+  from {
+    background-position-x: 0;
+  }
+  to {
+    background-position-x: -420px;
+  }
+}

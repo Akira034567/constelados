@@ -2,6 +2,7 @@ import type { BattleEvent, FxStyle } from "../game/core/battle";
 import type { Rarity } from "../game/core/types";
 import { useMeta } from "../store/meta";
 import { audioNow, audioTimeOf, fx, midi, pentatonic, silenceFx, unlockSynth, type FxGroup, type Kit } from "./audio";
+import { ULT_RELEASE_MS, ULT_WINDUP_MS } from "../game/render/vfx/bridge";
 
 /**
  * Vibração e sons. Os dois respeitam as configurações, e nada aqui lança: no iOS `vibrate` não
@@ -92,7 +93,9 @@ type Cue =
   | "bossPhase"
   | "rotate"
   | "stun"
-  | "nova";
+  | "nova"
+  | "ultRise"
+  | "ultHit";
 
 interface Recipe {
   /** Duração da parte densa do som (s), sem a cauda do reverb: conta para o limite de vozes. */
@@ -898,6 +901,41 @@ const RECIPES: Record<Sound | Cue, Recipe> = {
       glitter(k, { at: 0.5, count: 8, spread: 0.8, root: 103, gain: 0.018 });
     },
   },
+
+  /** A energia da ultimate sendo sugada: um sopro que sobe e aperta até a liberação, sobre um grave. */
+  ultRise: {
+    len: 0.55,
+    gain: 0.9,
+    wet: 0.4,
+    vary: 0.01,
+    prio: 2,
+    play(k, _x, v) {
+      const T = 0.48;
+      k.noise({ filter: "bandpass", freq: 250, to: 5200, sweep: T, q: 1.6, attack: T - 0.03, decay: 0.06, gain: 0.14 });
+      k.tone({ freq: hz(45) * v, to: hz(69) * v, glide: T, type: "sawtooth", lowpass: 300, lowpassTo: 2600, lowpassTime: T, attack: T - 0.05, decay: 0.08, gain: 0.05 });
+      k.tone({ freq: hz(33) * v, attack: 0.2, hold: 0.2, decay: 0.15, gain: 0.12 });
+    },
+  },
+
+  /**
+   * O primeiro golpe da ultimate: estrondo de cinema. Estalo seco, um grave que despenca, a cauda de
+   * pedra rolando e sinos por cima.
+   */
+  ultHit: {
+    len: 0.9,
+    gain: 1,
+    wet: 0.35,
+    vary: 0.02,
+    prio: 3,
+    play(k, _x, v) {
+      impact(k, 1, v, { tone: 0.85, level: 0.9 });
+      k.noise({ filter: "highpass", freq: 3000, attack: 0.001, decay: 0.05, gain: 0.25 });
+      k.tone({ freq: 95 * v, to: 28, glide: 0.7, attack: 0.002, decay: 1, gain: 0.42, drive: 1.6, wet: 0.1 });
+      k.noise({ filter: "lowpass", freq: 260, to: 90, sweep: 0.8, attack: 0.004, decay: 0.85, gain: 0.34, wet: 0.2 });
+      k.noise({ at: 0.03, filter: "bandpass", freq: 900, to: 300, sweep: 0.5, q: 0.8, attack: 0.01, decay: 0.5, gain: 0.12 });
+      [86, 93, 98].forEach((note, i) => k.glass(hz(note) * v, { at: 0.02 + i * 0.015, decay: 1.1, gain: 0.035, pan: (i - 1) * 0.4 }));
+    },
+  },
 };
 
 /** A peça pousando: corpo de pedra-vidro, um "tum" e um clique. */
@@ -1011,6 +1049,8 @@ export function battleSfx(items: { at: number; event: BattleEvent }[], rate = 1)
   try {
     let style: FxStyle | null = null;
     let styleAt = -Infinity;
+    // O primeiro dano depois da ultimate ganha o estrondo dela.
+    let ultHit = false;
     for (const { at, event } of items) {
       const when = audioTimeOf(at);
       switch (event.t) {
@@ -1033,6 +1073,10 @@ export function battleSfx(items: { at: number; event: BattleEvent }[], rate = 1)
           const recent = style && at - styleAt < 1500 ? style : null;
           if (event.blocked > 0) cue("block", when);
           if (event.amount > 0) cue(recent ? IMPACT[recent] : "hit", when, clamp01((event.amount - 1) / 5) * (event.blocked > 0 ? 0.6 : 1));
+          if (event.amount > 0 && ultHit) {
+            cue("ultHit", when);
+            ultHit = false;
+          }
           break;
         }
         case "heal":
@@ -1061,6 +1105,9 @@ export function battleSfx(items: { at: number; event: BattleEvent }[], rate = 1)
           break;
         case "ult":
           cue("ult", when);
+          // O sopro sobe até a liberação, que vem `ULT_RELEASE_MS` antes do golpe.
+          cue("ultRise", audioTimeOf(at + (ULT_WINDUP_MS - ULT_RELEASE_MS - 500) / rate));
+          ultHit = true;
           break;
         case "supernova":
         case "collapse":

@@ -26,4 +26,38 @@ export const vfxBridge = {
   hot: [] as HotZone[],
   /** Escurecimento da ultimate (0 a ~0,45): as plaquinhas esmaecem junto. */
   dim: 0,
+  /** Soco da câmera no impacto da ultimate: aproxima um pouco e volta (fração do zoom; decai sozinho). */
+  punch: 0,
+  /**
+   * Recuo de quem leva o golpe da ultimate: a peça é jogada para trás na direção `dx, dz` (no chão,
+   * em casas) e volta com mola. Horas da batalha.
+   */
+  kicks: new Map<string, Kick>(),
 };
+
+/**
+ * A preparação da ultimate (horas da batalha): do evento `ult` até o golpe sair. O cut-in, a
+ * constelação e a energia sendo sugada cabem aqui; a liberação vem `ULT_RELEASE_MS` antes do golpe.
+ */
+export const ULT_WINDUP_MS = 820;
+export const ULT_RELEASE_MS = 200;
+
+/** O salto da ultimate (Leão, Escorpião): quanto dura e a altura do arco para a distância (casas). */
+export const ULT_LEAP_MS = 280;
+export const leapLift = (t: number, dist: number) => Math.sin(Math.PI * t) * (0.5 + 0.16 * dist);
+
+export interface Kick {
+  at: number;
+  dx: number;
+  dz: number;
+  power: number;
+}
+
+/** Quanto a peça está deslocada pelo recuo agora (0 a 1 da força): sai num estalo e volta com mola. */
+export function kickAmount(kick: Kick, now: number): number {
+  const t = (now - kick.at) / 420;
+  if (t <= 0 || t >= 1) return 0;
+  if (t < 0.12) return Math.sin((t / 0.12) * (Math.PI / 2));
+  const back = (t - 0.12) / 0.88;
+  return Math.cos(back * Math.PI * 1.5) * (1 - back) ** 2;
+}

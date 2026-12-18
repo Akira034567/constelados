@@ -1,7 +1,7 @@
 import { Html } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Check } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import {
   byId,
@@ -59,7 +59,7 @@ import {
   softRingTexture,
   tileTexture,
 } from "./boardArt";
-import { battleNow, battleRate } from "../../store/battleClock";
+import { battleNow, battleRate, realTimeOf } from "../../store/battleClock";
 import { boardBridge, isOverHud } from "./boardBridge";
 import { clamp, edgePush, isZoomed, maxZoom, panRange, resetBoardView, useBoardView, ZOOM_EPS } from "./boardView";
 import { EnemyFigure } from "./EnemyFigure";
@@ -69,7 +69,7 @@ import { SerpentBody } from "./SerpentBody";
 import { useReducedMotion } from "./quality";
 import { GEO, glow, toon } from "./toon";
 import { BattleVfx } from "./vfx/BattleVfx";
-import { vfxBridge } from "./vfx/bridge";
+import { ULT_LEAP_MS, ULT_WINDUP_MS, kickAmount, leapLift, vfxBridge } from "./vfx/bridge";
 import { controls, isHostile, isMine } from "./viewer";
 
 // O tamanho do tabuleiro (BOARD_W × BOARD_H) muda com a luta: as contas abaixo leem na hora.
@@ -281,8 +281,11 @@ function focus(cells: Pos[]) {
   if (pan) useBoardView.setState({ zoom: view.zoom, ...pan, ease: true });
 }
 
-/** O close da ultimate: a câmera chega perto de quem a usa e volta enquanto o golpe sai. */
-const ULT_CLOSE = { rise: 220, hold: 320, fall: 480, zoom: 1.3, pull: 0.55 };
+/**
+ * O close da ultimate: a câmera chega perto de quem a usa durante a preparação e começa a voltar um
+ * pouco antes do golpe sair, para os alvos entrarem no quadro.
+ */
+const ULT_CLOSE = { rise: 220, hold: ULT_WINDUP_MS - 320, fall: 560, zoom: 1.3, pull: 0.72 };
 
 const smoothstep = (t: number) => t * t * (3 - 2 * t);
 /** De 0 a 1 e de volta: sobe em `rise`, fica `hold` e desce em `fall`. */
@@ -303,7 +306,9 @@ function cinemaCue(now: number): { x: number; z: number; w: number; zoom: number
     const w = envelope(now - f.at, ULT_CLOSE.rise, ULT_CLOSE.hold, ULT_CLOSE.fall);
     const u = w > 0 ? byId(state, f.event.id) : undefined;
     if (!u || (best && best.w >= w)) continue;
-    const p = toWorld(u.x, u.y, u.size);
+    // Onde a peça está desenhada agora (o estado já tem a casa do pouso do Salto Real): a câmera
+    // enquadra o herói carregando e o acompanha no salto.
+    const p = vfxBridge.units.get(u.id) ?? toWorld(u.x, u.y, u.size);
     best = { x: p.x, z: p.z, w, zoom: ULT_CLOSE.zoom, pull: ULT_CLOSE.pull };
   }
   for (const c of boardBridge.cues) {
@@ -381,6 +386,8 @@ function BattleCamera() {
       panX += (cue.x - (LOOK.x + panX)) * cue.pull * cue.w;
       panZ += (cue.z - (LOOK.z + panZ)) * cue.pull * cue.w;
     }
+    // O soco do impacto da ultimate: aproxima num estalo e volta (decai no diretor dos efeitos).
+    if (!reduced) zoom *= 1 + vfxBridge.punch;
     const look = placeCamera(cam, zoom, panX, panZ);
     const shake = useBattle
       .getState()
@@ -1096,6 +1103,22 @@ function UnitPiece({ unit }: { unit: Unit }) {
       target = a.lerp(b, local);
       hop = Math.sin(local * Math.PI) * 0.22;
     }
+    // Salto da ultimate (Leão, Escorpião): voa em arco até a casa nova; os efeitos riscam o mesmo arco.
+    const leap = positional.find(
+      (f) =>
+        f.event.t === "teleport" &&
+        now >= f.at &&
+        now < f.at + ULT_LEAP_MS &&
+        fx.some((g) => g.event.t === "ult" && g.event.id === unit.id && g.at <= f.at && f.at - g.at < 2000),
+    );
+    if (leap && leap.event.t === "teleport") {
+      const t = (now - leap.at) / ULT_LEAP_MS;
+      const a = toWorld(leap.event.from.x, leap.event.from.y, live.size);
+      const b = toWorld(leap.event.to.x, leap.event.to.y, live.size);
+      const dist = a.distanceTo(b);
+      target = a.lerp(b, t);
+      hop = leapLift(t, dist);
+    }
 
     if (!visual.current) visual.current = target.clone();
     // Arrastada: fica no chão, na altura de sempre, e acompanha o dedo de onde foi pega.
@@ -1103,7 +1126,7 @@ function UnitPiece({ unit }: { unit: Unit }) {
       target = new THREE.Vector3(dragPointer.x, 0, dragPointer.z);
       hop = 0;
     }
-    const k = moving || dragId === unit.id ? 1 : 1 - Math.pow(0.0001, delta);
+    const k = moving || leap || dragId === unit.id ? 1 : 1 - Math.pow(0.0001, delta);
     visual.current.lerp(target, k);
 
     // Investida: avança um pouco na direção do alvo e volta.
@@ -1117,6 +1140,13 @@ function UnitPiece({ unit }: { unit: Unit }) {
       const s = Math.sin(((now - lunge.at) / 220) * Math.PI) * 0.28;
       offsetX = dir.x * s;
       offsetZ = dir.z * s;
+    }
+    // Golpe da ultimate: a peça é jogada para trás, tomba um pouco e volta com mola.
+    const kick = reduced ? undefined : vfxBridge.kicks.get(unit.id);
+    const recoil = kick ? kickAmount(kick, now) * kick.power : 0;
+    if (kick) {
+      offsetX += kick.dx * recoil;
+      offsetZ += kick.dz * recoil;
     }
     // Dano: tremida e esmagadinha.
     const hit = fx.find((f) => f.event.t === "damage" && f.event.id === unit.id && now >= f.at && now < f.at + 260);
@@ -1137,6 +1167,12 @@ function UnitPiece({ unit }: { unit: Unit }) {
         yaw.current += diff * (1 - Math.pow(0.00002, delta));
       }
       turn.current.rotation.y = yaw.current;
+    }
+    if (turn.current) {
+      // Tomba para longe do golpe (no mundo, depois de virar: ordem XZY).
+      turn.current.rotation.order = "XZY";
+      turn.current.rotation.x = kick ? kick.dz * recoil * 0.7 : 0;
+      turn.current.rotation.z = kick ? -kick.dx * recoil * 0.7 : 0;
     }
 
     g.position.set(visual.current.x + offsetX + shake, hop, visual.current.z + offsetZ);
@@ -1387,9 +1423,11 @@ function FloatingNumbers() {
         const p = toWorld(u.x, u.y, u.size);
         const { text, color, big = false, lift = 0 } = floatLabel(e, u.kind);
         if (!text) return null;
+        // Dano da ultimate: número maior, dourado, que bate na tela antes de subir.
+        const ult = e.t === "damage" && e.amount > 0 && ultDamage(fx, item);
         return (
           <Html key={item.seq} position={[p.x, 1.1 + lift, p.z]} center zIndexRange={[30, 20]} style={{ pointerEvents: "none" }}>
-            <FloatText at={item.at} text={text} color={color} big={big} />
+            <FloatText at={item.at} text={text} color={color} big={big} ult={ult} />
           </Html>
         );
       })}
@@ -1397,7 +1435,28 @@ function FloatingNumbers() {
   );
 }
 
-const FLOATING = new Set<BattleEvent["t"]>(["damage", "heal", "buff", "refund", "awaken", "stun", "supernova", "collapse", "ult", "status", "immune", "revive", "form"]);
+/**
+ * O dano é do golpe de uma ultimate? Volta na linha do tempo até a `ult` de quem bateu, sem passar
+ * pela ação de outra peça nem pela virada de turno.
+ */
+function ultDamage(fx: FxItem[], item: FxItem): boolean {
+  let by: string | null = null;
+  for (let i = fx.indexOf(item) - 1; i >= 0; i--) {
+    const f = fx[i]!;
+    if (item.at - f.at > ULT_WINDUP_MS + 1800) return false;
+    const ev = f.event;
+    if (ev.t === "ult") return by === null || ev.id === by;
+    if (ev.t === "phase") return false;
+    if (ev.t === "attack" || ev.t === "move") {
+      if (by !== null && ev.id !== by) return false;
+      by = ev.id;
+    }
+  }
+  return false;
+}
+
+// A ultimate não tem letreiro aqui: o nome dela entra no cut-in (`UltCutIn`).
+const FLOATING = new Set<BattleEvent["t"]>(["damage", "heal", "buff", "refund", "awaken", "stun", "supernova", "collapse", "status", "immune", "revive", "form"]);
 
 const STATUS_FLOAT: Record<Extract<BattleEvent, { t: "status" }>["status"], string> = {
   rooted: "preso",
@@ -1425,8 +1484,6 @@ function floatLabel(e: BattleEvent, kind: string): { text: string; color: string
       return { text: "SUPERNOVA!", color: "#ffb36b", big: true, lift: 0.35 };
     case "collapse":
       return { text: "COLAPSO!", color: "#ff7a5c", big: true, lift: 0.35 };
-    case "ult":
-      return { text: "ULTIMATE", color: "#fff0b8", big: true, lift: 0.5 };
     case "status":
       return { text: STATUS_FLOAT[e.status], color: "#e2c6ff" };
     case "immune":
@@ -1440,21 +1497,23 @@ function floatLabel(e: BattleEvent, kind: string): { text: string; color: string
   }
 }
 
-function FloatText({ at, text, color, big }: { at: number; text: string; color: string; big: boolean }) {
-  const rate = battleRate();
-  const delay = Math.max(0, (at - battleNow()) / rate);
+function FloatText({ at, text, color, big, ult = false }: { at: number; text: string; color: string; big: boolean; ult?: boolean }) {
+  // A hora é fixada na entrada: redesenhar no meio da espera recalcularia o atraso a partir de agora,
+  // mas o navegador segue contando do começo da animação (o número saía adiantado). `realTimeOf`
+  // já conta a pausa do impacto da ultimate.
+  const [{ rate, delay }] = useState(() => ({ rate: battleRate(), delay: Math.max(0, realTimeOf(at) - performance.now()) }));
   return (
     <span
       className="block font-extrabold whitespace-nowrap"
       style={{
-        color,
-        fontSize: big ? 27 : 20,
+        color: ult ? "#fff3c8" : color,
+        fontSize: ult ? 36 : big ? 27 : 20,
         letterSpacing: "0.02em",
-        WebkitTextStroke: "4px #0a0d22",
+        WebkitTextStroke: ult ? "5px #1a0f05" : "4px #0a0d22",
         paintOrder: "stroke fill",
-        textShadow: "0 3px 10px rgba(0,0,0,0.55)",
+        textShadow: ult ? "0 0 16px rgba(255,200,110,0.85), 0 3px 10px rgba(0,0,0,0.6)" : "0 3px 10px rgba(0,0,0,0.55)",
         opacity: 0,
-        animation: `float-up ${Math.round(1000 / rate)}ms ease-out ${delay}ms forwards`,
+        animation: `${ult ? "float-slam" : "float-up"} ${Math.round((ult ? 1150 : 1000) / rate)}ms ease-out ${delay}ms forwards`,
       }}
     >
       {text}
