@@ -4,6 +4,7 @@ import { HEROES, type HeroId } from "../game/data/heroes";
 import type { Twin } from "../game/data/twins";
 import { RARITY_COLOR } from "./bits";
 import { ConstellationArt } from "./ConstellationArt";
+import { bustFace } from "./portraitFaces";
 
 /**
  * Retratos dos heróis 3D, fotografados do próprio modelo (`npm run portraits` gera
@@ -42,13 +43,35 @@ interface Props {
   backdrop?: boolean;
   /** A constelação do herói, apagada, atrás do retrato. */
   constellation?: boolean;
+  /**
+   * Close no rosto (só no busto): a imagem fica `zoom` vezes a largura do quadro, com o rosto no meio
+   * dele (na altura `--face-y` do pai, se houver: 50% por padrão). Com `"css"`, o zoom vem da variável
+   * CSS `--zoom` do pai (que pode mudar com a tela, como em `short:[--zoom:1.5]`).
+   */
+  zoom?: number | "css";
   className?: string;
   imgClassName?: string;
 }
 
+/** O zoom do close como valor de CSS: o número, ou a variável `--zoom` do pai. */
+const zoomOf = (zoom: number | "css" | undefined) => (typeof zoom === "number" ? String(zoom) : "var(--zoom, 1.8)");
+
+/**
+ * O `transform` do close: leva o rosto do busto (`bustFace`) ao ponto do quadro onde a imagem foi
+ * posta (`left: 50%`, `top: --face-y`). Na horizontal, a trava impede que a imagem deixe um vão na
+ * lateral do quadro: rosto muito no canto do busto (a Virgem, o Buril) fica um pouco fora do meio.
+ */
+function closeTransform(heroId: HeroId, twin: Twin | undefined, zoom: string): string {
+  const [x, y] = bustFace(heroId, twin);
+  const edge = `calc(50% / ${zoom})`;
+  return `translate(calc(-1 * clamp(${edge}, ${x * 100}%, calc(100% - ${edge}))), -${y * 100}%)`;
+}
+
 /** O herói em pessoa (retrato do modelo 3D), com a constelação como reserva se a imagem faltar. */
-export function Portrait({ heroId, framing = "bust", twin, silhouette = false, backdrop = true, constellation = false, className = "", imgClassName = "" }: Props) {
+export function Portrait({ heroId, framing = "bust", twin, silhouette = false, backdrop = true, constellation = false, zoom, className = "", imgClassName = "" }: Props) {
   const [failed, setFailed] = useState(false);
+  const close = framing === "bust" && zoom !== undefined;
+  const filter = silhouette ? "brightness(0) drop-shadow(0 0 1px rgba(160,175,230,0.55))" : undefined;
   return (
     <div className={`${positioned(className)} overflow-hidden ${className}`} style={backdrop ? { background: silhouette ? "linear-gradient(180deg,#131834,#070a17)" : portraitBackdrop(heroId) } : undefined}>
       {(constellation || failed) && (
@@ -61,10 +84,22 @@ export function Portrait({ heroId, framing = "bust", twin, silhouette = false, b
           draggable={false}
           decoding="async"
           onError={() => setFailed(true)}
-          className={`pointer-events-none absolute inset-0 size-full object-cover ${framing === "full" ? "object-bottom" : "object-top"} ${
+          className={`pointer-events-none absolute ${close ? "left-1/2 h-auto max-w-none" : `inset-0 size-full object-cover ${framing === "full" ? "object-bottom" : "object-top"}`} ${
             silhouette ? "brightness-0 opacity-70" : ""
           } ${imgClassName}`}
-          style={silhouette ? { filter: "brightness(0) drop-shadow(0 0 1px rgba(160,175,230,0.55))" } : undefined}
+          style={
+            close
+              ? {
+                  // A largura sai da do quadro; o deslocamento em % é da própria imagem (quadrada).
+                  width: `calc(${zoomOf(zoom)} * 100%)`,
+                  top: "var(--face-y, 50%)",
+                  transform: closeTransform(heroId, twin, zoomOf(zoom)),
+                  filter,
+                }
+              : filter
+                ? { filter }
+                : undefined
+          }
         />
       )}
     </div>

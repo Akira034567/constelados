@@ -487,7 +487,7 @@ function HitFaces({ info, size = "size-6", light = false }: { info: IntentInfo; 
     <span className="flex items-center">
       {hit.slice(0, 3).map((u, i) =>
         u.side === "hero" ? (
-          <Portrait key={u.id} heroId={u.kind as HeroId} twin={twinOf(u)} className={`${size} rounded-full ring-[1.5px] ring-danger ${i > 0 ? "-ml-1.5" : ""}`} />
+          <Portrait key={u.id} heroId={u.kind as HeroId} twin={twinOf(u)} zoom={1.7} className={`${size} rounded-full ring-[1.5px] ring-danger ${i > 0 ? "-ml-1.5" : ""}`} />
         ) : u.side === "neutral" ? (
           <BlockThumb key={u.id} className={`${size} rounded-full ${i > 0 ? "-ml-1.5" : ""}`} />
         ) : (
@@ -1355,7 +1355,11 @@ function StepHint({ unit }: { unit: Unit }) {
   );
 }
 
-/** Rosto do herói com vida, carga da ultimate e se ainda pode agir. Toque escolhe; toque longo, a ficha. */
+/**
+ * Carta do herói na bandeja: o rosto em close em cima (quem é, de relance), a vida numa faixa logo
+ * abaixo dele e o nome com o HP numa tarja; nada cobre o rosto além da carga da ultimate, num canto.
+ * Mostra também se ainda pode agir. Toque escolhe; toque longo, a ficha.
+ */
 function HeroChip({ unit, selected, playerTurn }: { unit: Unit; selected: boolean; playerTurn: boolean }) {
   const down = unit.hp <= 0;
   const def = HEROES[unit.kind as HeroId];
@@ -1375,35 +1379,44 @@ function HeroChip({ unit, selected, playerTurn }: { unit: Unit; selected: boolea
         if (press.consumed() || selected) return;
         select(unit.id);
       }}
-      className={`relative h-[58px] overflow-hidden rounded-2xl p-[1.5px] text-left short:h-[50px] ${
+      className={`relative h-[64px] overflow-hidden rounded-2xl p-[1.5px] text-left [--face-y:46%] [--zoom:1.9] short:h-[54px] short:[--zoom:1.75] ${
         selected ? "bg-gradient-to-b from-[#fff3cf] via-gold to-gold-deep shadow-[0_0_18px_rgba(237,197,107,0.5)]" : ultReady ? "holo" : "bg-white/10"
       }`}
       aria-label={`${def.name}, ${unit.hp} de ${unit.maxHp} de HP${acted ? ", já agiu" : ready ? ", pode agir" : ""}${ultReady ? ", ultimate pronta" : ""}`}
     >
-      <div className={`relative size-full overflow-hidden rounded-[14px] ${down ? "opacity-35 grayscale" : acted ? "grayscale-[0.85] brightness-[0.6]" : ""}`}>
-        {unit.kind === "gemeos" ? (
-          // Uma carta para as duas peças: Castor de um lado, Pólux do outro.
-          <div className="absolute inset-0 flex">
-            <Portrait heroId="gemeos" twin="castor" className="h-full w-1/2" />
-            <Portrait heroId="gemeos" twin="polux" className="h-full w-1/2" />
-          </div>
-        ) : (
-          <Portrait heroId={unit.kind as HeroId} className="absolute inset-0" />
-        )}
-        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink-950 via-ink-950/85 to-transparent px-1.5 pt-3 pb-1">
-          {unit.ultCost > 0 && <UltStars charge={unit.ult} cost={unit.ultCost} size={8} className="mb-[3px]" />}
-          <div className="flex items-center gap-1">
-            <span className="text-[10.5px] leading-none font-extrabold text-star tabular-nums">{Math.max(0, unit.hp)}</span>
-            <div className="h-[4px] flex-1 overflow-hidden rounded-full bg-black/70">
-              <div
-                className="h-full rounded-full transition-[width] duration-500"
-                style={{
-                  width: `${pct * 100}%`,
-                  background: pct > 0.34 ? "linear-gradient(90deg,#3fcfa6,#8ff5d6)" : "linear-gradient(90deg,#ff6b6b,#ffb48a)",
-                }}
-              />
+      <div className={`flex size-full flex-col overflow-hidden rounded-[14px] bg-ink-950 ${down ? "opacity-35 grayscale" : acted ? "grayscale-[0.85] brightness-[0.6]" : ""}`}>
+        <div className="relative min-h-0 flex-1">
+          {unit.kind === "gemeos" ? (
+            // Uma carta para as duas peças: Castor de um lado, Pólux do outro. Cada metade tem metade da
+            // largura, então o close é maior, para o rosto sair do tamanho dos outros.
+            <div className="absolute inset-0 flex gap-px [--zoom:2.6] short:[--zoom:2.4]">
+              <Portrait heroId="gemeos" twin="castor" zoom="css" className="h-full flex-1" />
+              <Portrait heroId="gemeos" twin="polux" zoom="css" className="h-full flex-1" />
             </div>
-          </div>
+          ) : (
+            <Portrait heroId={unit.kind as HeroId} zoom="css" className="absolute inset-0" />
+          )}
+          {unit.ultCost > 0 && (
+            <UltStars
+              charge={unit.ult}
+              cost={unit.ultCost}
+              size={7}
+              className="absolute top-[3px] left-[3px] rounded-full bg-ink-950/70 px-[3px] py-[2px]"
+            />
+          )}
+        </div>
+        <div className="h-[3px] shrink-0 bg-black/80">
+          <div
+            className="h-full transition-[width] duration-500"
+            style={{
+              width: `${pct * 100}%`,
+              background: pct > 0.34 ? "linear-gradient(90deg,#3fcfa6,#8ff5d6)" : "linear-gradient(90deg,#ff6b6b,#ffb48a)",
+            }}
+          />
+        </div>
+        <div className="flex h-[14px] shrink-0 items-center gap-1 px-1.5 short:h-[13px]">
+          <span className="min-w-0 flex-1 truncate text-[9.5px] leading-none font-bold text-star/85">{def.name}</span>
+          <span className="text-[10.5px] leading-none font-extrabold text-star tabular-nums">{Math.max(0, unit.hp)}</span>
         </div>
       </div>
       {ready && !selected && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-gold shadow-[0_0_8px_#edc56b]" aria-hidden="true" />}
@@ -1412,7 +1425,7 @@ function HeroChip({ unit, selected, playerTurn }: { unit: Unit; selected: boolea
           <Check size={11} strokeWidth={3} className="text-dim" />
         </span>
       )}
-      {down && <Skull size={18} className="absolute top-1/3 left-1/2 -translate-x-1/2 text-dim" aria-hidden="true" />}
+      {down && <Skull size={18} className="absolute top-[30%] left-1/2 -translate-x-1/2 -translate-y-1/2 text-dim" aria-hidden="true" />}
     </motion.button>
   );
 }
